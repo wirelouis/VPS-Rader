@@ -4,7 +4,7 @@ import collections,json,pathlib,re,sys,time,urllib.parse,concurrent.futures
 sys.path.insert(0,str(pathlib.Path(__file__).resolve().parents[1]))
 from inventory import Client,payload_rows
 from registry import REGISTRY,hosts_for
-from discovery import Tree
+from discovery import Tree,parse_catalog,detail_state
 from cubecloud import CatalogueScript,URL as CUBE_URL
 def js(url):
     c,h,x=Client().json(url,{'Cache-Control':'no-cache'},timeout=20)
@@ -47,7 +47,10 @@ def page(m,url):
         if not re.search(r'(?i)\b(?:vCPU|CPU|RAM|SSD|NVMe|bandwidth|traffic)\b|内存|流量|硬盘',t):continue
         if not re.search(r'(?i)(?:order now|configure|sold out|out of stock|库存|订购|购买|USD|CNY|\$)',t):continue
         candidates.append(t[:900])
-    return {'bytes':len(s),'samples':sorted(set(candidates),key=len)[:5]}
+    rows,_=parse_catalog(s,url,m,hosts_for(m),allow_stock=True)
+    from catalog_display import product_specs
+    examples=[{'id':r['id'],'name':r['name'],'url':r['url'],'pid':r.get('pid'),'specs':r.get('specs'),'parsed':product_specs(r),'stock':st} for r,st in rows[:5]]
+    return {'bytes':len(s),'samples':sorted(set(candidates),key=len)[:3],'parsed_examples':examples,'parsed_counts':dict(collections.Counter(st for _,st in rows)),'complete_hardware':sum(all(product_specs(r).get(k) is not None for k in ('cpu','ram_mb','disk_gb','bandwidth_mbps')) for r,_ in rows)}
 def main():
     tasks={'aggregate':aggregate,'ovh':ovh,'cubecloud':cube,'hostdare':lambda:page('hostdare',REGISTRY['hostdare']['pages'][0]),'dedione':lambda:page('dedione',REGISTRY['dedione']['pages'][0]),'digitalvirt':lambda:page('digitalvirt','https://www.digitalvirt.com/store/jp-vps-lite'),'nosla':lambda:page('nosla',REGISTRY['nosla']['pages'][1])}
     out={}

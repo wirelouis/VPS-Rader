@@ -217,6 +217,13 @@ def parse_catalog(html,base,merchant,hosts,allow_stock=True):
                 if x.tag not in ('p','div','span','td','dd') or any(isinstance(y,Node) for y in x.children):continue
                 value=x.text()
                 if 0<len(value)<180 and re.search(r'\b(?:vCPU|CPU|RAM|memory|storage|disk|NVMe|SSD|HDD|transfer|bandwidth|Gbps|Mbps)\b|内存|內存|硬盘|硬碟|月流量|带宽|帶寬|\d+\s*核',value,re.I):spec.append(value)
+            if merchant=='hostdare':
+                # Actual HostDare theme places specs in a product description
+                # with nested markup. Match the bounded card, not the whole page.
+                desc=card.text()
+                resource_patterns=(r'\d+\s+vCPU\s+Cores?',r'\d+(?:\.\d+)?\s*(?:GB|TB)\s+(?:NVMe\s+)?(?:SSD|HDD)(?:\s+Storage)?',r'\d+(?:\.\d+)?\s*(?:GB|MB)\s+RAM',r'\d+(?:\.\d+)?\s*(?:GB|TB)\s+Bandwidth\s*/\s*month',r'\d+(?:\.\d+)?\s*(?:Mbps|Gbps)(?:\s+[^ ]+\s+Network)?')
+                for pat in resource_patterns:
+                    spec.extend(m.group(0) for m in re.finditer(pat,desc,re.I))
             specs=' / '.join(dict.fromkeys(spec))[:1600]
             if not price:
                 # LisaHost publishes amount and billing cycle in separate nodes.
@@ -345,12 +352,14 @@ def nosla_rows(html,base,hosts):
         signals={stock_value(x.text()) for x in card.walk() if x.tag not in ('table','tr','td') and x.text().casefold()!='available'}
         signals.discard('unknown')
         st=next(iter(signals)) if len(signals)==1 else 'unknown'
+        from catalog_display import explicit_spec_fields
         vals=dict(fields)
+        typed=explicit_spec_fields(fields)
         specs=' / '.join(k+': '+v for k,v in fields if k not in ('位置','地区','地區','流量','带宽','頻寬'))
         traffic=' / '.join(k+': '+v for k,v in fields if k in ('流量','带宽','頻寬'))
         url=urllib.parse.urlunsplit(('https',u.netloc,u.path,urllib.parse.urlencode({'group_id':q['group_id'],**({'package_id':pkg} if pkg else {})}),''))
         # Billing option prices are not a single canonical price when several cycles exist.
-        item=dict(id=key,merchant='nosla',pid='',name=name,region=vals.get('位置') or vals.get('地区') or vals.get('地區') or '',price='',specs=specs,traffic=traffic,kind='unclassified',source=base,url=url,note='Official Blesta package group; explicit package-level stock signal only.')
+        item=dict(id=key,merchant='nosla',pid='',name=name,region=vals.get('位置') or vals.get('地区') or vals.get('地區') or '',price='',specs=specs,traffic=traffic,spec_structured=typed,kind='unclassified',source=base,url=url,note='Official Blesta package group; explicit package-level stock signal only.')
         rows[key]=(item,st)
     return [v for k,v in rows.items() if k not in conflicts],sorted(groups)
 
@@ -447,6 +456,22 @@ class OfficialStore(Adapter):
         self.last_valid=valid
         return f'{success}/{len(seen)} 页，{total} 条商品记录，{valid} 条明确库存观测；{len(errors)} 页失败'
 
+def ovh_plan_specs(plan,products,region,remote_storage=False):
+    from catalog_display import structured_spec
+    product=products.get(plan.get('product'))
+    if not isinstance(product,dict):return {}
+    blobs=product.get('blobs') or {};technical=blobs.get('technical') or {}
+    cpu=technical.get('cpu') or {};memory=technical.get('memory') or {}
+    storage=technical.get('storage') or {};bandwidth=technical.get('bandwidth') or {}
+    ram=memory.get('size');disks=storage.get('disks');disk=disks[0] if isinstance(disks,list) and len(disks)==1 and isinstance(disks[0],dict) else {}
+    # APAC has explicit quotas depending on location/model; global plan-level
+    # unlimited metadata is not sufficient for an APAC combination.
+    loc=str(region).lower()
+    apac=bool(re.search(r'(?:^|[-_])(?:asia|apac|ap|sg|sgp|sin|syd|au|mum|ynm|in)(?:[-_]|$)|singapore|sydney|mumbai',loc))
+    disk_type='NVMe' if str(disk.get('interface')).casefold()=='nvme' else disk.get('technology')
+    if remote_storage:disk_type=''
+    return structured_spec({'cpu':cpu.get('cores'),'ram_mb':ram*1024 if type(ram) in (int,float) else None,'disk_gb':disk.get('capacity'),'disk_type':disk_type,'port_mbps':bandwidth.get('level'),'traffic_unlimited':bandwidth.get('unlimited') is True and not apac})
+
 class OVH(Adapter):
     """Documented unauthenticated OVHcloud catalog and aggregate datacenter rule API."""
     BASE='https://api.eu.ovhcloud.com/v1'
@@ -458,6 +483,7 @@ class OVH(Adapter):
         if not isinstance(catalog,dict) or not isinstance(catalog.get('plans'),list):raise ValueError('invalid OVH catalog')
         plans={p['planCode']:p for p in catalog['plans'] if isinstance(p,dict) and isinstance(p.get('planCode'),str) and re.fullmatch(r'vps-\d{4}-model\d+(?:\.LZ)?',p['planCode'])}
         if not plans or len(plans)>100:raise ValueError('unexpected OVH VPS plan count')
+        products={p['name']:p for p in catalog.get('products',[]) if isinstance(p,dict) and isinstance(p.get('name'),str)}
         now=int(time.time());requested=now;ttl=max(self.e.ttl,self.interval*2);count=0;total=0;all_seen=set()
         for i in range(0,len(plans),20):
             if i and self.e.stop.wait(2):break
@@ -477,7 +503,7 @@ class OVH(Adapter):
                         # Include remote storage variant; never merge Linux, Windows or regions.
                         uid='|'.join((self.subsidiary,code,dc_code,region,osname,str(dc.get('remoteStorage',''))));key='ovh:official:'+digest(uid)
                         if key in seen:raise ValueError('duplicate OVH plan/location/OS variant')
-                        seen.add(key);item=dict(id=key,merchant='ovh',name=f'{name} · {osname.title()}',pid='',region=region,price='',specs=code,traffic='',kind='regular',source=self.DOC,url='https://www.ovhcloud.com/en/vps/',note='OVH France subsidiary; stock is OS/location-specific; no price inferred.')
+                        seen.add(key);item=dict(id=key,merchant='ovh',name=f'{name} · {osname.title()}',pid='',region=region,price='',specs=code,traffic='',spec_structured=ovh_plan_specs(plan,products,region,dc.get('remoteStorage') is True),kind='regular',source=self.DOC,url='https://www.ovhcloud.com/en/vps/',note='OVH France subsidiary; stock is OS/location-specific; no price inferred.')
                         items.append((item,uid,st))
             with self.e.core.db(write=True) as c:
                 for item,uid,st in items:
@@ -577,10 +603,17 @@ class ProductDetails(Adapter):
                 st=detail_state(body.decode('utf-8',errors='replace'),final,self.merchant,expected_key,self.hosts,url,r.get('name')) if code==200 else 'unknown'
                 now=int(time.time());ttl=max(self.e.ttl,self.interval*2);ts=direct_time(h,now,ttl)
                 with self.e.core.db(write=True) as c:
-                    self.e.ingest(c,self.name,r,r['id'],st if ts is not None else 'unknown',ts,now,ttl=ttl)
+                    reason='expired_http_response' if ts is None else 'no_explicit_stock_signal'
+                    if st=='unknown' and ts is not None:
+                        match=product_link(final,self.merchant,self.hosts)
+                        if not match or match[0]!=expected_key:reason='redirect_or_identity_unconfirmed'
+                    self.e.ingest(c,self.name,r,r['id'],st if ts is not None else 'unknown',ts,now,ttl=ttl,check_reason=reason)
                 valid+=int(st!='unknown' and ts is not None)
             except Exception as ex:
                 errors.append(ex)
+                match=re.fullmatch(r'HTTP (\d{3})',str(ex))
+                reason='http_'+match.group(1) if match else 'transport_'+('timeout' if isinstance(ex,TimeoutError) else 'error')
+                with self.e.core.db(write=True) as c:self.e.check_product(c,r['id'],self.name,reason,int(time.time()))
                 if getattr(ex,'retry',0):raise
         self.last_valid=valid
         if not valid:

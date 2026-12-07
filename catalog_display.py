@@ -411,6 +411,38 @@ def route_filter_keys(labels):
     if keys & {'cmin2','as58807'}:keys.add('cmin2')
     return sorted(keys)
 
+def explicit_spec_fields(pairs):
+    """Parse only exact labelled resource cells from official catalogues."""
+    if not isinstance(pairs,list):return {}
+    values={}
+    for row in pairs:
+        if not isinstance(row,(list,tuple)) or len(row)!=2 or not all(isinstance(v,str) for v in row):continue
+        key=clean(row[0]).casefold();value=clean(row[1])
+        field={'vcpu':'cpu','vcpus':'cpu','cpu':'cpu','处理器':'cpu','核心':'cpu','核心数':'cpu','内存':'ram_mb','ram':'ram_mb','memory':'ram_mb','系统盘':'disk_gb','硬盘':'disk_gb','storage':'disk_gb','disk':'disk_gb','月流量':'traffic_gb','流量':'traffic_gb','monthly transfer':'traffic_gb','transfer':'traffic_gb','带宽':'port_mbps','頻寬':'port_mbps','峰值':'port_mbps','bandwidth':'port_mbps'}.get(key)
+        if field is None:continue
+        parsed=None
+        if field=='cpu':
+            m=re.match(r'^\s*(\d{1,3})\s*(?:vcpus?|vcores?|cores?|核|$)',value,re.I)
+            if m:parsed=num(m.group(1),1024)
+        elif field=='port_mbps':
+            m=BW.match(value)
+            if m:
+                v=num(m.group(1),1000000)
+                if v is not None:parsed=v*(1000 if m.group(2).lower().startswith('g') else 1)
+        else:
+            m=re.match(r'^\s*'+SIZE+r'(?![A-Za-z0-9])',value,re.I)
+            if m:
+                v=mb(*m.groups());parsed=v if field=='ram_mb' else v/1024 if v is not None else None
+            elif field=='traffic_gb' and re.fullmatch(r'(?:unmetered|unlimited|不限(?:流量)?|无限(?:流量)?)',value,re.I):
+                values.setdefault('traffic_unlimited',set()).add(True)
+        if parsed is not None:values.setdefault(field,set()).add(parsed)
+        if field=='disk_gb':
+            m=TYPE.search(value)
+            if m:values.setdefault('disk_type',set()).add(m.group(0))
+    out={k:next(iter(v)) for k,v in values.items() if len(v)==1}
+    if 'traffic_gb' in out:out.pop('traffic_unlimited',None)
+    return structured_spec(out)
+
 def structured_spec(raw):
     if not isinstance(raw,dict):return {}
     out={}

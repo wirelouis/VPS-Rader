@@ -198,6 +198,7 @@ class Engine:
         """A disappeared ID is unknown, not sold out. Do not erase newer SSE observations."""
         for row in c.execute('SELECT product,observed FROM observations WHERE source=?',(source,)).fetchall():
             if row['product'] not in seen and row['observed'] < now:
+                self.check_product(c,row['product'],source,'missing_from_complete_snapshot',now,row['observed'])
                 c.execute("UPDATE observations SET status='unknown',observed=?,received=? WHERE product=? AND source=?",(now,now,row['product'],source))
                 c.execute('DELETE FROM pending WHERE product=? AND source=?',(row['product'],source))
                 c.execute('DELETE FROM quotes WHERE product=? AND source=? AND last_seen<?',(row['product'],source,now))
@@ -233,6 +234,10 @@ class Engine:
               name TEXT PRIMARY KEY, updated INTEGER NOT NULL, payload TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS source_ids(source TEXT NOT NULL, upstream TEXT NOT NULL,
               product TEXT NOT NULL, PRIMARY KEY(source,upstream));
+            CREATE TABLE IF NOT EXISTS product_checks(
+              product TEXT NOT NULL, source TEXT NOT NULL, reason TEXT NOT NULL,
+              attempted INTEGER NOT NULL, observed INTEGER,
+              PRIMARY KEY(product,source));
             CREATE TABLE IF NOT EXISTS product_aliases(old_id TEXT PRIMARY KEY, token TEXT UNIQUE NOT NULL, product TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS seen_events(source TEXT NOT NULL, event TEXT NOT NULL,
               seen INTEGER NOT NULL, PRIMARY KEY(source,event));
@@ -257,6 +262,7 @@ class Engine:
             # and the aggregate lookup prefix, rather than rewriting archived IDs.
             self.migrate_merchant_aliases(c)
             self.migrate_ppf_public(c)
+            c.execute('DELETE FROM product_checks WHERE product NOT IN (SELECT id FROM products)')
 
     def migrate_merchant_aliases(self,c):
         for r in c.execute('SELECT id,payload FROM products').fetchall():
@@ -396,7 +402,7 @@ class Engine:
         return {'transport':transport,'contracts':contracts,
                 'switches':{k:env_bool(k,default) for k,default in (
                     ('STOCKPING_ENABLED',True),('KUNAI_ENABLED',True),('SSE_ENABLED',True),('PPFLIGHT_ENABLED',True),
-                    ('WHMCS_ENABLED',True),('VMRACK_ENABLED',True),('BUHUOLE_ENABLED',False),('DISCOVERY_ENABLED',True))},
+                    ('WHMCS_ENABLED',True),('VMRACK_ENABLED',True),('BUHUOLE_ENABLED',False),('DISCOVERY_ENABLED',True),('SPACEVPS_ENABLED',False),('OVH_ENABLED',True),('CUBECLOUD_ENABLED',True),('AKILE_ENABLED',True))},
                 'observation_ttl_s':self.ttl,'poll_interval_s':self.core.INTERVAL}
 
     def get_cursor(self, name):
@@ -454,9 +460,21 @@ class Engine:
                 if len(matches)==1:return matches[0]
         return row['id']
 
-    def ingest(self, c, source, row, upstream, state, observed, now, ttl=None, notify=True, record_quote=False, snapshot_cutoff=None):
+    @staticmethod
+    def check_product(c,key,source,reason,now,observed=None):
+        """Bounded, privacy-safe diagnostics, never changes inventory by itself."""
+        if not re.fullmatch(r'[a-z0-9_]{1,60}',reason):reason='check_failed'
+        if reason=='ok':
+            c.execute('DELETE FROM product_checks WHERE product=? AND source=? AND attempted<=?',(key,source,now))
+        else:
+            c.execute("""INSERT INTO product_checks VALUES(?,?,?,?,?)
+                ON CONFLICT(product,source) DO UPDATE SET reason=excluded.reason,
+                attempted=excluded.attempted,observed=excluded.observed
+                WHERE excluded.attempted>=product_checks.attempted""",(key,source,reason,now,observed))
+
+    def ingest(self, c, source, row, upstream, state, observed, now, ttl=None, notify=True, record_quote=False, snapshot_cutoff=None, check_reason=None):
         row = catalog_quality.normalize(row)
-        if source in ('catalog','official','vmrack','detail','buhuole') and (row.get('specs') or row.get('traffic')):
+        if source in ('catalog','official','vmrack','detail','buhuole','cubecloud','ovh','stockping','kunai','ppflight','akile') and (row.get('specs') or row.get('traffic')):
             from catalog_display import product_specs
             parsed=product_specs(row)
             typed=dict(row.get('spec_structured') or {})
@@ -471,7 +489,7 @@ class Engine:
         key = self.identity(c, source, row, upstream)
         row['id'] = key
         if row['merchant'] in self.config.get('disabled_merchants',[]):
-            state='unknown';notify=False;record_quote=False
+            state='unknown';notify=False;record_quote=False;check_reason='merchant_disabled'
         previous = self.winner(c, key, now)
         old = c.execute('SELECT payload FROM products WHERE id=?', (key,)).fetchone()
         if old:
@@ -493,6 +511,8 @@ class Engine:
                 for k,v in row['spec_structured'].items():
                     if structured.get(k) is None:structured[k]=v
                 payload['spec_structured']=structured
+            if source=='cubecloud' and row.get('url') and row.get('pid')==payload.get('pid'):
+                payload['url']=row['url']
             if source in ('stockping','kunai') and row.get('upstream_delay_s') is not None:
                 payload['upstream_delay_s']=row['upstream_delay_s']
         else:
@@ -509,6 +529,8 @@ class Engine:
             # An explicit unknown invalidates this source, not all others. Old/stale messages
             # cannot clobber a newer valid observation.
             if source!='catalog' and state == 'unknown' and (not last or observed is None or observed >= last['observed']) and (snapshot_cutoff is None or not last or last['observed']<=snapshot_cutoff):
+                reason=check_reason or ('missing_observation_time' if observed is None else 'future_observation' if observed>now+5 else 'expired_observation' if not fresh(observed,now,ttl) else 'no_explicit_stock_signal')
+                self.check_product(c,key,source,reason,now,observed)
                 watermark=max(observed if observed is not None else 0,last['observed'] if last else 0)
                 c.execute("INSERT OR REPLACE INTO observations VALUES(?,?,?,?,?,?)", (key,source,'unknown',watermark,now,ttl))
                 c.execute('DELETE FROM pending WHERE product=? AND source=?', (key, source))
@@ -517,17 +539,20 @@ class Engine:
             return False
         if last and observed == last['observed']:
             if last['status'] != state:
+                self.check_product(c,key,source,'conflicting_same_timestamp',now,observed)
                 c.execute("UPDATE observations SET status='unknown', received=? WHERE product=? AND source=?", (now,key,source))
                 c.execute('DELETE FROM pending WHERE product=? AND source=?', (key, source))
             return False
         if row['merchant'] in self.risky and last and last['status'] != state and fresh(last['observed'], now, last['ttl']):
             pending = c.execute('SELECT * FROM pending WHERE product=? AND source=?', (key, source)).fetchone()
             if not pending or pending['status'] != state:
+                self.check_product(c,key,source,'awaiting_confirmation',now,observed)
                 c.execute('INSERT OR REPLACE INTO pending VALUES(?,?,?,?)', (key, source, state, observed))
                 return False
             if observed - pending['observed'] < self.confirm_gap:
                 return False
         c.execute('DELETE FROM pending WHERE product=? AND source=?', (key, source))
+        self.check_product(c,key,source,'ok' if state in ('in','out') else 'sales_unavailable',now,observed)
         c.execute('INSERT OR REPLACE INTO observations VALUES(?,?,?,?,?,?)', (key, source, state, observed, now, ttl))
         winner = self.winner(c, key, now)
         # No notification on first observation, stale baseline, source switch or replay.
@@ -827,6 +852,7 @@ class Aggregate(Adapter):
                         key=mapped[0]
                         changed=c.execute("UPDATE observations SET status='unknown',received=? WHERE product=? AND source=? AND observed<=?",(now,key,self.name,requested)).rowcount
                         if changed:
+                            self.e.check_product(c,key,self.name,'identity_conflict',now)
                             c.execute('DELETE FROM pending WHERE product=? AND source=? AND observed<=?',(key,self.name,requested))
                             c.execute('DELETE FROM quotes WHERE product=? AND source=? AND last_seen<=?',(key,self.name,requested))
                     continue
@@ -841,7 +867,7 @@ class Aggregate(Adapter):
                     key=self.e.identity(c,self.name,item,upstream)
                     if state=='unknown' or not features.price_fields(item.get('price')):
                         c.execute('DELETE FROM quotes WHERE product=? AND source=? AND last_seen<=?',(key,self.name,min(ts,requested) if ts is not None else requested))
-                    self.e.ingest(c,self.name,item,upstream,state,ts,now,ttl=ttl,record_quote=(state!='unknown'),snapshot_cutoff=requested)
+                    self.e.ingest(c,self.name,item,upstream,state,ts,now,ttl=ttl,record_quote=(state!='unknown'),snapshot_cutoff=requested,check_reason=reason)
                     c.execute('RELEASE aggregate_item')
                 except ValueError:
                     c.execute('ROLLBACK TO aggregate_item');c.execute('RELEASE aggregate_item')
