@@ -8,7 +8,7 @@ def write_report(path,report):
  path.parent.mkdir(parents=True,exist_ok=True);tmp=path.with_suffix(path.suffix+'.tmp');tmp.write_text(json.dumps(report,ensure_ascii=False,indent=2)+'\n');tmp.replace(path)
 
 def main():
- p=argparse.ArgumentParser(description=__doc__);p.add_argument('--url',default='http://127.0.0.1:8080');p.add_argument('--require-merchants',type=int,default=57);p.add_argument('--require-merchant-ids',default='',help='Comma-separated required merchant IDs, in addition to numeric threshold');p.add_argument('--wait',type=int,default=0,help='Maximum seconds to allow workers to establish live coverage');p.add_argument('--report',type=pathlib.Path);a=p.parse_args()
+ p=argparse.ArgumentParser(description=__doc__);p.add_argument('--url',default='http://127.0.0.1:8080');p.add_argument('--require-merchants',type=int,default=57);p.add_argument('--require-merchant-ids',default='',help='Comma-separated required merchant IDs, in addition to numeric threshold');p.add_argument('--wait',type=int,default=0,help='Maximum seconds to allow workers to establish live coverage');p.add_argument('--report',type=pathlib.Path);p.add_argument('--require-zero-pending',action='store_true',help='Require every record including historical records to have verified stock');p.add_argument('--require-complete-specs',action='store_true',help='Require CPU, RAM, disk, traffic and bandwidth on every record');a=p.parse_args()
  if a.require_merchants<1 or a.wait<0:p.error('invalid threshold')
  required=set(filter(None,a.require_merchant_ids.split(',')));deadline=time.monotonic()+a.wait;last={};best=None;attempts=0
  while True:
@@ -18,6 +18,11 @@ def main():
    missing_required=sorted(required-{x['id'] for x in c['merchants'] if x['target'] and x.get('fast_fresh',x['fresh'])});passed=c['live_merchants']>=a.require_merchants and not missing_required
    last={'mode':'running_service','checked_at':int(time.time()),'passed':passed,'required_live_merchants':a.require_merchants,'coverage':{k:v for k,v in c.items() if k!='merchants'},'missing_live_merchants':missing,'missing_required_merchants':missing_required,'fresh_products':h['fresh'],'sources':h['sources']}
    last['merchants']=[{k:x[k] for k in ('id','name','target','products','fresh','fast_fresh','slow_fresh','direct_fresh','state','sources')} for x in c['merchants']]
+   if a.require_zero_pending or a.require_complete_specs:
+    with urllib.request.urlopen(a.url.rstrip('/')+'/api/diagnostics',timeout=30) as r:gaps=json.load(r)['product_gaps']
+    last['product_gaps']=gaps
+    passed=passed and (not a.require_zero_pending or gaps['pending_total']==0) and (not a.require_complete_specs or gaps['missing_specs_total']==0)
+    last['passed']=passed
    if best is None or c['live_merchants']>best['live_merchants']:best={'live_merchants':c['live_merchants'],'direct_live_merchants':c['direct_live_merchants'],'checked_at':last['checked_at'],'missing_live_merchants':missing}
    print(f"{c['live_merchants']}/{c['target_merchants']} merchants, {h['fresh']} fresh products; threshold {a.require_merchants}",flush=True)
   except Exception as e:
