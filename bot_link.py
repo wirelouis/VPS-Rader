@@ -11,7 +11,8 @@ LIMIT=1000
 LINK_RE=re.compile(r'[A-Za-z0-9_-]{32}\Z')
 
 def init(c):
-    c.executescript('''
+    from radar_db import statements
+    statements(c,'''
     CREATE TABLE IF NOT EXISTS bot_links(
       hash TEXT PRIMARY KEY, proof_hash TEXT NOT NULL, created INTEGER NOT NULL,
       expires INTEGER NOT NULL, chat INTEGER, approved INTEGER NOT NULL DEFAULT 0);
