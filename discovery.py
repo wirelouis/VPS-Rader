@@ -687,7 +687,7 @@ def detail_state(html,url,merchant,expected_key,hosts,requested_url=None,expecte
         return 'unknown'
     if merchant=='cloudcone':
         out=bool(re.search(r'\bthis plan is out of stock\b',text,re.I))
-        count=re.findall(r'\bonly\s+(\d+)\s+available in stock\b',text,re.I)
+        count=re.findall(r'\b(?:only\s+)?(\d+)\s+available in stock\b',text,re.I)
         sig=set(['out'] if out else [])|{('in' if int(n)>0 else 'out') for n in count}
         return next(iter(sig)) if len(sig)==1 else 'unknown'
     if merchant=='digitalvirt':
@@ -760,13 +760,19 @@ class ProductDetails(Adapter):
                     if st=='unknown' and ts is not None:
                         match=product_link(final,self.merchant,self.hosts)
                         if not match or match[0]!=expected_key:reason='redirect_or_identity_unconfirmed'
-                    self.e.ingest(c,self.name,r,r['id'],st if ts is not None else 'unknown',ts,now,ttl=ttl,check_reason=reason)
+                    if st=='unknown' or ts is None:
+                        # Inconclusive HTTP reads are not explicit stock changes. Keep
+                        # the previous observation only until its original expiry.
+                        self.e.check_product(c,r['id'],self.name,reason,now,ts)
+                    else:
+                        self.e.ingest(c,self.name,r,r['id'],st,ts,now,ttl=ttl)
                 valid+=int(st!='unknown' and ts is not None)
             except Exception as ex:
                 errors.append(ex)
                 match=re.fullmatch(r'HTTP (\d{3})',str(ex))
                 reason='http_'+match.group(1) if match else 'transport_'+('timeout' if isinstance(ex,TimeoutError) else 'error')
-                with self.e.core.db(write=True) as c:self.e.check_product(c,r['id'],self.name,reason,int(time.time()))
+                if not getattr(ex,'deferred',False):
+                    with self.e.core.db(write=True) as c:self.e.check_product(c,r['id'],self.name,reason,int(time.time()))
                 if getattr(ex,'retry',0):raise
             finally:
                 self.e.release_stock_check(r['id'])
@@ -774,7 +780,7 @@ class ProductDetails(Adapter):
         if not attempted:return '商品已由其他直连队列检查，等待重新评估'
         if not valid:
             if errors and len(errors)==attempted:raise errors[-1]
-            raise ValueError(f'{attempted} detail pages; no explicit product stock signal; {len(errors)} errors')
+            return f'{attempted-len(errors)}/{attempted} 页已读取，但未提供明确库存；{len(errors)} 页请求失败；库存仍待确认'
         return f'{valid}/{attempted} 商品详情有明确库存；{len(candidates)} 个候选；{conflicts} 个身份冲突；{len(errors)} 页异常'
 
 
