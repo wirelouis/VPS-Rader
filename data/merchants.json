@@ -140,16 +140,24 @@
     "id": "bytevirt",
     "name": "ByteVirt",
     "aggregate": true,
-    "pages": [],
-    "hosts": [],
-    "adapter": "aggregate",
+    "pages": [
+      "https://bytevirt.com/store/special-offers"
+    ],
+    "hosts": [
+      "bytevirt.com"
+    ],
+    "adapter": "whmcs",
     "evidence": "reported_aggregate_list",
     "live_verified": false,
     "retired": false,
     "aliases": [],
     "link_hosts": [
       "bytevirt.com"
-    ]
+    ],
+    "promotion_pages": [
+      "https://bytevirt.com/store/special-offers"
+    ],
+    "note": "Aggregate first. Only the reviewed official limited-offer group is scanned for historical catalogue metadata; exact unbound products may use the existing gap queue."
   },
   {
     "id": "bwh",

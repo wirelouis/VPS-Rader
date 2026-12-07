@@ -1,0 +1,349 @@
+{
+  "reviewed_on": "2026-12-08",
+  "scope": "50 家现有商家；证据分级，不将证据不足解释为没有促销。",
+  "merchants": {
+    "bwh": {
+      "state": "confirmed",
+      "sources": [
+        "https://bandwagonhost.com/order/catalog.json"
+      ],
+      "note": "保留独立限量 PID；常规 KVM PROMO 型号不计。"
+    },
+    "dmit": {
+      "state": "confirmed",
+      "sources": [
+        "https://vpsding.com/dmit/",
+        "https://stock.qixi.me/?region=special"
+      ],
+      "note": "15 个已核对特价 PID；仅允许既有第三方和聚合库存源。"
+    },
+    "greencloud": {
+      "state": "confirmed",
+      "sources": [
+        "https://blog.greencloudvps.com/celebrating-13-years-of-greencloud.php",
+        "https://feedbbs.com/nodeseek/177301",
+        "https://t.me/s/hostmonit?after=43299"
+      ],
+      "note": "13 周年、2222 与 1212 部分 PID 可追溯；其他地区需独立 URL，不推测 PID。"
+    },
+    "ppflight": {
+      "state": "confirmed",
+      "sources": [
+        "https://www.nodeseek.com/post-1099297-1",
+        "https://www.nodeseek.com/post-1079390-1"
+      ],
+      "note": "Founder 独立套餐；普通代际和老客户价格保护不自动认作特价。"
+    },
+    "vmrack": {
+      "state": "confirmed",
+      "sources": [
+        "https://www.vmrack.net/pricing",
+        "https://www.nodeseek.com/post-1093448-1"
+      ],
+      "note": "既有 Nuxt 闪购身份；无精确 SKU 的社区报价保持独立档案。"
+    },
+    "nosla": {
+      "state": "confirmed",
+      "sources": [
+        "https://ccp.nosla.cloud/order/forms/"
+      ],
+      "note": "已证实 2026 冬季活动 12 个实际套餐；旧活动组若无 package ID，不按组 ID 补造产品。"
+    },
+    "cloudcone": {
+      "state": "confirmed",
+      "sources": [
+        "https://pull.hello.cloudcone.com/bf-2026-ssd-vps-sale/",
+        "https://hello.cloudcone.com/bf-2026-storage-vps-sale/",
+        "https://hello.cloudcone.com/bf-2026-premuim-sc2-sale/",
+        "https://pull.hello.cloudcone.com/halloween-vps-sale-2026/",
+        "https://pull.hello.cloudcone.com/cc-turns-9-sale-storage-vps/",
+        "https://pull.hello.cloudcone.com/cc-turns-9-sale-yearly-vps/"
+      ],
+      "note": "仅索引官方活动页上的精确产品 URL；旧营销价格不计入当前库存。"
+    },
+    "hostdare": {
+      "state": "confirmed",
+      "sources": [
+        "https://hostdare.com/blackfriday.html",
+        "https://lowendtalk.com/discussion/202245/hostdares-spring-festival-deals-unbeatable-discounts-inside"
+      ],
+      "note": "13 个独立活动 PID；优惠码折后金额不当现价。"
+    },
+    "panstar": {
+      "state": "confirmed",
+      "sources": [
+        "https://idcflare.com/t/topic/148825",
+        "https://www.nodeseek.com/post-1084093-1"
+      ],
+      "note": "DEPro/HKPro Festival；仅匹配明确商品名。"
+    },
+    "vps": {
+      "state": "confirmed_archive_only",
+      "sources": [
+        "https://www.nodeseek.com/post-932028-1"
+      ],
+      "note": "Tokyo FriendShip 工单限定历史活动，无可映射实时库存。"
+    },
+    "akile": {
+      "state": "confirmed_archive_only",
+      "sources": [
+        "https://www.nodeseek.com/post-197174-1",
+        "https://www.nodeseek.com/post-207208-1"
+      ],
+      "note": "活动入口与常规 API 分离；保留历史活动身份。"
+    },
+    "bytevirt": {
+      "state": "confirmed",
+      "sources": [
+        "https://bytevirt.com/store/special-offers",
+        "https://www.nodeseek.com/post-39136-1",
+        "https://www.nodeseek.com/post-616953-1",
+        "https://t.me/s/hostcab/4391"
+      ],
+      "note": "四个独立活动商品链接；官网组为空时不推断商品库存。"
+    },
+    "flawlessnode": {
+      "state": "confirmed_name_only",
+      "sources": [
+        "https://www.nodeseek.com/post-954665-1",
+        "https://www.nodeseek.com/post-970671-1",
+        "https://feedbbs.com/nodeseek/186827"
+      ],
+      "note": "明确特殊款；仅与实际聚合型号精确匹配，暂不另建猜测 ID。"
+    },
+    "datawave": {
+      "state": "confirmed",
+      "sources": [
+        "https://www.nodeseek.com/post-1076583-1"
+      ],
+      "note": "BF-A/B/C 实际聚合 ID。"
+    },
+    "akkocloud": {
+      "state": "confirmed",
+      "sources": [
+        "https://www.akkocloud.com/cart.php"
+      ],
+      "note": "已核对独立年付特惠 PID。"
+    },
+    "highendnetwork": {
+      "state": "confirmed",
+      "sources": [
+        "https://billing.highendnetwork.com/store/promotion",
+        "https://billing.highendnetwork.com/store/sin-standard/sin-standard-special"
+      ],
+      "note": "独立促销组与商品型号。"
+    },
+    "zgovps": {
+      "state": "confirmed",
+      "sources": [
+        "https://clients.zgovps.com/index.php?%2Fcart%2Fspecial-offer%2F="
+      ],
+      "note": "独立 Specials SKU。"
+    },
+    "usvps24": {
+      "state": "confirmed",
+      "sources": [
+        "https://www.nodeseek.com/post-1107784-1",
+        "https://usvps24.com/plans"
+      ],
+      "note": "明确特价款可由聚合现有产品名称识别。"
+    },
+    "bug net": {
+      "state": "coupon_only_found",
+      "sources": [
+        "https://bug.pw/black-friday"
+      ],
+      "note": "找到黑五折扣/升级，不足以证明独立优惠 SKU。"
+    },
+    "backwaves": {
+      "state": "coupon_only_found",
+      "sources": [
+        "https://www.nodeseek.com/post-518614-1"
+      ],
+      "note": "商家公告：现有 LAX/TKY Global 限量循环折扣码，不另建 SKU。"
+    },
+    "aethercloud": {
+      "state": "coupon_only_found",
+      "sources": [
+        "https://www.nodeseek.com/post-719526-1"
+      ],
+      "note": "首发折扣码不等于独立 SKU。"
+    },
+    "vmiss": {
+      "state": "coupon_only_found",
+      "sources": [
+        "https://www.nodeseek.com/post-1112260-1"
+      ],
+      "note": "已找到优惠码证据；无独立 SKU 依据时不补造。"
+    },
+    "resiux": {
+      "state": "coupon_only_found",
+      "sources": [
+        "https://www.nodeseek.com/post-1095210-1"
+      ],
+      "note": "标准型产品周期折扣；预售、月付/年付折扣不另计。"
+    },
+    "ovh": {
+      "state": "no_independent_vps_offer_confirmed",
+      "sources": [
+        "https://us.ovhcloud.com/deals/"
+      ],
+      "note": "促销包含非 VPS 和附加服务；不把它们算作独立 VPS。"
+    },
+    "saltyfish": {
+      "state": "identity_incomplete",
+      "sources": [
+        "https://www.nodeseek.com/post-382495-1",
+        "https://vpshub.org/en/saltyfish/"
+      ],
+      "note": "Nano/Mini 历史成交不能独立确认活动身份；保留原档案。"
+    },
+    "vps.taxi": {
+      "state": "identity_incomplete",
+      "sources": [
+        "https://www.nodeseek.com/post-1068211-1",
+        "https://www.nodeseek.com/post-1032109-1"
+      ],
+      "note": "社区交易、年付折扣；未确认独立 SKU。"
+    },
+    "cloudsilk": {
+      "state": "identity_incomplete",
+      "sources": [
+        "https://www.nodeseek.com/post-1099239-1"
+      ],
+      "note": "年付讨论无完整活动身份。"
+    },
+    "gomami": {
+      "state": "no_independent_offer_confirmed",
+      "sources": [
+        "https://www.nodeseek.com/post-1019594-1"
+      ],
+      "note": "社区讨论不足以证明独立活动产品，不能证明没有促销。"
+    },
+    "lowendrack": {
+      "state": "identity_incomplete",
+      "sources": [
+        "https://www.nodeseek.com/post-1102656-1",
+        "https://lowendrack.com/order/main/packages/order/?group_id=5"
+      ],
+      "note": "商品组及低价库存线索，无独立活动 SKU。"
+    },
+    "bocchi": {
+      "state": "identity_incomplete",
+      "sources": [
+        "https://www.nodeseek.com/post-1053926-1"
+      ],
+      "note": "公开测试帖明确提及年付/特价，但未给出独立身份。"
+    },
+    "novixlink": {
+      "state": "identity_incomplete",
+      "sources": [
+        "https://www.nodeseek.com/post-1085550-1"
+      ],
+      "note": "黑五首发的 YYZ-BF 系列是运营商/新品代号，未证实独立优惠 SKU。"
+    },
+    "aaitr": {
+      "state": "identity_incomplete",
+      "sources": [
+        "https://www.nodeseek.com/post-1085566-1"
+      ],
+      "note": "社区寻活动帖不构成独立商品证据。"
+    },
+    "attvps": {
+      "state": "no_independent_offer_confirmed",
+      "sources": [
+        "https://attvps.com/"
+      ],
+      "note": "现有公开标准目录；不把普通低价套餐认作活动。"
+    },
+    "spartanhost": {
+      "state": "identity_incomplete",
+      "sources": [
+        "https://spartanhost.org/"
+      ],
+      "note": "黑五限量和优惠码线索需逐个确认是否为活动独立 PID；未把普通 PID 绑定为优惠库存。"
+    },
+    "zouter": {
+      "state": "identity_incomplete",
+      "sources": [
+        "https://www.nodeseek.com/categories/trade/page-99"
+      ],
+      "note": "Debut 交易线索；未有官方独立活动身份，不直接分类。"
+    },
+    "blossom host": {
+      "state": "historical_review_incomplete",
+      "sources": [],
+      "note": "纳入本轮全源目录与库存验收；历史活动独立身份的公开证据尚不足，不能断言不存在特价。"
+    },
+    "666clouds": {
+      "state": "historical_review_incomplete",
+      "sources": [],
+      "note": "纳入本轮全源目录与库存验收；历史活动独立身份的公开证据尚不足，不能断言不存在特价。"
+    },
+    "moonvm": {
+      "state": "historical_review_incomplete",
+      "sources": [],
+      "note": "纳入本轮全源目录与库存验收；历史活动独立身份的公开证据尚不足，不能断言不存在特价。"
+    },
+    "neburst": {
+      "state": "historical_review_incomplete",
+      "sources": [],
+      "note": "纳入本轮全源目录与库存验收；历史活动独立身份的公开证据尚不足，不能断言不存在特价。"
+    },
+    "qq.pw": {
+      "state": "historical_review_incomplete",
+      "sources": [],
+      "note": "纳入本轮全源目录与库存验收；历史活动独立身份的公开证据尚不足，不能断言不存在特价。"
+    },
+    "radonet": {
+      "state": "historical_review_incomplete",
+      "sources": [],
+      "note": "纳入本轮全源目录与库存验收；历史活动独立身份的公开证据尚不足，不能断言不存在特价。"
+    },
+    "sa.net": {
+      "state": "historical_review_incomplete",
+      "sources": [],
+      "note": "纳入本轮全源目录与库存验收；历史活动独立身份的公开证据尚不足，不能断言不存在特价。"
+    },
+    "sixtynet": {
+      "state": "historical_review_incomplete",
+      "sources": [],
+      "note": "纳入本轮全源目录与库存验收；历史活动独立身份的公开证据尚不足，不能断言不存在特价。"
+    },
+    "tcscloud": {
+      "state": "historical_review_incomplete",
+      "sources": [],
+      "note": "纳入本轮全源目录与库存验收；历史活动独立身份的公开证据尚不足，不能断言不存在特价。"
+    },
+    "yunyoo": {
+      "state": "historical_review_incomplete",
+      "sources": [],
+      "note": "纳入本轮全源目录与库存验收；历史活动独立身份的公开证据尚不足，不能断言不存在特价。"
+    },
+    "zorocloud": {
+      "state": "historical_review_incomplete",
+      "sources": [],
+      "note": "纳入本轮全源目录与库存验收；历史活动独立身份的公开证据尚不足，不能断言不存在特价。"
+    },
+    "buyvm": {
+      "state": "historical_review_incomplete",
+      "sources": [],
+      "note": "纳入本轮全源目录与库存验收；历史活动独立身份的公开证据尚不足，不能断言不存在特价。"
+    },
+    "digitalvirt": {
+      "state": "historical_review_incomplete",
+      "sources": [],
+      "note": "纳入本轮全源目录与库存验收；历史活动独立身份的公开证据尚不足，不能断言不存在特价。"
+    },
+    "cubecloud": {
+      "state": "historical_review_incomplete",
+      "sources": [],
+      "note": "纳入本轮全源目录与库存验收；历史活动独立身份的公开证据尚不足，不能断言不存在特价。"
+    },
+    "matrixidc": {
+      "state": "historical_review_incomplete",
+      "sources": [],
+      "note": "纳入本轮全源目录与库存验收；历史活动独立身份的公开证据尚不足，不能断言不存在特价。"
+    }
+  }
+}

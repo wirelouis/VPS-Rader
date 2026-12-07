@@ -292,5 +292,81 @@
       "conditions": "历史活动记录；现价及库存由独立实时来源确认。"
     },
     "note": "历史商品链接及型号已核对；不声明当前可购。"
+  },
+  {
+    "id": "bytevirt:official:180bfdbfbdd51831f4878aab",
+    "merchant": "bytevirt",
+    "name": "VPS-256-LXC-LA-China-Optimized",
+    "pid": "",
+    "kind": "historical",
+    "region": "US-LAX",
+    "price": "",
+    "specs": "",
+    "traffic": "",
+    "url": "https://bytevirt.com/store/special-offers/vps-256-lxc-la-china-optimized",
+    "category": "special-offers",
+    "source": "https://www.nodeseek.com/post-39136-1",
+    "promotion_offer": {
+      "published_price": "USD 8/year",
+      "conditions": "历史独立 Special Offers 商品地址；不保证现价及活动赠送配置。"
+    },
+    "note": "独立活动商品 URL，未推测 PID。"
+  },
+  {
+    "id": "bytevirt:official:a251a37ef5e9f8293772cabf",
+    "merchant": "bytevirt",
+    "name": "3th-Birthday-2C2G-KVM-JP",
+    "pid": "",
+    "kind": "historical",
+    "region": "JP",
+    "price": "",
+    "specs": "",
+    "traffic": "",
+    "url": "https://bytevirt.com/store/special-offers/vps-2c2g-kvm-jp-t1-214",
+    "category": "special-offers",
+    "source": "https://www.nodeseek.com/post-616953-1",
+    "promotion_offer": {
+      "published_price": "USD 21.4/year",
+      "conditions": "历史独立 Special Offers 商品地址；不保证现价及活动赠送配置。"
+    },
+    "note": "独立活动商品 URL，未推测 PID。"
+  },
+  {
+    "id": "bytevirt:official:a99074656eb7a2bf7c33ca33",
+    "merchant": "bytevirt",
+    "name": "3th-Birthday-1C1G-KVM-Premium-LA",
+    "pid": "",
+    "kind": "historical",
+    "region": "US-LAX",
+    "price": "",
+    "specs": "",
+    "traffic": "",
+    "url": "https://bytevirt.com/store/special-offers/3th-birthday-1c1g-kvm-premium-la",
+    "category": "special-offers",
+    "source": "https://www.nodeseek.com/post-616953-1",
+    "promotion_offer": {
+      "published_price": "USD 21.4/year",
+      "conditions": "历史独立 Special Offers 商品地址；不保证现价及活动赠送配置。"
+    },
+    "note": "独立活动商品 URL，未推测 PID。"
+  },
+  {
+    "id": "bytevirt:official:7fe195f8b5a42e8abc6ba19e",
+    "merchant": "bytevirt",
+    "name": "VPS-512-KVM-TR",
+    "pid": "",
+    "kind": "historical",
+    "region": "",
+    "price": "",
+    "specs": "",
+    "traffic": "",
+    "url": "https://bytevirt.com/store/special-offers/vps-512-kvm-tr",
+    "category": "special-offers",
+    "source": "https://t.me/s/hostcab/4391",
+    "promotion_offer": {
+      "published_price": "USD 8.40/6 months",
+      "conditions": "历史独立 Special Offers 商品地址；不保证现价及活动赠送配置。"
+    },
+    "note": "独立活动商品 URL，未推测 PID。"
   }
 ]

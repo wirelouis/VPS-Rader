@@ -297,6 +297,22 @@
       "id_regex": "^akile:archive:bf2024-plan908$",
       "source": "https://www.nodeseek.com/post-207208-1",
       "note": "Separate historical offer identity; no live mapping, no implied checkout availability."
+    },
+    {
+      "id": "bytevirt-reviewed-special-group",
+      "merchant": "bytevirt",
+      "decision": true,
+      "category_regex": "^special[-_ ]offers?$",
+      "source": "https://bytevirt.com/store/special-offers",
+      "note": "Provider explicitly labels this group as special products in limited time."
+    },
+    {
+      "id": "flawlessnode-special-model",
+      "merchant": "flawlessnode",
+      "decision": true,
+      "name_regex": "^(?:LAX|Los Angeles)[\\s·_-]+(?:Basic|Plus|Pro)[\\s·_-]*(?:特殊款|特价款|Special(?:[\\s_-]+Plan)?)(?:[\\s_-]*\\d+)?$",
+      "source": "https://www.nodeseek.com/post-954665-1",
+      "note": "Explicit independent special model; ordinary Pro XS and discount-code plans excluded."
     }
   ]
 }
