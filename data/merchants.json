@@ -630,48 +630,6 @@
     "check_product_pages": true
   },
   {
-    "id": "evoxt",
-    "name": "EVOXT",
-    "aggregate": false,
-    "pages": [
-      "https://evoxt.com/pricing/"
-    ],
-    "hosts": [
-      "evoxt.com",
-      "www.evoxt.com",
-      "cloud.evoxt.com",
-      "portal.evoxt.com",
-      "console.evoxt.com",
-      "api.evoxt.com"
-    ],
-    "adapter": "links",
-    "evidence": "official_page_reference",
-    "live_verified": false,
-    "api_reference": "https://api.evoxt.com/",
-    "note": "Official pricing table, three network tiers. Public table is catalogue only; official stock-related API requires account Basic authentication and IP allowlist."
-  },
-  {
-    "id": "lisahost",
-    "name": "LisaHost",
-    "aggregate": false,
-    "pages": [
-      "https://lisahost.com/cart.php",
-      "https://lisahost.com/cart.php?gid=13",
-      "https://lisahost.com/cart.php?gid=12",
-      "https://lisahost.com/cart.php?gid=29",
-      "https://lisahost.com/cart.php?gid=35"
-    ],
-    "hosts": [
-      "lisahost.com",
-      "www.lisahost.com"
-    ],
-    "adapter": "whmcs",
-    "evidence": "official_page_reference",
-    "live_verified": false,
-    "check_product_pages": true,
-    "note": "Official category list and exact PID configuration. A marketing order button or limited promotional quota is not stock."
-  },
-  {
     "id": "nosla",
     "name": "Nosla",
     "aggregate": false,
@@ -692,28 +650,6 @@
     "evidence": "official_page_reference",
     "live_verified": false,
     "note": "Public Blesta package-group forms; package_id identifies SKU, pricing_id identifies billing variant. Never treat group ID as package ID."
-  },
-  {
-    "id": "lightlayer",
-    "name": "LightLayer",
-    "aggregate": false,
-    "pages": [
-      "https://account.lightlayer.net/index.php?%2Fcart%2F58-featured-picks%2F=",
-      "https://account.lightlayer.net/index.php?%2Fcart%2Fspecialoffer%2F=",
-      "https://account.lightlayer.net/index.php?%2Fcart%2Fsingapore%2F=",
-      "https://account.lightlayer.net/",
-      "https://www.lightlayer.net/"
-    ],
-    "hosts": [
-      "lightlayer.net",
-      "www.lightlayer.net",
-      "account.lightlayer.net"
-    ],
-    "adapter": "links",
-    "evidence": "official_page_reference",
-    "live_verified": false,
-    "check_product_pages": true,
-    "note": "HostBill public SEO category routes from official navigation. Product configuration may require login; do not interpret a login redirect as inventory."
   },
   {
     "id": "matrixidc",

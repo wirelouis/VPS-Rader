@@ -11,7 +11,7 @@ from discovery import product_link
 
 BASE='https://spacevps.cc/api/machines.json'
 DOC='https://spacevps.cc/api'
-TARGETS=('evoxt','lightlayer','lisahost','vmrack')
+TARGETS=('vmrack',)
 TTL=900
 
 def text(v):
@@ -96,12 +96,11 @@ def apply_rows(engine,c,rows,now):
             if item.get('pid') and old.get('region') and region_value(old['region']).casefold()!=item['region'].casefold():continue
             if item.get('pid') and price_fields(old.get('price')) and price_fields(item.get('price')) and price_fields(old['price'])!=price_fields(item['price']):continue
             item=dict(item,id=old['id'],pid=old.get('pid',''))
-        elif state=='unknown' and not (item['merchant']=='lisahost' and item.get('pid') and item.get('url')):
+        elif state=='unknown':
             continue
         elif not sig and not (item.get('pid') and item.get('url')):
             continue
-        # Catalogue-only rows enrich existing products. Exact LisaHost PIDs also
-        # seed official probes; importing their metadata does not prove stock.
+        # Catalogue-only rows enrich existing products; metadata does not prove stock.
         # The low-priority observation is never eligible for instant alerts.
         source='catalog' if state=='unknown' else 'spacevps'
         upstream='spacevps:'+uid if source=='catalog' else uid

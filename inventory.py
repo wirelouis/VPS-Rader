@@ -638,7 +638,7 @@ class Engine:
             Aggregate(self,'kunai',os.getenv('KUNAI_API','https://ai.ikunl.net/v1'),env_int('KUNAI_INTERVAL',60,30)),
             PPFlight(self), WHMCS(self), VMRack(self), OVH(self), Buhuole(self), SpaceVPS(self), Akile(self), CubeCloud(self)]
         for adapter in self.adapters:
-            enabled = env_bool(adapter.name.upper()+'_ENABLED', adapter.name!='buhuole') and (adapter.name not in ('akile','cubecloud','ppflight','ovh','vmrack') or adapter.name not in self.config.get('disabled_merchants',[]))
+            enabled = env_bool(adapter.name.upper()+'_ENABLED', adapter.name not in ('buhuole','spacevps')) and (adapter.name not in ('akile','cubecloud','ppflight','ovh','vmrack') or adapter.name not in self.config.get('disabled_merchants',[]))
             if not enabled:
                 self.health(adapter.name+'.snapshot','disabled','配置中未启用')
                 if isinstance(adapter,Aggregate):

@@ -11,27 +11,27 @@ class GapRecoveryTests(unittest.TestCase):
     def test_explicit_inventory_only(self):
         for value, expected in [('46 Available','in'),('0 Available','out'),('0 可用','out'),('12 可订购','in'),('Order Now','unknown'),('特价限售20台','unknown')]:
             self.assertEqual(stock_value(value),expected,value)
-        base='https://lisahost.com/cart.php'
+        base='https://www.dmit.io/cart.php'
         html='<div><h3>1GB KVM VPS</h3><span>46 Available</span><p>1 vCPU</p><p>1 GB RAM</p><p>20 GB SSD</p><a href="/cart.php?a=add&pid=952">Order Now</a></div>'
-        rows,_=parse_catalog(html,base,'lisahost',{'lisahost.com'})
+        rows,_=parse_catalog(html,base,'dmit',{'www.dmit.io'})
         self.assertEqual(len(rows),1)
         item,state=rows[0]
         self.assertEqual(state,'in')
         self.assertEqual(item['pid'],'952')
         self.assertEqual(product_specs(item)['ram_mb'],1024)
-        rows,_=parse_catalog(html.replace('46 Available','Limited offer'),base,'lisahost',{'lisahost.com'})
+        rows,_=parse_catalog(html.replace('46 Available','Limited offer'),base,'dmit',{'www.dmit.io'})
         self.assertEqual(rows[0][1],'unknown')
 
     def test_whmcs_identity_on_redirect(self):
-        h={'lisahost.com'}
-        requested='https://lisahost.com/cart.php?a=add&pid=952'
-        final='https://lisahost.com/cart.php?a=confproduct&i=0'
+        h={'www.dmit.io'}
+        requested='https://www.dmit.io/cart.php?a=add&pid=952'
+        final='https://www.dmit.io/cart.php?a=confproduct&i=0'
         html='<h1>Configure Product</h1><h2>1GB KVM VPS</h2><form action="/cart.php?a=confproduct"></form>'
         self.assertEqual(whmcs_state(html,final,'952',h,requested,'1GB KVM VPS'),'in')
         self.assertEqual(whmcs_state(html,final,'952',h,requested,'Different VPS'),'unknown')
         self.assertEqual(whmcs_state(html,final,'952',h),'unknown')
         self.assertEqual(whmcs_state(html.replace('1GB KVM VPS','Captcha'),final,'952',h,requested,'Captcha'),'unknown')
-        self.assertEqual(detail_state(html,final,'lisahost','lisahost:952',h,requested,'1GB KVM VPS'),'in')
+        self.assertEqual(detail_state(html,final,'dmit','dmit:952',h,requested,'1GB KVM VPS'),'in')
 
     def test_evoxt_catalog_only(self):
         table='<table><tr><th>Plan</th><th>CPU</th><th>RAM</th><th>Storage</th><th>Transfer</th><th>Price</th></tr><tr><td>VM-1</td><td>1 vCPU</td><td>1 GB</td><td>20 GB</td><td>1 TB</td><td>$5/mo</td></tr></table>'
@@ -76,13 +76,13 @@ class GapRecoveryTests(unittest.TestCase):
 
     def test_retired_merchants_removed_from_active_scope(self):
         import registry
-        for merchant in ('racknerd','rfchost','pqs'):
+        for merchant in ('racknerd','rfchost','pqs','lisahost','evoxt','lightlayer'):
             self.assertIn(merchant,registry.RETIRED)
             self.assertNotIn(merchant,registry.REGISTRY)
-        self.assertEqual(len(registry.REGISTRY),54)
-        rows=[{'id':m+':1','merchant':m,'status':'in'} for m in ('racknerd','rfchost','pqs')]
+        self.assertEqual(len(registry.REGISTRY),51)
+        rows=[{'id':m+':1','merchant':m,'status':'in'} for m in ('racknerd','rfchost','pqs','lisahost','evoxt','lightlayer')]
         c=registry.coverage(rows,[],{})
-        self.assertEqual(c['target_merchants'],54)
+        self.assertEqual(c['target_merchants'],51)
         self.assertEqual(c['live_merchants'],0)
 
     def test_snapshot_and_strict_diagnostics(self):

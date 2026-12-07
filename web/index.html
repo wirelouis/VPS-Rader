@@ -422,7 +422,7 @@ async function showHistory(p){let seq=++historySeq;$('history-title').textConten
 $('history-close').onclick=()=>{$('history-dialog').close();historySeq++};$('coverage-query').oninput=drawCoverage;$('coverage-state').onchange=drawCoverage;
 let refreshTimer=0,failCount=0,lastReceived=0,snapshotClock=0,lastHealth=null,lastCoverage=null,renderFailure=false,lastSync='',cachedView=false,lastCompleteDashboard=null;
 // Public inventory only: no session credentials, pairing codes or subscription data in IndexedDB.
-const SNAPSHOT_DB='radar-public-dashboard', SNAPSHOT_KEY='compact-v1';
+const SNAPSHOT_DB='radar-public-dashboard', SNAPSHOT_KEY='compact-v2-scope51';
 function snapshotDB(){return new Promise((resolve,reject)=>{const request=indexedDB.open(SNAPSHOT_DB,1);request.onupgradeneeded=()=>request.result.createObjectStore('snapshots');request.onsuccess=()=>resolve(request.result);request.onerror=()=>reject(request.error);request.onblocked=()=>reject(new Error('snapshot database blocked'))})}
 function validDashboard(data){return !!data&&Array.isArray(data.products)&&Array.isArray(data.coverage?.merchants)&&!!data.health&&Number.isFinite(data.snapshot_at)}
 async function loadSnapshot(){const db=await snapshotDB();try{return await new Promise((resolve,reject)=>{let r=db.transaction('snapshots','readonly').objectStore('snapshots').get(SNAPSHOT_KEY);r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)})}finally{db.close()}}

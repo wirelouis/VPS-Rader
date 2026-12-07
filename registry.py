@@ -3,7 +3,7 @@ import json
 from collections import defaultdict
 from pathlib import Path
 ROOT=Path(__file__).resolve().parent
-RETIRED=frozenset({'shlii','racknerd','rfchost','pqs'})
+RETIRED=frozenset({'shlii','racknerd','rfchost','pqs','lisahost','evoxt','lightlayer'})
 LOW_FREQUENCY=frozenset({'buhuole','spacevps'})
 REGISTRY={x['id']:x for x in json.loads((ROOT/'data/merchants.json').read_text()) if x['id'] not in RETIRED}
 

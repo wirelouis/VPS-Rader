@@ -22,9 +22,9 @@ jobs:
     timeout-minutes: 4
     strategy:
       fail-fast: false
-      max-parallel: 5
+      max-parallel: 2
       matrix:
-        merchant: [evoxt, lightlayer, lisahost, nosla, vmrack]
+        merchant: [nosla, vmrack]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

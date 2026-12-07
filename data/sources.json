@@ -83,7 +83,7 @@
     {
       "name": "SpaceVPS",
       "url": "https://spacevps.cc/api",
-      "role": "Documented public reusable inventory and metadata API; source snapshot time required for stock, no realtime alerts, no inferred stock from null."
+      "role": "Optional VMRack metadata reference only; no verified stock for retired merchants. Disabled by default."
     }
   ],
   "stockping_reported_merchants": [
@@ -137,10 +137,7 @@
     "DigitalVirt",
     "CubeCloud",
     "DediOne",
-    "EVOXT",
-    "LisaHost",
     "Nosla",
-    "LightLayer",
     "MatrixIDC",
     "OVH"
   ],
@@ -148,6 +145,9 @@
     "SHLII",
     "RackNerd",
     "RFCHOST",
-    "PQS"
+    "PQS",
+    "LisaHost",
+    "EVOXT",
+    "LightLayer"
   ]
 }
