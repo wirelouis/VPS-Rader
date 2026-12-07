@@ -1,0 +1,42 @@
+name: V2.2 promotion catalogue evidence
+on:
+  push:
+    branches: [v22-special-catalog-telegram]
+  pull_request:
+    paths:
+      - 'catalog_quality.py'
+      - 'data/promotion-rules.json'
+      - 'tools/audit-promotions.py'
+      - '.github/workflows/v22-promotion-audit.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: v22-promotion-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  evidence:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [aggregate, direct, seed]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Audit public catalogues
+        env:
+          MODE: ${{ matrix.mode }}
+          TG_BOT_TOKEN: ''
+        run: python tools/audit-promotions.py --mode "$MODE" --report "verification/promotion-$MODE.json"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: promotion-${{ matrix.mode }}
+          path: verification/promotion-${{ matrix.mode }}.json
+          if-no-files-found: warn
