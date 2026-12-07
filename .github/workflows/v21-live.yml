@@ -35,7 +35,8 @@ jobs:
           path: verification/dmit-pids.json
           if-no-files-found: ignore
   vmrack:
-    runs-on: ubuntu-latest
+    # Playwright 1.56 supports Ubuntu 24.04, not the current 26.04 latest runner.
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
