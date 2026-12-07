@@ -2,6 +2,7 @@
 import csv, io, json, os, re, sqlite3, threading, time, gzip, socket, urllib.request, urllib.parse, urllib.error, hashlib, pathlib, sys, logging
 from inventory import Engine, Aggregate
 import radar_time as rt
+import radar_config as policy
 from version import VERSION
 import features
 import catalog_display
@@ -16,16 +17,16 @@ from dashboard_cache import DashboardCache, DashboardSnapshot, Busy as Dashboard
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 ROOT=pathlib.Path(__file__).resolve().parent
 DB=os.getenv('DB_PATH',str(ROOT/'data'/'radar.db'))
-API=os.getenv('STOCKPING_API','https://stockping.meowvps.com/v1').rstrip('/')
-INTERVAL=max(15,int(os.getenv('POLL_INTERVAL','30')))
-TTL=max(INTERVAL*3,int(os.getenv('OBSERVATION_TTL','120')))
+API=policy.api_url('STOCKPING_API')
+INTERVAL=policy.env_int('POLL_INTERVAL')
+TTL=policy.observation_ttl()
 TOKEN=os.getenv('TG_BOT_TOKEN','').strip(); BOT=os.getenv('TG_BOT_USERNAME','').lstrip('@')
 PORT=int(os.getenv('PORT','8080'))
 ENGINE=None
 WRITE_GATE=WriteGate()
 DASHBOARD_CACHE=DashboardCache()
 DASHBOARD_SNAPSHOT=DashboardSnapshot()
-ALIASES={'bandwagonhost':'bwh','bandwagon':'bwh','搬瓦工':'bwh','bwg':'bwh','ppf':'ppflight','v.ps':'vps','绿云':'greencloud','greencloudvps':'greencloud','咸鱼云':'saltyfish','saltyfish':'saltyfish','vmrack':'vmrack','ppflight':'ppflight','vps.taxi':'vps.taxi','vpstaxi':'vps.taxi','qqpw':'qq.pw','sa.net':'sa.net','sanet':'sa.net','blossomhost':'blossom host','bugnet':'bug net','pittqiao':'pqs','akilecloud':'akile','nosla cloud':'nosla','spartan host':'spartanhost','ovhcloud':'ovh','zgo cloud':'zgovps','zgo':'zgovps','akko':'akkocloud','blossom':'blossom host','bugpw':'bug net','clouds666':'666clouds','flawless':'flawlessnode','highend':'highendnetwork','novix':'novixlink','salty':'saltyfish','zoro':'zorocloud'}
+ALIASES=registry.ALIASES
 
 @contextmanager
 def db(write=False,priority=False):
@@ -60,9 +61,7 @@ def http_json(url,data=None,timeout=15):
 def meta(key,val):
  with db(write=True) as c:c.execute('INSERT INTO meta VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value',(key,str(val)))
 
-def merchant(v):
- if isinstance(v,dict):v=v.get('slug') or v.get('id') or v.get('name')
- v=str(v or '').strip().lower();return ALIASES.get(v,v)
+def merchant(v):return registry.canonical_merchant(v)
 
 def pick(r,*keys):
  for k in keys:
@@ -411,7 +410,7 @@ def bot_loop():
   except Exception as e:meta('tg_status',type(e).__name__);time.sleep(max(5,getattr(e,'retry',0)))
 
 def outbox_once():
- ttl=max(30,int(os.getenv('NOTIFICATION_TTL','120')))
+ ttl=policy.env_int('NOTIFICATION_TTL')
  with db(write=True,priority=True) as c:
   c.execute("UPDATE outbox SET sent=1,delivery_state='expired',finished_at=? WHERE sent=0 AND event IN (SELECT id FROM events WHERE ts<?)",(int(time.time()),int(time.time())-ttl))
   rows=c.execute('SELECT o.*, e.product, e.ts, e.source FROM outbox o JOIN events e ON e.id=o.event WHERE o.sent=0 AND o.next_try<=? ORDER BY o.event LIMIT 30',(int(time.time()),)).fetchall()
@@ -496,7 +495,7 @@ def product_gaps(rows, engine=None, checks=None):
  No raw HTTP bodies, custom endpoints, credentials, Telegram IDs or env values.
  """
  from collections import Counter,defaultdict
- public={'stockping','kunai','ppflight','akile','cubecloud','ovh','vmrack','whmcs','official','detail','buhuole','spacevps','gap','catalog'}
+ public=policy.PUBLIC_SOURCES
  byobs=defaultdict(list);bymap=defaultdict(list);bycheck=defaultdict(dict)
  keys={p.get('id') for p in rows}
  now=int(time.time())
@@ -762,7 +761,7 @@ class Handler(BaseHTTPRequestHandler):
    now=rt.now_s();rows=products(now);health=ENGINE.status(rows,now=now);cov=registry.coverage(rows,health['sources'],ENGINE.config)
    # Only the configured public adapters; no custom URL, environment dump or
    # Telegram/user data is exported. Details are limited to known source names.
-   prefixes={'stockping','kunai','ppflight','akile','cubecloud','ovh','vmrack','whmcs','official','details','buhuole','spacevps','gap'}
+   prefixes=policy.PUBLIC_HEALTH_PREFIXES
    def safe_check(h):
     return {k:h.get(k) for k in ('name','status','last_success','last_success_at','reported_at','last_transport_ok_at','interval_s','mode','schedule','schedule_scope','failures','detail')}
    checks=[safe_check(h) for h in health['sources'] if h['name'].split('.')[0] in prefixes]
