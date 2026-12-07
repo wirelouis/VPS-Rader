@@ -168,4 +168,4 @@ docker compose exec -T radar cat /tmp/radar-live.json > radar-live.json
 
 RackNerd、RFCHOST、PQS 与此前停止监控的 SHLII 不再参与活跃商家统计、库存轮询或通知；升级保留数据库中的历史记录及旧订阅身份，未发送的退休商家通知取消。旧订阅仍可在订阅管理取消。旧版配置包含退休商家时会被忽略，不需要清空数据库。
 
-新增 [星空 VPS 公开 API](https://spacevps.cc/api) 补充来源，针对 EVOXT、LightLayer、LisaHost、VMRack。默认开启（`SPACEVPS_ENABLED=0` 可关闭）。来源允许使用及引用，保留来源链接和数据时间。只接受明确的、时间有效的上游库存，且归为低频补充，不触发即时推送。目录中的 null 只可补充能唯一匹配的既有套餐配置；不因目录存在就增加库存监控数量。NoSLA、VMRack 的补货了来源仍按许可选择启用。完整验收须以 54 家真实监控和生产逐项诊断为准。
+新增 [星空 VPS 公开 API](https://spacevps.cc/api) 补充来源，针对 EVOXT、LightLayer、LisaHost、VMRack。默认开启（`SPACEVPS_ENABLED=0` 可关闭）。来源允许使用及引用，保留来源链接和数据时间。只接受明确的、时间有效的上游库存，且归为低频补充，不触发即时推送。目录中的 null 只可补充能唯一匹配的既有套餐配置；LisaHost 精确官方 PID 另可作为待直连核验的商品入口，不因目录存在就增加有效库存数量。NoSLA、VMRack 的补货了来源仍按许可选择启用。完整验收须以 54 家真实监控和生产逐项诊断为准。

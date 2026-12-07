@@ -24,7 +24,7 @@ class Hardening(unittest.TestCase):
     def test_disappeared_snapshot_preserves_archive(self):
         self.observe('in',self.n)
         with app.db() as c:self.e.reconcile_snapshot(c,'stockping',set(),self.n+1)
-        self.assertEqual(self.row()['status'],'unknown');self.assertEqual(len(self.e.products()),87)
+        self.assertEqual(self.row()['status'],'unknown');self.assertEqual(len(self.e.products()),85)
     def test_newer_sse_survives_snapshot_cutoff(self):
         self.observe('in',self.n+4)
         with app.db() as c:self.e.reconcile_snapshot(c,'stockping',set(),self.n+1)
@@ -49,7 +49,7 @@ class Hardening(unittest.TestCase):
         self.assertEqual(self.row()['status'],'unknown')
     def test_hidden_stock_does_not_count(self):
         html='<div><h3>Plan</h3><span hidden>In stock</span><template><span>In stock</span></template><a href="/cart.php?a=add&amp;pid=8">Order Now</a></div>'
-        rows,_=discovery.parse_catalog(html,'https://my.racknerd.com/','racknerd',registry.hosts_for('racknerd'))
+        rows,_=discovery.parse_catalog(html,'https://lisahost.com/','lisahost',registry.hosts_for('lisahost'))
         self.assertEqual(rows[0][1],'unknown')
     def test_direct_detail_survives_catalog_unknown(self):
         self.observe('in',self.n,'detail');self.observe('unknown',self.n+1,'official')

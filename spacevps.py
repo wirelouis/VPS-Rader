@@ -96,11 +96,12 @@ def apply_rows(engine,c,rows,now):
             if item.get('pid') and old.get('region') and region_value(old['region']).casefold()!=item['region'].casefold():continue
             if item.get('pid') and price_fields(old.get('price')) and price_fields(item.get('price')) and price_fields(old['price'])!=price_fields(item['price']):continue
             item=dict(item,id=old['id'],pid=old.get('pid',''))
-        elif state=='unknown':
+        elif state=='unknown' and not (item['merchant']=='lisahost' and item.get('pid') and item.get('url')):
             continue
-        elif not sig:
+        elif not sig and not (item.get('pid') and item.get('url')):
             continue
-        # A catalogue-only row may enrich an existing product but never creates one.
+        # Catalogue-only rows enrich existing products. Exact LisaHost PIDs also
+        # seed official probes; importing their metadata does not prove stock.
         # The low-priority observation is never eligible for instant alerts.
         key=engine.identity(c,'spacevps',item,uid)
         if old and key!=old['id']:continue

@@ -16,21 +16,21 @@ class Tests(unittest.TestCase):
  def add_rule(self,text,chat=1):
   with app.db() as c:return features.add_rule(c,chat,features.parse_rule(text,app.merchant))
  def test_registry(self):
-  self.assertEqual(len(registry.REGISTRY),57);self.assertNotIn('hostmaid',registry.REGISTRY);self.assertEqual(sum(r['aggregate'] for r in registry.REGISTRY.values()),39)
-  x=registry.coverage(self.e.products(),[],{});self.assertEqual(x['catalogued_merchants'],9);self.assertEqual(x['live_merchants'],0);self.assertEqual(len(x['merchants']),57)
+  self.assertEqual(len(registry.REGISTRY),54);self.assertNotIn('hostmaid',registry.REGISTRY);self.assertEqual(sum(r['aggregate'] for r in registry.REGISTRY.values()),39)
+  x=registry.coverage(self.e.products(),[],{});self.assertEqual(x['catalogued_merchants'],8);self.assertEqual(x['live_merchants'],0);self.assertEqual(len(x['merchants']),54)
  def test_coverage_after_observation(self):
   self.observe('official','in');x=registry.coverage(self.e.products(),[],{});self.assertEqual(x['direct_live_merchants'],1);self.assertEqual(x['live_merchants'],1)
  def test_public_product_card(self):
   html='<div><h3>Plan 1</h3><span>3 Available</span><span>$49/year</span><a href="/cart.php?a=add&amp;pid=8">Order Now</a></div><div><h3>Plan 2</h3><span>Sold Out</span><a href="/cart.php?a=add&amp;pid=9">Order Now</a></div><div><h3>Plan 3</h3><a href="/cart.php?a=add&amp;pid=10">Buy Now</a></div>'
-  rows,_=discovery.parse_catalog(html,'https://my.racknerd.com/store/specials','racknerd',registry.hosts_for('racknerd'));self.assertEqual({p['pid']:s for p,s in rows},{'8':'in','9':'out','10':'unknown'})
+  rows,_=discovery.parse_catalog(html,'https://lisahost.com/store/specials','lisahost',registry.hosts_for('lisahost'));self.assertEqual({p['pid']:s for p,s in rows},{'8':'in','9':'out','10':'unknown'})
  def test_conflicting_signals(self):
   h='<div><h3>Plan 1</h3><span>3 Available</span><span>Sold Out</span><a href="/cart.php?a=add&amp;pid=8">Order Now</a></div>'
-  self.assertEqual(discovery.parse_catalog(h,'https://my.racknerd.com/','racknerd',registry.hosts_for('racknerd'))[0][0][1],'unknown')
+  self.assertEqual(discovery.parse_catalog(h,'https://lisahost.com/','lisahost',registry.hosts_for('lisahost'))[0][0][1],'unknown')
  def test_catalog_no_stock_by_default(self):
   h='<div><h3>Plan 1</h3><span>3 Available</span><a href="/cart.php?a=add&amp;pid=8">Order Now</a></div>'
-  self.assertEqual(discovery.parse_catalog(h,'https://my.racknerd.com/','racknerd',registry.hosts_for('racknerd'),False)[0][0][1],'unknown')
+  self.assertEqual(discovery.parse_catalog(h,'https://lisahost.com/','lisahost',registry.hosts_for('lisahost'),False)[0][0][1],'unknown')
  def test_category_and_url(self):
-  hosts=registry.hosts_for('racknerd');self.assertFalse(discovery.category_url('https://my.racknerd.com/store/dedicated','Dedicated VPS',hosts));self.assertFalse(discovery.allowed_url('https://my.racknerd.com.evil.example/',hosts));self.assertFalse(discovery.allowed_url('https://my.racknerd.com:8080/',hosts));self.assertTrue(discovery.category_url('https://my.racknerd.com/store/specials','VPS Specials',hosts));self.assertIsNone(discovery.product_link('https://my.racknerd.com/cart.php?a=confproduct&i=0','racknerd',hosts))
+  hosts=registry.hosts_for('lisahost');self.assertFalse(discovery.category_url('https://lisahost.com/store/dedicated','Dedicated VPS',hosts));self.assertFalse(discovery.allowed_url('https://lisahost.com.evil.example/',hosts));self.assertFalse(discovery.allowed_url('https://lisahost.com:8080/',hosts));self.assertTrue(discovery.category_url('https://lisahost.com/store/specials','VPS Specials',hosts));self.assertIsNone(discovery.product_link('https://lisahost.com/cart.php?a=confproduct&i=0','lisahost',hosts))
  def test_cache_age(self):self.assertIsNone(discovery.direct_time({'Age':'900'},self.now,600));self.assertEqual(discovery.direct_time({'Age':'12'},self.now,600),self.now-12)
  def test_cloudcone_detail(self):
   u='https://app.cloudcone.com/vps/3/create?token=vps-3';hosts=registry.hosts_for('cloudcone');key=discovery.product_link(u,'cloudcone',hosts)[0]
@@ -75,5 +75,5 @@ class Tests(unittest.TestCase):
  def test_http_new_apis(self):
   server=app.ThreadingHTTPServer(('127.0.0.1',0),app.Handler);t=threading.Thread(target=server.serve_forever,daemon=True);t.start()
   try:
-   base='http://127.0.0.1:'+str(server.server_port);self.assertEqual(json.load(urllib.request.urlopen(base+'/api/merchants'))['target_merchants'],57);self.assertEqual(json.load(urllib.request.urlopen(base+'/api/history?id=dmit%3A186')),{'stock':[],'prices':[]});self.assertIn('delivery',json.load(urllib.request.urlopen(base+'/api/status')))
+   base='http://127.0.0.1:'+str(server.server_port);self.assertEqual(json.load(urllib.request.urlopen(base+'/api/merchants'))['target_merchants'],54);self.assertEqual(json.load(urllib.request.urlopen(base+'/api/history?id=dmit%3A186')),{'stock':[],'prices':[]});self.assertIn('delivery',json.load(urllib.request.urlopen(base+'/api/status')))
   finally:server.shutdown();server.server_close();t.join()
