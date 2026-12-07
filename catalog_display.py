@@ -42,16 +42,22 @@ def specs_for(name,specs,traffic):
         for m in p.finditer(s):
             c,a,au,b,bu=m.groups();cpus.append(num(c,1024));rams.append(mb(a,au))
             d=mb(b,bu);disks.append(d/1024 if d is not None else None)
+    # Explicit label-first and common merchant resource descriptions.
+    cpus += [num(m.group(1),1024) for m in re.finditer(r'(?<![\w.])(?:vCPU(?:s)?|CPU(?:\s+cores?)?|vCores?|核心数|CPU核数)\s*[:：]\s*(\d{1,3})(?![\d.])',s,re.I)]
     cpus += [num(m.group(1),1024) for m in CPU.finditer(s)]
     cpus += [num(m.group(1),1024) for m in re.finditer(r'(?<![\w.])(\d{1,3})\s*x\s*vCore\s+CPU\b',s,re.I)]
     rams += sizes(RAM,s)+sizes(RAM_FIRST,s)
     disks += sizes(DISK,s,1024)+sizes(DISK_FIRST,s,1024)
+    rams += sizes(re.compile(r'(?:RAM|memory|内存|內存)\s*[:：]?\s*'+SIZE+r'(?![A-Za-z0-9])',re.I),s)
+    disks += sizes(re.compile(r'(?:NVMe(?:\s+SSD)?|SSD|HDD|disk|storage|硬盘|硬碟)\s*[:：]?\s*'+SIZE+r'(?![A-Za-z0-9])',re.I),s,1024)
+    rams += sizes(re.compile(SIZE+r'\s*(?:DDR[345](?:\s+ECC)?)(?![A-Za-z0-9])',re.I),s)
     # Only explicit C/G name suffixes supplement absent fields.
     pairs=list(PAIR.finditer(n))+list(PAIR.finditer(s))
     if not cpus:cpus=[num(m.group(1),1024) for m in pairs]
     if not rams:rams=[mb(m.group(2),m.group(3)) for m in pairs]
     def rates(text):return [v*(1000 if m.group(2)[0].lower()=='g' else 1) for m in BW.finditer(text) if (v:=num(m.group(1),1000000)) is not None]
     flow=sizes(TRAFFIC,s,1024)+sizes(TRAFFIC_FIRST,s,1024)+sizes(AFTER_AT,s,1024)
+    flow+=sizes(re.compile(r'(?:monthly\s+transfer|traffic|data\s+transfer|月流量|流量)\s*[:：]?\s*'+SIZE+r'(?![A-Za-z0-9])',re.I),s,1024)
     ft=sizes(TRAFFIC,t,1024)+sizes(TRAFFIC_FIRST,t,1024)+sizes(AFTER_AT,t,1024)
     if not ft:
         for part in re.split(r'[·/|,，]',t):
