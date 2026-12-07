@@ -1,0 +1,275 @@
+"""Presentation only: preserve original identity, stock, raw text and prices."""
+import re,unicodedata
+from functools import lru_cache
+
+NUM=r'(\d+(?:\.\d+)?)'
+SIZE=NUM+r'\s*(TiB|GiB|MiB|TB|GB|MB|T|G|M)'
+COMPACT=re.compile(r'(?<![A-Za-z0-9])(\d{1,3})\s*C\s*(?:[/,·]\s*)?'+SIZE+r'\s*(?:[/,·]\s*)?'+SIZE+r'(?![A-Za-z0-9])',re.I)
+SLASH=re.compile(r'(?<![\w.])(\d{1,3})\s*(?:vCPU(?:\s*cores?)?|CPU\s*cores?|核)\s*/\s*'+SIZE+r'\s*/\s*'+SIZE+r'(?![A-Za-z0-9])',re.I)
+CPU=re.compile(r'(?<![\w.])(\d{1,3})\s*(?:vCPU(?:\s*(?:cores?|vcores?))?|CPU\s*(?:vcores?|cores?)|cores?|核(?:\s*CPU)?)(?![A-Za-z0-9])',re.I)
+PAIR=re.compile(r'(?<!\d)(\d{1,3})C\s*(\d+(?:\.\d+)?)\s*(GiB|MiB|GB|MB|G|M)(?![A-Za-z0-9])',re.I)
+RAM=re.compile(SIZE+r'\s*(?:(?:DDR[345]|dedicated|ECC)\s*){0,3}(?:RAM|memory|内存|內存)(?![A-Za-z])',re.I)
+RAM_FIRST=re.compile(r'(?:RAM|memory|内存|內存)\s*[:：]\s*'+SIZE+r'(?![A-Za-z0-9])',re.I)
+DISK=re.compile(SIZE+r'\s*(?:(?:NVMe|SSD|HDD|SATA|pure|dedicated|高性能|固态|固態)\s*){0,5}(?:disk|storage|drive|硬盘|硬碟|NVMe|SSD|HDD)(?![A-Za-z])',re.I)
+DISK_FIRST=re.compile(r'(?:disk|storage|硬盘|硬碟)\s*[:：]\s*'+SIZE+r'(?![A-Za-z0-9])',re.I)
+BW=re.compile(r'(?<![\d.])'+NUM+r'\s*(Gbps|Mbps|Gbp/s|Mbp/s|Gb/s|Mb/s|Gbit(?:/s)?|Mbit(?:/s)?)(?![A-Za-z])',re.I)
+TRAFFIC=re.compile(SIZE+r'\s*(?:/\s*(?:mo(?:nth)?|月)|每月|月流量|流量|(?:monthly\s+)?(?:data\s+)?transfer|(?:monthly\s+)?bandwidth)(?![A-Za-z])',re.I)
+TRAFFIC_FIRST=re.compile(r'(?:流量|transfer|monthly\s+traffic|monthly\s+bandwidth)\s*[:：]\s*'+SIZE+r'(?![A-Za-z0-9])',re.I)
+AFTER_AT=re.compile(r'@\s*'+SIZE+r'(?![A-Za-z0-9])',re.I)
+UNLIMITED=re.compile(r'不限\s*(?:月)?\s*流量|无限\s*流量|無限\s*流量|unmetered\s*(?:bandwidth|bw|transfer|traffic)|unlimited\s*(?:bandwidth|bw|transfer|traffic)|(?:bandwidth|traffic|transfer)\s*[:：]?\s*(?:unmetered|unlimited)|@\s*不限',re.I)
+TYPE=re.compile(r'\b(?:NVMe|SSD|HDD)\b|固态|固態',re.I)
+
+def clean(x):return unicodedata.normalize('NFKC',str(x or ''))[:16000].strip()
+def num(x,maximum=1024**4):
+    try:
+        n=float(x);return n if 0<n<=maximum else None
+    except (ValueError,TypeError,OverflowError):return None
+def mb(n,u):
+    n=num(n);return n*{'M':1,'G':1024,'T':1024**2}[u[0].upper()] if n is not None else None
+def unique(values):
+    values={round(float(v),4) for v in values if v is not None and v>0}
+    if len(values)!=1:return None
+    n=values.pop();return int(n) if n.is_integer() else n
+def sizes(p,t,div=1):return [v/div for m in p.finditer(t) if (v:=mb(*m.groups())) is not None]
+
+@lru_cache(maxsize=16384)
+def specs_for(name,specs,traffic):
+    n,s,t=map(clean,(name,specs,traffic));cpus=[];rams=[];disks=[]
+    for p in (COMPACT,SLASH):
+        for m in p.finditer(s):
+            c,a,au,b,bu=m.groups();cpus.append(num(c,1024));rams.append(mb(a,au))
+            d=mb(b,bu);disks.append(d/1024 if d is not None else None)
+    cpus += [num(m.group(1),1024) for m in CPU.finditer(s)]
+    cpus += [num(m.group(1),1024) for m in re.finditer(r'(?<![\w.])(\d{1,3})\s*x\s*vCore\s+CPU\b',s,re.I)]
+    rams += sizes(RAM,s)+sizes(RAM_FIRST,s)
+    disks += sizes(DISK,s,1024)+sizes(DISK_FIRST,s,1024)
+    # Only explicit C/G name suffixes supplement absent fields.
+    pairs=list(PAIR.finditer(n))
+    if not cpus:cpus=[num(m.group(1),1024) for m in pairs]
+    if not rams:rams=[mb(m.group(2),m.group(3)) for m in pairs]
+    def rates(text):return [v*(1000 if m.group(2)[0].lower()=='g' else 1) for m in BW.finditer(text) if (v:=num(m.group(1),1000000)) is not None]
+    flow=sizes(TRAFFIC,s,1024)+sizes(TRAFFIC_FIRST,s,1024)+sizes(AFTER_AT,s,1024)
+    ft=sizes(TRAFFIC,t,1024)+sizes(TRAFFIC_FIRST,t,1024)+sizes(AFTER_AT,t,1024)
+    if not ft:
+        for part in re.split(r'[·/|,，]',t):
+            m=re.fullmatch(r'\s*'+SIZE+r'(?:\s*(?:双向|雙向|单向|單向|合计|合計|总计|總計|月).*)?\s*',part,re.I)
+            if m and (v:=mb(*m.groups())) is not None:ft.append(v/1024)
+    flow+=ft;combined=s+' / '+t
+    unlimited=bool(UNLIMITED.search(combined) or re.fullmatch(r'(?:unlimited|unmetered|不限(?:流量)?|无限(?:流量)?)',t,re.I))
+    quota=None if unlimited else unique(flow)
+    if unlimited and flow:unlimited=False;quota=None
+    types={('SSD' if m.group(0) in ('固态','固態') else m.group(0).upper()) for m in TYPE.finditer(s)}
+    if 'NVME' in types:types.discard('SSD')
+    disk_type=next(iter(types)) if len(types)==1 else ''
+    return {'cpu':unique(cpus),'ram_mb':unique(rams),'disk_gb':unique(disks),'disk_type':'NVMe' if disk_type=='NVME' else disk_type,
+        'traffic_gb':quota,'traffic_unlimited':unlimited,'bandwidth_mbps':unique(rates(s)+rates(t)),
+        'traffic_period':'month' if re.search(r'(?:/\s*(?:mo(?:nth)?|月)|月流量|每月|monthly)',combined,re.I) else '',
+        'traffic_direction':'both' if re.search(r'双向|雙向|bidirectional',combined,re.I) else 'one' if re.search(r'单向|單向|unidirectional',combined,re.I) else ''}
+
+NETWORKS=[
+ ('CN2 GIA',r'CN2[\s._-]*GIA(?:[- ]?E)?'),('CN2 GT',r'CN2[\s._-]*GT'),
+ ('CMIN2',r'CMIN[\s._-]*2'),('9929',r'(?:AS[\s._-]*)?9929'),('4837',r'(?:AS[\s._-]*)?4837'),
+ ('CUGVIP',r'CUGVIP'),('CUII',r'CUII'),('CTGNet',r'CTG[\s._-]*NET'),
+ ('AS4809',r'AS[\s._-]*4809'),('AS10099',r'AS[\s._-]*10099'),('AS4134',r'AS[\s._-]*4134'),('AS58453',r'AS[\s._-]*58453'),
+ ('CMI',r'CMI(?!N)'),('IIJ',r'IIJ'),('SoftBank',r'SOFT[\s._-]*BANK'),('NTT',r'NTT'),('PCCW',r'PCCW'),('HGC',r'HGC'),('HKT',r'HKT'),('HKBN',r'HKBN'),
+ ('HiNet',r'HI[\s._-]*NET'),('APOL',r'APOL'),('GTT',r'GTT'),('Cogent',r'COGENT'),('NetLab',r'NET[\s._-]*LAB'),
+ ('IPLC',r'IPLC'),('IEPL',r'IEPL'),('BGP',r'BGP'),('三网优化',r'三[网網][优優]化|电联移全优化'),
+ ('电信直连',r'电信直[连連]|電信直連'),('联通直连',r'[联聯]通直[连連]'),('移动直连',r'移动直[连連]|移動直連'),
+ ('双ISP',r'[双雙]\s*ISP|DUAL[\s._-]*ISP'),('家宽',r'家[宽寬]|住宅\s*(?:IP|线路|線路)?|RESIDENTIAL'),
+ ('国际线路',r'(?<![A-Za-z])(?:GLOBAL|INTL|INTERNATIONAL)(?![A-Za-z])|国际线路|國際線路'),('普通线路',r'普通[线線]路'),('CN2',r'CN2(?![\s._-]*(?:GIA|GT))')]
+def bound(p):
+    if p.startswith(('(?:AS','AS')):return r'(?<!\d)'+p+r'(?!\d)'
+    if p.startswith('CN2'):return r'(?<![A-Za-z0-9])'+p+r'(?![A-Za-z0-9])'
+    return r'(?<![A-Za-z])'+p+r'(?![A-Za-z])' if p.isascii() else p
+PATTERNS=[(k,re.compile(bound(p),re.I)) for k,p in NETWORKS]
+@lru_cache(maxsize=16384)
+def route_labels(name,route,raw):
+    text=' / '.join(map(clean,(route,raw,name)));result=[k for k,p in PATTERNS if p.search(text)]
+    if 'CN2 GIA' in result or 'CN2 GT' in result:result=[k for k in result if k!='CN2']
+    return tuple(result)
+LOCATIONS={
+ 'US-LAX':('US','洛杉矶','LAX','Los Angeles','洛杉矶','洛杉磯'),'US-SJC':('US','圣何塞','SJC','San Jose','圣何塞','聖荷西'),'US-SEA':('US','西雅图','SEA','Seattle','西雅图','西雅圖'),
+ 'US-NYC':('US','纽约','NYC','New York','纽约','紐約'),'US-LAS':('US','拉斯维加斯','LAS','Las Vegas','拉斯维加斯'),'US-DAL':('US','达拉斯','DAL','Dallas','达拉斯'),'US-CHI':('US','芝加哥','CHI','Chicago','芝加哥'),'US-BUF':('US','布法罗','BUF','Buffalo','布法罗'),'US-SLC':('US','盐湖城','SLC','Salt Lake City'),
+ 'US':('US','美国','US','USA','United States','美国','美國'),'HK':('HK','香港','HK','HKG','Hong Kong','香港','中国香港','中國香港'),
+ 'JP-TYO':('JP','东京','TYO','TKY','NRT','Tokyo','东京','東京'),'JP-OSA':('JP','大阪','OSA','KIX','Osaka','大阪'),'JP':('JP','日本','JP','JPN','Japan','日本'),
+ 'SG':('SG','新加坡','SG','SGP','SIN','Singapore','新加坡'),'TW':('TW','台湾','TW','TPE','Taiwan','台湾','臺灣','台灣','中国台湾','中國台湾','中國台灣'),
+ 'DE-FRA':('DE','法兰克福','FRA','Frankfurt','法兰克福','法蘭克福'),'DE':('DE','德国','DE','Germany','德国','德國'),
+ 'KR-SEL':('KR','首尔','SEL','ICN','Seoul','首尔','首爾'),'KR':('KR','韩国','KR','Korea','South Korea','韩国','韓國'),
+ 'UK-LON':('GB','伦敦','LON','London','伦敦','倫敦'),'UK':('GB','英国','UK','GB','United Kingdom','英国','英國'),
+ 'AU-SYD':('AU','悉尼','SYD','Sydney','悉尼'),'AU':('AU','澳大利亚','AU','Australia','澳大利亚','澳洲'),
+ 'NL-AMS':('NL','阿姆斯特丹','AMS','Amsterdam','EU-WEST-LZ-AMS','阿姆斯特丹'),'NL':('NL','荷兰','NL','Netherlands','荷兰','荷蘭'),
+ 'CA-BHS':('CA','博阿尔诺阿','BHS'),'CA':('CA','加拿大','CA','Canada','加拿大'),
+ 'FR-GRA':('FR','格拉沃利讷','GRA'),'FR-RBX':('FR','鲁贝','RBX','EU-WEST-RBX'),'FR-SBG':('FR','斯特拉斯堡','SBG'),'FR-MRS':('FR','马赛','EU-WEST-LZ-MRS','Marseille'),'FR':('FR','法国','FR','France','法国'),
+ 'PL-WAW':('PL','华沙','WAW','Warsaw'),'PL':('PL','波兰','PL','Poland','波兰'),'IT-MIL':('IT','米兰','MIL','EU-SOUTH-MIL','Milan','米兰'),'IT':('IT','意大利','IT','Italy','意大利'),
+ 'BE-BRU':('BE','布鲁塞尔','EU-WEST-LZ-BRU','Brussels'),'CH-ZRH':('CH','苏黎世','EU-WEST-LZ-ZRH','Zurich'),'AT-VIE':('AT','维也纳','EU-WEST-LZ-VIE','Vienna'),'CZ-PRG':('CZ','布拉格','EU-CENTRAL-LZ-PRG','Prague'),
+ 'ES-MAD':('ES','马德里','EU-SOUTH-LZ-MAD','Madrid'),'IE-DLN':('IE','都柏林','EU-WEST-LZ-DLN','Dublin'),'SE-STO':('SE','斯德哥尔摩','EU-NORTH-LZ-STO','Stockholm'),'BG-SOF':('BG','索菲亚','EU-CENTRAL-LZ-SOF','Sofia'),
+ 'IN':('IN','印度','IN','India','印度','YNM'),'VN':('VN','越南','VN','Vietnam','越南'),'MO':('MO','澳门','MO','Macau','Macao','澳门','澳門','中国澳门')}
+LOCATIONS.update({
+ 'US-OGD':('US','奥格登','Ogden','奥格登'),'US-NY-STATE':('US','纽约州','New York State','纽约州'),'UK-COV':('GB','考文垂','Coventry','考文垂'),'VN-HAN':('VN','河内','Hanoi','HAN','河内'),'VN-SGN':('VN','胡志明市','Ho Chi Minh','HCM','胡志明市'),
+ 'US-KC':('US','堪萨斯城','Kansas City','KC','堪萨斯城'),
+ 'US-IAD':('US','阿什本','Ashburn','IAD','阿什本'),
+ 'US-WDC':('US','华盛顿','Washington, DC','Washington DC','华盛顿'),
+ 'US-IRV':('US','尔湾','Irvine','尔湾'),
+ 'US-ODESSA':('US','敖德萨','Odessa, TX','敖德萨'),
+ 'US-JAX':('US','杰克逊维尔','JAX','Jacksonville','杰克逊维尔'),
+ 'US-MIA':('US','迈阿密','MIA','Miami','迈阿密'),
+ 'US-ATL':('US','亚特兰大','ATL','Atlanta','亚特兰大'),
+ 'US-PHX':('US','凤凰城','PHX','Phoenix','凤凰城'),
+ 'US-DEN':('US','丹佛','DEN','Denver','丹佛'),
+ 'US-SFO':('US','旧金山','SFO','San Francisco','旧金山'),
+ 'US-PDX':('US','波特兰','PDX','Portland','波特兰'),
+ 'US-MANASSAS':('US','马纳萨斯','Manassas','马纳萨斯'),
+ 'US-VA':('US','弗吉尼亚','Virginia','弗吉尼亚'),
+ 'US-TX':('US','得克萨斯','Texas','德克萨斯','得克萨斯'),
+ 'JP-YOK':('JP','横滨','Yokohama','横滨','橫濱'),
+ 'JP-NGO':('JP','名古屋','Nagoya','NGO','名古屋'),
+ 'DE-DUS':('DE','杜塞尔多夫','Duesseldorf','Düsseldorf','DUS','杜塞尔多夫'),
+ 'CA-YVR':('CA','温哥华','Vancouver','YVR','温哥华'),
+ 'CA-YTO':('CA','多伦多','Toronto','YYZ','多伦多'),
+ 'TW-TPE':('TW','台北','Taipei','台北','臺北'),
+ 'TW-CHA':('TW','彰化','Changhua','彰化'),
+ 'IN-MUM':('IN','孟买','YNM','Mumbai','MUM','孟买'),
+ 'TH':('TH','泰国','TH','Thailand','泰国','泰國'),
+ 'MY':('MY','马来西亚','MY','MYS','Malaysia','马来西亚','馬來西亞'),
+ 'TR':('TR','土耳其','TR','Turkey','Türkiye','土耳其'),
+ 'TR-IST':('TR','伊斯坦布尔','IST','Istanbul','伊斯坦布尔'),
+ 'CN':('CN','中国大陆','CN','中国大陆','中國大陸','Mainland China'),
+ 'FI':('FI','芬兰','FI','Finland','芬兰'),'NO':('NO','挪威','NO','Norway','挪威'),
+ 'DK':('DK','丹麦','DK','Denmark','丹麦'),'RO':('RO','罗马尼亚','RO','Romania','罗马尼亚'),
+ 'PT':('PT','葡萄牙','PT','Portugal','葡萄牙'),'NZ':('NZ','新西兰','NZ','New Zealand','新西兰'),
+ 'AE':('AE','阿联酋','AE','UAE','United Arab Emirates','阿联酋'),
+ 'ID':('ID','印度尼西亚','ID','Indonesia','印度尼西亚','印尼'),
+ 'PH':('PH','菲律宾','PH','Philippines','菲律宾'),'BR':('BR','巴西','BR','Brazil','巴西'),
+ 'MX':('MX','墨西哥','MX','Mexico','墨西哥'),'ZA':('ZA','南非','ZA','South Africa','南非'),
+ 'IL':('IL','以色列','IL','Israel','以色列'),'IS':('IS','冰岛','IS','Iceland','冰岛')
+})
+ALIASES={clean(v).casefold():k for k,vals in LOCATIONS.items() for v in (k,*vals[2:])}
+# Prefer city-specific identifiers where a generic location originally consumed them.
+ALIASES.update({'tpe':'TW-TPE','ynm':'IN-MUM','eu-west-lz-ams':'NL-AMS','hongkong':'HK',
+                '美西':'US','美东':'US','美國西部':'US','美国西部':'US','美国东部':'US',
+                '洛杉矶':'US-LAX','圣何塞':'US-SJC','la':'US-LAX','lv':'US-LAS'})
+EUROPE=frozenset('GB DE FR NL PL IT BE CH AT CZ ES IE SE BG FI NO DK RO PT IS'.split())
+PRIMARY=frozenset('US HK JP SG TW KR'.split())
+COUNTRY_CODES={v[0] for v in LOCATIONS.values()}
+def country_group(country):
+    return 'EU' if country in EUROPE else country if country in PRIMARY else 'OTHER' if country else 'UNKNOWN'
+# Compile once; only unmistakable city/country names and 3+ character
+# abbreviations can supplement missing upstream location. Two-letter US/IN/LA
+# tokens are not inferred from arbitrary names.
+NAME_LOCATIONS=[]
+for k,vals in LOCATIONS.items():
+    for alias in vals[2:]:
+        if alias.isascii() and len(alias)<3:continue
+        if alias in ('IND','VIP','USA','UAE') and len(alias)<3:continue
+        pattern=re.escape(alias)
+        if alias.isascii():pattern=r'(?<![A-Za-z0-9])'+pattern+r'(?![A-Za-z0-9])'
+        NAME_LOCATIONS.append((k,re.compile(pattern,re.I)))
+def infer_location(name):
+    text=clean(name);hits={k for k,p in NAME_LOCATIONS if p.search(text)}
+    countries={LOCATIONS[k][0] for k in hits}
+    if len(countries)!=1:return ''
+    cities={k for k in hits if '-' in k}
+    if len(cities)==1:return next(iter(cities))
+    country=next(iter(countries))
+    return next((k for k,v in LOCATIONS.items() if '-' not in k and v[0]==country),'')
+
+@lru_cache(maxsize=16384)
+def location_for(region,raw,name):
+    r=clean(raw or region);k=ALIASES.get(r.casefold()) or ALIASES.get(clean(region).casefold())
+    if not k:k=ALIASES.get(re.split(r'\s*[·|/]\s*',r)[0].casefold())
+    if not k and not r:k=infer_location(name)
+    if not k:return ('',r or clean(region),'')
+    country,city,*_=LOCATIONS[k]
+    if '-' not in k and k not in ('HK','SG','MO'):
+        hits=set()
+        for code,vals in LOCATIONS.items():
+            if '-' not in code or vals[0]!=country:continue
+            for alias in vals[2:]:
+                if len(alias)<3:continue
+                p=re.escape(alias)
+                if alias.isascii():p=r'(?<![A-Za-z0-9])'+p+r'(?![A-Za-z0-9])'
+                if re.search(p,clean(name),re.I):hits.add(code);break
+        if len(hits)==1:k=next(iter(hits));country,city,*_=LOCATIONS[k]
+    return country,city,k
+
+# Explicit product category mapping from the merchant's public catalogue.
+# https://portal.saltyfish.io/ (2026-12-07): premium CN2 GIA, elite AS10099 (9929),
+# standard San Jose AS4837. No generic inference from "premium" at other providers.
+SALTYFISH_ROUTES={'fra-premium':('CN2 GIA',),'sjc-premium':('CN2 GIA',),'ams-premium':('CN2 GIA',),
+    'fra-elite':('9929','AS10099'),'sjc-elite':('9929','AS10099'),'sjc-standard':('4837',)}
+def networks_for(p):
+    labels=list(route_labels(str(p.get('name') or ''),str(p.get('route') or ''),str(p.get('route_raw') or '')))
+    if p.get('merchant')=='saltyfish':
+        category=str(p.get('category') or p.get('route_raw') or p.get('route') or '').casefold()
+        mapped=SALTYFISH_ROUTES.get(category,())
+        # Avoid overriding inconsistent explicit directory labels.
+        if not labels or all(x in mapped for x in labels):labels=list(dict.fromkeys([*labels,*mapped]))
+    # A declared AS number inside a full network description is meaningful,
+    # unlike a generic feature "BGP Sessions Available" in a sales description.
+    s=clean(p.get('specs'))
+    if re.search(r'China\s+(?:Direct\s+)?Optimized|大陆优化|大陸優化|线路[:：]|線路[:：]',s,re.I):
+        for v in route_labels('',s,''):
+            if v in ('CN2 GIA','CN2 GT','CMIN2','9929','4837','AS4809','AS10099','AS4134','AS58453','CUII','CUGVIP') and v not in labels:labels.append(v)
+    return labels
+
+def compact_name(p):
+    n=re.sub(r'\s+',' ',clean(p.get('name')))
+    if p.get('merchant')=='bwh':
+        # The long BandwagonHost listing names repeat the exact same product
+        # family wording and facility name; retain size, V-version, network
+        # family, HIBW traffic variant, and explicit datacenter suffix.
+        n=re.sub(r'^SPECIAL (\d+[GT]) KVM PROMO (V\d+) - ',r'SPECIAL \1 · \2 · ',n,flags=re.I)
+        n=re.sub(r'\b(?:Los Angeles|Tokyo|Osaka|Amsterdam|Vancouver|San Jose)\s+(?:Digital Realty|Coresite|Equinix|Iron Mountain|Cologix)\s+([A-Z]{2,5}\d{1,3})\b',r'\1',n,flags=re.I)
+    return n
+
+# GreenCloud's location naming and product families correspond to its public
+# https://greencloudvps.com/budget-kvm-vps.php and product catalogues.
+# Ambiguous CA/O/RO codes and non-specific promo/resource names stay unknown.
+GREEN_CODES={'TX':'US-DAL','VA':'US-IAD','ASH':'US-IAD','IL':'US-CHI','IL2':'US-CHI',
+ 'SJC':'US-SJC','SJCVF':'US-SJC','LA':'US-LAX','UT':'US-OGD','AZ':'US-PHX','JAX':'US-JAX',
+ 'MO':'US-KC','NY':'US-NY-STATE','NYC':'US-NYC','UK':'UK','CUK':'UK-COV','CUKVF':'UK-COV',
+ 'NL':'NL-AMS','NLVF':'NL-AMS','DE':'DE-FRA','DEVF':'DE-FRA',
+ 'SG':'SG','SG1':'SG','SG2':'SG','SGDC1':'SG','SGDC2':'SG',
+ 'HK':'HK','HK1':'HK','HK2':'HK','HKDC1':'HK','HKDC2':'HK',
+ 'JP':'JP-TYO','JPVF':'JP-TYO','JPSB':'JP-TYO','HN':'VN-HAN','HNVF':'VN-HAN','HCM':'VN-SGN'}
+GREEN_FAMILY=re.compile(r'^(?:BudgetKVM|EPYCVDS|EPYC|RyzenKVM|Ryzen|KVM)([A-Z0-9]+)-\d+(?:\s|$)',re.I)
+def product_location(p):
+    raw=str(p.get('region_raw') or '');region=str(p.get('region') or '');name=str(p.get('name') or '')
+    # Explicit provider-supplied region wins. Only fill missing region.
+    if not raw and not region and p.get('merchant')=='greencloud':
+        hit=GREEN_FAMILY.search(clean(name))
+        if hit and (code:=GREEN_CODES.get(hit.group(1).upper())):
+            return (LOCATIONS[code][0],LOCATIONS[code][1],code)
+        hit=re.match(r'^(JP|SG|IL|UT|NY)10Gbps?Storage',clean(name),re.I)
+        if hit and (code:=GREEN_CODES.get(hit.group(1).upper())):
+            return (LOCATIONS[code][0],LOCATIONS[code][1],code)
+    if not raw and not region and p.get('merchant')=='buyvm':
+        hit=re.match(r'^(LV|NY|LUX|MIA)\s+RYZEN\s+KVM\b',clean(name),re.I)
+        if hit:
+            code={'LV':'US-LAS','NY':'US-NYC','MIA':'US-MIA'}.get(hit.group(1).upper())
+            if code:return (LOCATIONS[code][0],LOCATIONS[code][1],code)
+    return location_for(region,raw,name)
+
+def region_match(term,p):
+    """Canonical country/city/group filters; None means custom raw search."""
+    q=clean(term).casefold()
+    country,city,code=product_location(p)
+    if q in ('eu','europe','欧洲'):return country in EUROPE
+    if q in ('other','其他地区'):return country_group(country)=='OTHER'
+    if q in ('unknown','地区未标注','未知地区'):return not country
+    if q.upper() in COUNTRY_CODES:return country==q.upper()
+    key=ALIASES.get(q)
+    if key:
+        if '-' in key:return code==key
+        return country==LOCATIONS[key][0]
+    return None
+
+def decorate(row):
+    p=dict(row);n,s,t=map(str,(p.get('name') or '',p.get('specs') or '',p.get('traffic') or ''))
+    country,city,code=product_location(p)
+    labels=networks_for(p)
+    p['display']={'name':compact_name(p),'specs':dict(specs_for(n,s,t)),'route_labels':list(labels),'country':country,'location':city,'location_code':code,'region_group':country_group(country)}
+    return p
+def route_search(p):
+    labels=networks_for(p)
+    return (' '.join((str(p.get('route') or ''),*labels))).casefold()

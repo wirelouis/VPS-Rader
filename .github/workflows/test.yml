@@ -17,6 +17,8 @@ jobs:
       - run: python -m py_compile *.py tools/*.py
       - name: Synthetic stock-to-outbox latency and duplicate gate
         run: python tools/benchmark.py --report verification/benchmark.json
+      - name: Production-sized dashboard transfer and concurrent read benchmark
+        run: python tools/benchmark-dashboard.py --report verification/dashboard-benchmark.json
       - name: Build and run actual Docker image
         run: |
           sed -E 's/^([A-Z_]+_ENABLED)=.*/\1=0/' .env.example > .env
@@ -49,6 +51,7 @@ jobs:
           path: |
             verification/browser/
             verification/benchmark.json
+            verification/dashboard-benchmark.json
           if-no-files-found: ignore
       - name: Container logs
         if: failure()

@@ -1,6 +1,7 @@
 """P2/P3: source-scoped quotes, structured filters, private condition subscriptions."""
 import json,re,shlex,time
 import catalog_quality
+import catalog_display
 from decimal import Decimal,InvalidOperation
 from registry import REGISTRY, RETIRED
 
@@ -67,6 +68,7 @@ def attach_quotes(c,rows,now,ttl=900):
         if q is None:q=next((q for q in fresh if q['source']!='catalog' and price_fields(q['price'])),None)
         if q is None:q=fresh[0] if fresh else None
         p['quote']=q or None
+        p['quote_expires_at']=q['last_seen']+ttl+1 if q else 0
         p['price_filter']=price_fields(q['price']) if q and q['source']!='catalog' else {}
         p['reference_price_filter']=price_fields(p.get('price'))
 
@@ -110,11 +112,11 @@ def rule_text(rule):
 def match(rule,p):
     p=catalog_quality.normalize(p)
     if p.get('merchant') in RETIRED or catalog_quality.non_vps(p):return False
-    if 'region' in rule and not any(catalog_quality.region_matches(term,p) for term in rule['region']):return False
+    if 'region' in rule and not any(result if (result:=catalog_display.region_match(term,p)) is not None else catalog_quality.region_matches(term,p) for term in rule['region']):return False
     for k in ('merchant','kind'):
         if k in rule and p.get(k) not in rule[k]:return False
     searchable=' '.join(str(p.get(x,'') or '') for x in ('name','id','merchant','region','specs','traffic','route')).casefold()
-    for k,hay in (('keyword',searchable),('route',str(p.get('route') or '').casefold())):
+    for k,hay in (('keyword',searchable),('route',catalog_display.route_search(p))):
         if k in rule and not any(term in hay for term in rule[k]):return False
     if {'currency','cycle','max_price'} & rule.keys():
         price=p.get('price_filter') or {}

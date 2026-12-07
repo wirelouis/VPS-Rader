@@ -556,6 +556,7 @@ class Engine:
             inventory_state=('fresh' if w['status']!='unknown' else 'unavailable') if w else ('check_failed' if latest and latest['status']=='unknown' else 'stale' if latest else 'unverified')
             p.update(id=r['id'], status=w['status'] if w else 'unknown', observed=w['observed'] if w else 0,
                      last_observed=last_observed,last_checked=latest['received'] if latest else 0,
+                     stock_expires_at=w['observed']+w['ttl']+1 if w else 0,
                      inventory_source=w['source'] if w else '', inventory_source_label=LABELS.get(w['source'],w['source']) if w else '',
                      inventory_state=inventory_state,inventory_reason={'fresh':'verified','unavailable':'source_unavailable','check_failed':'no_valid_signal','stale':'expired','unverified':'catalog_only'}[inventory_state],
                      sources=[{'source':o['source'],'status':o['status'],'observed':o['observed'],'fresh':o['status'] in ('in','out') and fresh(o['observed'],now,o['ttl'])} for o in obs])

@@ -1,12 +1,15 @@
 """Small, self-hosted catalogue and Telegram notification MVP (stdlib only)."""
-import csv, io, json, os, re, sqlite3, threading, time, urllib.request, urllib.parse, urllib.error, hashlib, pathlib, sys, logging
+import csv, io, json, os, re, sqlite3, threading, time, gzip, socket, urllib.request, urllib.parse, urllib.error, hashlib, pathlib, sys, logging
 from inventory import Engine, Aggregate
 from version import VERSION
 import features
+import catalog_display
+import brand_assets
 import subscriptions
 import registry
 from contextlib import contextmanager, nullcontext
 from db_gate import WriteGate
+from dashboard_cache import DashboardCache, Busy as DashboardBusy
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 ROOT=pathlib.Path(__file__).resolve().parent
 DB=os.getenv('DB_PATH',str(ROOT/'data'/'radar.db'))
@@ -17,6 +20,7 @@ TOKEN=os.getenv('TG_BOT_TOKEN','').strip(); BOT=os.getenv('TG_BOT_USERNAME','').
 PORT=int(os.getenv('PORT','8080'))
 ENGINE=None
 WRITE_GATE=WriteGate()
+DASHBOARD_CACHE=DashboardCache()
 ALIASES={'bandwagonhost':'bwh','bandwagon':'bwh','搬瓦工':'bwh','bwg':'bwh','ppf':'ppflight','v.ps':'vps','绿云':'greencloud','greencloudvps':'greencloud','咸鱼云':'saltyfish','saltyfish':'saltyfish','vmrack':'vmrack','ppflight':'ppflight','vps.taxi':'vps.taxi','vpstaxi':'vps.taxi','qqpw':'qq.pw','sa.net':'sa.net','sanet':'sa.net','blossomhost':'blossom host','bugnet':'bug net','pittqiao':'pqs','akilecloud':'akile','nosla cloud':'nosla','spartan host':'spartanhost','ovhcloud':'ovh','zgo cloud':'zgovps','zgo':'zgovps','akko':'akkocloud','blossom':'blossom host','bugpw':'bug net','clouds666':'666clouds','flawless':'flawlessnode','highend':'highendnetwork','novix':'novixlink','salty':'saltyfish','zoro':'zorocloud'}
 
 @contextmanager
@@ -172,7 +176,7 @@ def sync_once():
  return Aggregate(ENGINE,'stockping',API,INTERVAL).snapshot()
 
 def products():
- return ENGINE.products()
+ return [catalog_display.decorate(p) for p in ENGINE.products()]
 
 class TelegramError(RuntimeError):
  def __init__(self,code,retry=0):super().__init__('Telegram HTTP '+str(code));self.code=code;self.retry=retry
@@ -353,10 +357,38 @@ def outbox_loop():
   except Exception as e:meta('tg_delivery_status',type(e).__name__);time.sleep(5)
   time.sleep(1)
 
+# Compact browser view keeps every raw field used by search/detail/price, but
+# omits repeated source observations and quote history (full API unchanged).
+BROWSE_FIELDS=frozenset('id merchant name pid kind region region_raw route route_raw category specs traffic price quote price_filter url status observed last_checked last_observed inventory_source inventory_source_label inventory_state inventory_reason stock_expires_at quote_expires_at display supplement_key subscribe_url'.split())
+def dashboard_result(compact=False):
+ started=int(time.time());rows=products()
+ for r in rows:r['subscribe_url']='https://t.me/'+BOT+'?start=sub_'+token_for(r['id']) if BOT and re.fullmatch(r'[A-Za-z0-9_]+',BOT) else ''
+ health=dict(ENGINE.status(rows),delivery=delivery_status(),database=WRITE_GATE.stats(),clock=ENGINE.clock_status())
+ cov=registry.coverage(rows,health['sources'],ENGINE.config)
+ return {'version':VERSION,'health':health,'coverage':cov,'products':[{k:v for k,v in r.items() if k in BROWSE_FIELDS} for r in rows] if compact else rows,
+         'activity':recent_activity(),'assets':brand_assets.manifest(),'snapshot_at':started}
+def accepts_gzip(header):
+ for item in str(header or '').lower().split(','):
+  bits=[p.strip() for p in item.split(';')]
+  if bits[0]!='gzip':continue
+  try:return not any(p.startswith('q=') and float(p[2:])<=0 for p in bits[1:])
+  except ValueError:return False
+ return False
+
 class Handler(BaseHTTPRequestHandler):
- def respond(self,data,ctype='application/json; charset=utf-8',status=200):
-  if not isinstance(data,bytes):data=json.dumps(data,ensure_ascii=False).encode()
-  self.send_response(status);self.send_header('X-Content-Type-Options','nosniff');self.send_header('Referrer-Policy','no-referrer');self.send_header('X-Frame-Options','DENY');self.send_header('Content-Security-Policy',"default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'");self.send_header('Content-Type',ctype);self.send_header('Content-Length',str(len(data)));self.send_header('Cache-Control','no-store');self.end_headers();self.wfile.write(data)
+ def respond(self,data,ctype='application/json; charset=utf-8',status=200,cache='no-store'):
+  if not isinstance(data,bytes):data=json.dumps(data,ensure_ascii=False,separators=(',',':')).encode()
+  compress=len(data)>1024 and (ctype.startswith('application/json') or ctype.startswith('text/')) and accepts_gzip(self.headers.get('Accept-Encoding'))
+  if compress:data=gzip.compress(data,compresslevel=3,mtime=0)
+  try:
+   self.connection.settimeout(30)
+   self.send_response(status);self.send_header('X-Content-Type-Options','nosniff');self.send_header('Referrer-Policy','no-referrer');self.send_header('X-Frame-Options','DENY');self.send_header('Content-Security-Policy',"default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'");self.send_header('Content-Type',ctype);self.send_header('Content-Length',str(len(data)));self.send_header('Cache-Control',cache)
+   self.send_header('Vary','Accept-Encoding')
+   if compress:self.send_header('Content-Encoding','gzip')
+   self.end_headers();self.wfile.write(data)
+  except (BrokenPipeError,ConnectionResetError,socket.timeout):
+   # Client cancellation does not indicate a source or database failure.
+   self.close_connection=True
  def do_POST(self):
   path=urllib.parse.urlsplit(self.path).path
   if path not in ('/api/session','/api/subscriptions'):return self.send_error(404)
@@ -427,16 +459,27 @@ class Handler(BaseHTTPRequestHandler):
   except (TimeoutError,OSError):return self.respond({'error':'请求超时，请重试。'},status=408)
  def do_GET(self):
   path=urllib.parse.urlsplit(self.path).path
+  if path in ('/assets/brand','/assets/flag'):
+   key=urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).get('id',[''])[0]
+   data=brand_assets.icon('brands' if path=='/assets/brand' else 'flags',key)
+   if data is None:return self.send_error(404)
+   return self.respond(data,'image/png',cache='public, max-age=86400')
+  if path=='/api/brand-assets':return self.respond(brand_assets.manifest(),cache='public, max-age=3600')
   if path in ('/','/subscriptions'):
    file='index.html' if path=='/' else 'subscriptions.html'
    return self.respond((ROOT/'web'/file).read_bytes(),'text/html; charset=utf-8')
-  if path in ('/api/products','/api/dashboard','/api/summary'):
+  if path=='/api/dashboard':
+   compact=urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).get('view',[''])[0]=='compact'
+   try:data=DASHBOARD_CACHE.get((DB,ENGINE,compact),lambda:dashboard_result(compact))
+   except DashboardBusy:return self.respond({'error':'库存正在更新，请稍后重试。'},status=503)
+   except sqlite3.OperationalError:return self.respond({'error':'数据库暂时繁忙，请稍后重试。'},status=503)
+   return self.respond(data)
+  if path in ('/api/products','/api/summary'):
    rows=products()
    for r in rows:r['subscribe_url']='https://t.me/'+BOT+'?start=sub_'+token_for(r['id']) if BOT and re.fullmatch(r'[A-Za-z0-9_]+',BOT) else ''
-   if path in ('/api/dashboard','/api/summary'):
+   if path=='/api/summary':
     health=dict(ENGINE.status(rows),delivery=delivery_status(),database=WRITE_GATE.stats(),clock=ENGINE.clock_status())
     result={'version':VERSION,'health':health,'coverage':registry.coverage(rows,health['sources'],ENGINE.config)}
-    if path=='/api/dashboard':result['products']=rows;result['activity']=recent_activity()
     return self.respond(result)
    return self.respond(rows)
   if path=='/api/diagnostics':
@@ -447,7 +490,7 @@ class Handler(BaseHTTPRequestHandler):
    def safe_check(h):
     return {k:h[k] for k in ('name','status','last_success','failures','detail')}
    checks=[safe_check(h) for h in health['sources'] if h['name'].split('.')[0] in prefixes]
-   return self.respond({'version':VERSION,'server_time':int(time.time()),'coverage':{k:v for k,v in cov.items() if k!='merchants'},'sources':checks,'inventory_states':health['inventory_states'],'runtime':dict(ENGINE.diagnostics(),database=WRITE_GATE.stats(),clock=ENGINE.clock_status()),'merchants':[{k:m[k] for k in ('id','name','products','fresh','fast_fresh','direct_fresh','monitor_state','sources','catalog_only','check_failed','stale')} for m in cov['merchants']]})
+   return self.respond({'version':VERSION,'server_time':int(time.time()),'coverage':{k:v for k,v in cov.items() if k!='merchants'},'sources':checks,'inventory_states':health['inventory_states'],'runtime':dict(ENGINE.diagnostics(),database=WRITE_GATE.stats(),clock=ENGINE.clock_status(),dashboard=DASHBOARD_CACHE.stats()),'merchants':[{k:m[k] for k in ('id','name','products','fresh','fast_fresh','direct_fresh','monitor_state','sources','catalog_only','check_failed','stale')} for m in cov['merchants']]})
   if path=='/api/status':return self.respond(dict(ENGINE.status(),delivery=delivery_status(),database=WRITE_GATE.stats(),clock=ENGINE.clock_status()))
   if path=='/api/merchants':
    rows=products();return self.respond(registry.coverage(rows,ENGINE.status(rows)['sources'],ENGINE.config))
