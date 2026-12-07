@@ -115,3 +115,34 @@ jobs:
                       elif line.startswith(('event:','id:',':')):print(line[:100])
           except (TimeoutError,socket.timeout):print('No live event in bounded probe; snapshot/event endpoint still separately tested')
           PY
+
+  package-query:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify public package query without credentials
+        run: |
+          python - <<'PY'
+          import urllib.request,json
+          url='https://api.vmrack.net/v1/product/set/compute/search'
+          # Query endpoint observed in public configuration UI. No order mutation.
+          headers={'Content-Type':'application/json','Accept':'application/json','User-Agent':'VPS-Radar/contract-probe'}
+          req=urllib.request.Request(url,data=json.dumps({'sort':'priority','order':'asc','tenancy':'1'}).encode(),headers=headers)
+          with urllib.request.urlopen(req,timeout=20) as r:
+              raw=json.load(r)
+          if not isinstance(raw,dict):raise ValueError('unexpected response')
+          print('envelope',list(raw),'code',raw.get('code'),'message',str(raw.get('message',''))[:160])
+          obj=raw.get('data')
+          if isinstance(obj,(list,dict)):
+              print('data type',type(obj).__name__,'fields',list(obj) if isinstance(obj,dict) else len(obj))
+              rows=obj if isinstance(obj,list) else next((v for v in obj.values() if isinstance(v,list)),[])
+              print('row count',len(rows))
+              for row in rows[:3]:
+                  if not isinstance(row,dict):continue
+                  fields=('id','name','name_en','region_id','region_name','stock','stock_status','stock_qty','stock_quantity','stock_num','stock_count','num','status','machine_num','price','prices','tenancy','sale_price','config','cpu','mem','bandwidth_type','bandwidth','traffic','disk','product_id','set_id','available','is_available')
+                  print('row fields',list(row))
+                  print('safe public package',json.dumps({k:row[k] for k in fields if k in row},ensure_ascii=False)[:3500])
+          PY
