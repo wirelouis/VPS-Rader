@@ -159,24 +159,9 @@ def merge_nosla_exact(e,c,item,upstream,now):
         if dest and (dest['status']!=o['status'] or dest['observed']!=o['observed']):return False
     # Quotes are source-specific, and an existing collision is ambiguous.
     if c.execute('SELECT 1 FROM quotes a JOIN quotes b ON a.source=b.source WHERE a.product=? AND b.product=?',(origin,target)).fetchone():return False
-    for k,v in a.items():
-        if k not in ('id','url','pid') and v and not b.get(k):b[k]=v
-    c.execute('UPDATE products SET payload=? WHERE id=?',(json.dumps(b,ensure_ascii=False),target))
-    c.execute('INSERT OR IGNORE INTO subs SELECT chat,? FROM subs WHERE product=?',(target,origin))
-    c.execute('DELETE FROM subs WHERE product=?',(origin,))
-    c.execute('UPDATE events SET product=? WHERE product=?',(target,origin))
-    c.execute('UPDATE price_history SET product=? WHERE product=?',(target,origin))
-    c.execute('UPDATE quotes SET product=? WHERE product=?',(target,origin))
-    c.execute('UPDATE source_ids SET product=? WHERE product=?',(target,origin))
-    for table in ('observations','product_checks'):
-        c.execute(f'UPDATE OR IGNORE {table} SET product=? WHERE product=?',(target,origin))
-        c.execute(f'DELETE FROM {table} WHERE product=?',(origin,))
-    c.execute('DELETE FROM pending WHERE product=?',(origin,))
-    c.execute('UPDATE product_aliases SET product=? WHERE product=?',(target,origin))
-    c.execute('INSERT OR REPLACE INTO product_aliases VALUES(?,?,?)',(origin,e.core.token_for(origin),target))
-    e.move_stock_reference(c,origin,target)
-    c.execute('DELETE FROM products WHERE id=?',(origin,))
-    return True
+    from gap_review import merge_existing
+    return merge_existing(e,c,origin,target,now,{'catalog','buhuole'})
+
 
 class Buhuole(Adapter):
     def __init__(self,e):
