@@ -469,7 +469,8 @@ def delivery_status():
   values=sorted(values)
   return {'samples':len(values),'p50_ms':values[(len(values)-1)//2] if values else None,'p95_ms':values[(95*len(values)+99)//100-1] if values else None,'max_ms':values[-1] if values else None}
  latency={'queue_to_delivery':stats([r['delivered_at_ms']-r['queued_at_ms'] for r in recent]),'observation_to_delivery':stats([max(0,r['delivered_at_ms']-1000*r['ts']) for r in recent]),'sample_limit':200}
- return {'enabled':bool(TOKEN),'counts':counts,'oldest_pending_age':max(0,int(time.time())-oldest) if oldest else 0,'last_status':last[0] if last else 'not_started','latency':latency}
+ terminal=counts.get('delivered',0)+counts.get('permanent_error',0)+counts.get('expired',0)
+ return {'enabled':bool(TOKEN),'counts':counts,'delivery_success_rate':counts.get('delivered',0)/terminal if terminal else None,'delivery_success_denominator':terminal,'oldest_pending_age':max(0,int(time.time())-oldest) if oldest else 0,'last_status':last[0] if last else 'not_started','latency':latency}
 
 def outbox_loop():
  while True:
@@ -497,7 +498,7 @@ def dashboard_snapshot_loop():
   except Exception as ex:result='error';logging.getLogger(__name__).warning('Dashboard rebuild failed: %s',type(ex).__name__)
   ENGINE.scheduler.wait(ENGINE.stop,'dashboard.snapshot',result,rt.DASHBOARD_INTERVAL_S)
 
-def product_gaps(rows, engine=None, checks=None):
+def product_gaps(rows, engine=None, checks=None, now=None):
  """Every unresolved product has identity, source observations and configuration evidence.
  Old databases have no past per-attempt reason: explicitly label that case.
  No raw HTTP bodies, custom endpoints, credentials, Telegram IDs or env values.
@@ -506,7 +507,7 @@ def product_gaps(rows, engine=None, checks=None):
  public=policy.PUBLIC_SOURCES
  byobs=defaultdict(list);bymap=defaultdict(list);bycheck=defaultdict(dict)
  keys={p.get('id') for p in rows}
- now=int(time.time())
+ now=rt.now_s() if now is None else now
  if engine is not None:
   with engine.core.db() as c:
    for r in c.execute('SELECT * FROM observations'):
@@ -591,7 +592,8 @@ def product_gaps(rows, engine=None, checks=None):
    # source data from a parsing failure. Custom source strings are omitted.
    raw={} if any(x.get('source')=='custom' for x in p.get('sources',[])) else {'specs':str(p.get('specs') or '')[:1800],'traffic':str(p.get('traffic') or '')[:1000],'structured':catalog_display.structured_spec(p.get('spec_structured'))}
    missing.append(dict(item,fields=fields,raw_configuration=raw,parsed_configuration=specs))
- return {'schema_version':4,'classification':{k:sum(p.get('status')==k for p in rows) for k in ('in','out','archived')},'classified_total':len(rows),'fallback_out_total':len(fallback),'fallback_out_by_reason':dict(Counter(p['reason_group'] for p in fallback)),'fallback_out_products':fallback,'archived_total':len(archives),'archived_products':archives,'missing_specs_total':len(missing),'missing_specs_by_field':dict(Counter(f for p in missing for f in p['fields'])),'missing_specs':missing}
+ stats=contract.stock_counts(rows)
+ return {'schema_version':4,'classification':{k:stats[k] for k in ('in','out','archived')},'classified_total':len(rows),'fallback_out_total':len(fallback),'fallback_out_by_reason':dict(Counter(p['reason_group'] for p in fallback)),'fallback_out_products':fallback,'archived_total':len(archives),'archived_products':archives,'missing_specs_total':len(missing),'missing_specs_by_field':dict(Counter(f for p in missing for f in p['fields'])),'missing_specs':missing}
 
 def accepts_gzip(header):
  for item in str(header or '').lower().split(','):
@@ -779,7 +781,7 @@ class Handler(BaseHTTPRequestHandler):
    def safe_check(h):
     return {k:h.get(k) for k in ('name','status','last_success','last_success_at','reported_at','last_transport_ok_at','interval_s','mode','schedule','schedule_scope','failures','detail')}
    checks=[safe_check(h) for h in health['sources'] if h['name'].split('.')[0] in prefixes]
-   return self.respond({'version':VERSION,'server_time':now,'time_contract':rt.contract(),'coverage':{k:v for k,v in cov.items() if k!='merchants'},'sources':checks,'inventory_states':health['inventory_states'],'product_gaps':product_gaps(rows,ENGINE,checks),'runtime':dict(ENGINE.diagnostics(),settings=policy.public_settings(),database=WRITE_GATE.stats(),clock=ENGINE.clock_status(now),dashboard=DASHBOARD_CACHE.stats()),'merchants':[{k:m[k] for k in ('id','name','products','fresh','fast_fresh','direct_fresh','monitor_state','sources','catalog_only','check_failed','stale','in_stock','out_of_stock','archived','fallback_out')} for m in cov['merchants']]})
+   return self.respond({'version':VERSION,'server_time':now,'time_contract':rt.contract(),'coverage':{k:v for k,v in cov.items() if k!='merchants'},'sources':checks,'inventory_states':health['inventory_states'],'product_gaps':product_gaps(rows,ENGINE,checks,now),'runtime':dict(ENGINE.diagnostics(),settings=policy.public_settings(),database=WRITE_GATE.stats(),clock=ENGINE.clock_status(now),dashboard=DASHBOARD_CACHE.stats()),'merchants':[{k:m[k] for k in ('id','name','products','fresh','fast_fresh','direct_fresh','monitor_state','sources','catalog_only','check_failed','stale','in_stock','out_of_stock','archived','fallback_out')} for m in cov['merchants']]})
   if path=='/api/status':return self.respond(dict(ENGINE.status(),delivery=delivery_status(),database=WRITE_GATE.stats(),clock=ENGINE.clock_status()))
   if path=='/api/merchants':
    now=rt.now_s();rows=products(now);return self.respond(registry.coverage(rows,ENGINE.status(rows,now=now)['sources'],ENGINE.config))
@@ -790,7 +792,7 @@ class Handler(BaseHTTPRequestHandler):
     if not c.execute('SELECT 1 FROM products WHERE id=?',(key,)).fetchone():return self.send_error(404)
     return self.respond(features.history(c,key))
   if path=='/api/contract':return self.respond(contract.public_contract())
-  if path=='/api/version':return self.respond({'version':VERSION,'contract_version':contract.VERSION})
+  if path=='/api/version':return self.respond({'version':VERSION,'contract_version':contract.VERSION,'database_version':radar_db.SCHEMA_VERSION})
   if path=='/healthz':return self.respond({'ok':True})
   if path=='/readyz':
    health=ENGINE.status();data=json.dumps({'ready':health['fresh']>0,'fresh_products':health['fresh'],'total':health['total']}).encode()
