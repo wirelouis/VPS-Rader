@@ -16,7 +16,7 @@ def main():
     browser=pw.chromium.launch(headless=True,executable_path=a.executable,args=['--no-sandbox','--disable-dev-shm-usage'],timeout=10000)
     for width,height in [(1440,900),(390,844)]:
      context=browser.new_context(viewport={'width':width,'height':height});page=context.new_page();errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
-     page.goto(a.url,wait_until='domcontentloaded',timeout=15000);expect(page.locator('#total')).not_to_have_text('—',timeout=15000)
+     page.goto(a.url,wait_until='domcontentloaded',timeout=15000);expect(page.locator('#total')).not_to_have_text('—',timeout=15000);expect(page.locator('#app-version')).to_have_text('v'+app.VERSION)
      assert page.locator('#rows tr').count()>0,'no product rows'
      page.locator('#query').fill('DMIT MALIBU');expect(page.locator('#rows')).to_contain_text('MALIBU')
      page.locator('#rows button').first.click();expect(page.locator('#history-dialog')).to_be_visible();expect(page.locator('#history-info')).not_to_contain_text('正在')

@@ -1,0 +1,185 @@
+name: Publish v1.0.0
+on:
+  push:
+    branches: [main]
+    paths:
+      - version.py
+      - .github/workflows/release-1.0.yml
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: read
+  packages: write
+concurrency:
+  group: vps-radar-stable-1.0.0
+  cancel-in-progress: false
+jobs:
+  release:
+    if: github.repository == 'wirelouis/VPS-Rader' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 24
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION_TAG: v1.0.0
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Guard exact version and prevent replacing a previous release
+        run: |
+          set -euo pipefail
+          python -c 'from version import VERSION; assert VERSION == "1.0.0"'
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$GITHUB_SHA"
+          if gh release view "$VERSION_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo 'The v1.0.0 release already exists; refusing to overwrite it.' >&2
+            exit 1
+          fi
+          test -z "$(git ls-remote --tags origin "refs/tags/$VERSION_TAG")"
+      - name: Require all same-commit CI and preview publication gates
+        id: gates
+        run: |
+          python - <<'PY'
+          import json,os,subprocess,time
+          from pathlib import Path
+          required={'Build and regression':'push','Live source diagnostics':'push','Merchant adapter diagnostics':'push','Live inventory acceptance':'push','Build and publish preview image':'workflow_run'}
+          repo=os.environ['GITHUB_REPOSITORY']; sha=os.environ['GITHUB_SHA']; end=time.monotonic()+900
+          while True:
+              result=json.loads(subprocess.check_output(['gh','api','--method','GET',f'repos/{repo}/actions/runs','-f',f'head_sha={sha}','-f','per_page=100']))
+              runs={}
+              for row in result['workflow_runs']:
+                  name=row['name']
+                  if name in required and row.get('event')==required[name] and row.get('head_sha')==sha and row.get('head_branch')=='main':
+                      if name not in runs or row['id']>runs[name]['id']:runs[name]=row
+              print({name:(runs[name]['status'],runs[name].get('conclusion')) if name in runs else 'not started' for name in required},flush=True)
+              failed=[name for name,r in runs.items() if r['status']=='completed' and r.get('conclusion')!='success']
+              if failed:raise SystemExit('Required checks failed: '+', '.join(failed))
+              if all(name in runs and runs[name]['status']=='completed' and runs[name].get('conclusion')=='success' for name in required):break
+              if time.monotonic()>=end:raise SystemExit('Required checks did not complete within the release window')
+              time.sleep(15)
+          evidence={name:{'id':r['id'],'url':r['html_url'],'conclusion':r['conclusion']} for name,r in runs.items()}
+          Path('release-evidence').mkdir(exist_ok=True)
+          Path('release-evidence/checks.json').write_text(json.dumps(evidence,indent=2)+'\n')
+          with open(os.environ['GITHUB_OUTPUT'],'a') as f:f.write(f'live_run={runs["Live inventory acceptance"]["id"]}\n')
+          PY
+      - name: Collect bounded acceptance evidence (not inventory or credentials)
+        env:
+          LIVE_RUN: ${{ steps.gates.outputs.live_run }}
+        run: |
+          gh run download "$LIVE_RUN" --repo "$GITHUB_REPOSITORY" --name live-acceptance --dir release-evidence/live
+          python - <<'PY'
+          import json,os
+          from pathlib import Path
+          base=Path('release-evidence/live')
+          result=json.loads(next(base.rglob('live-baseline.json')).read_text())
+          soak=json.loads(next(base.rglob('soak-smoke.jsonl')).read_text().splitlines()[-1])['summary']
+          assert result['passed'] and result['complete'] and result['coverage']['live_merchants']>=46 and not result['missing_required_merchants']
+          assert soak['passed'] and soak['complete'] and soak['elapsed_seconds']>=60
+          evidence={'version':'1.0.0','source_sha':os.environ['GITHUB_SHA'],'checks':json.loads(Path('release-evidence/checks.json').read_text()),'live_inventory':{'target_merchants':result['coverage']['target_merchants'],'observed_fast_merchants':result['coverage']['live_merchants'],'direct_live_merchants':result['coverage']['direct_live_merchants'],'fresh_products':result['fresh_products'],'missing_live_merchants':result['missing_live_merchants'],'required_baseline':46},'short_soak':soak,'production_72h_verified':False,'actual_telegram_delivery_verified':False,'complete_58_merchant_coverage_verified':False}
+          Path('release-evidence/RELEASE-VERIFICATION.json').write_text(json.dumps(evidence,ensure_ascii=False,indent=2)+'\n')
+          print(json.dumps(evidence['live_inventory'],ensure_ascii=False))
+          PY
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - name: Check and promote the exact already-tested multi-platform image
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$GITHUB_SHA"
+          IMAGE="ghcr.io/${GITHUB_REPOSITORY,,}"
+          PREVIEW="$IMAGE:preview-$GITHUB_SHA"
+          docker buildx imagetools inspect "$PREVIEW" --raw > release-evidence/manifest.json
+          python - <<'PY'
+          import json
+          x=json.load(open('release-evidence/manifest.json'))
+          platforms={(p.get('platform',{}).get('os'),p.get('platform',{}).get('architecture')) for p in x['manifests']}
+          assert {('linux','amd64'),('linux','arm64')} <= platforms
+          PY
+          DIGEST="$(docker buildx imagetools inspect "$PREVIEW" | awk '$1=="Digest:" {print $2;exit}')"
+          [[ "$DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]]
+          # Promote the immutable manifest instead of rebuilding a different image.
+          docker buildx imagetools create --tag "$IMAGE:1.0.0" --tag "$IMAGE:latest" "$IMAGE@$DIGEST"
+          for TAG in 1.0.0 latest; do
+            test "$(docker buildx imagetools inspect "$IMAGE:$TAG" | awk '$1=="Digest:" {print $2;exit}')" = "$DIGEST"
+          done
+          export IMAGE DIGEST
+          python - <<'PY'
+          import json,os,pathlib
+          p=pathlib.Path('release-evidence/RELEASE-VERIFICATION.json');d=json.loads(p.read_text());d['image']={'name':os.environ['IMAGE'],'tag':'1.0.0','digest':os.environ['DIGEST'],'platforms':['linux/amd64','linux/arm64']};p.write_text(json.dumps(d,ensure_ascii=False,indent=2)+'\n')
+          PY
+      - name: Verify anonymous package access (report actual visibility)
+        run: |
+          set -euo pipefail
+          IMAGE="ghcr.io/${GITHUB_REPOSITORY,,}:1.0.0"
+          ANON_CONFIG="$(mktemp -d)"
+          if DOCKER_CONFIG="$ANON_CONFIG" docker manifest inspect "$IMAGE" >/dev/null 2>&1; then export ANON_OK=true; else export ANON_OK=false; fi
+          rm -rf "$ANON_CONFIG"
+          python - <<'PY'
+          import json,os,pathlib
+          p=pathlib.Path('release-evidence/RELEASE-VERIFICATION.json');d=json.loads(p.read_text());d['image']['anonymous_manifest_access']=os.environ['ANON_OK']=='true';p.write_text(json.dumps(d,ensure_ascii=False,indent=2)+'\n')
+          PY
+      - name: Assemble release bundle, source archive, verification and checksums
+        run: |
+          set -euo pipefail
+          mkdir -p dist /tmp/vps-radar-v1.0.0/data /tmp/vps-radar-v1.0.0/docs /tmp/vps-radar-v1.0.0/tools
+          cp compose.release.yaml /tmp/vps-radar-v1.0.0/compose.yaml
+          cp .env.example README.md INSTALL.md SUPPORT.md SECURITY.md CHANGELOG.md /tmp/vps-radar-v1.0.0/
+          cp data/monitor.json /tmp/vps-radar-v1.0.0/data/
+          cp docs/DEVELOPMENT.md /tmp/vps-radar-v1.0.0/docs/
+          cp tools/soak.py tools/verify-running.py /tmp/vps-radar-v1.0.0/tools/
+          cp release-evidence/RELEASE-VERIFICATION.json /tmp/vps-radar-v1.0.0/
+          tar -C /tmp -czf dist/vps-radar-v1.0.0-deploy.tar.gz vps-radar-v1.0.0
+          git archive --format=tar.gz --prefix=vps-radar-v1.0.0/ -o dist/vps-radar-v1.0.0-source.tar.gz "$GITHUB_SHA"
+          cp release-evidence/RELEASE-VERIFICATION.json dist/
+          python - <<'PY'
+          import json,pathlib
+          v=json.loads(pathlib.Path('dist/RELEASE-VERIFICATION.json').read_text());c=v['live_inventory'];im=v['image'];s=v['short_soak']
+          notes=f'''# VPS Radar v1.0.0
+
+          首个正式发行：自托管 VPS 档案、库存监控与 Telegram 订阅。58 家为目标目录，不是全量实时覆盖承诺。
+
+          ## 安装
+
+          下载部署包，解压，执行 `cp .env.example .env`，按需配置 Bot 后 `docker compose pull && docker compose up -d`。默认网页仅绑定本机 8080 端口；远程访问使用可信 HTTPS 代理或 SSH 转发。
+
+          - 镜像：`{im['name']}:{im['tag']}` / `latest`，AMD64、ARM64
+          - 镜像摘要：`{im['digest']}`
+          - 匿名镜像清单访问：{'已验证' if im['anonymous_manifest_access'] else '未通过；GHCR 拉取可能需要仓库所有者授权'}
+
+          ## 真实验收
+
+          - 同一提交的代码、Compose、浏览器、6 个核心库存源、具名基线、官方适配器与预览镜像检查均通过。
+          - 实际快速覆盖：{c['observed_fast_merchants']}/{c['target_merchants']} 家，直连 {c['direct_live_merchants']} 家，{c['fresh_products']} 条有效库存记录（验收快照）。
+          - 短时联网采样：{s['elapsed_seconds']} 秒，{s['passing_samples']}/{s['samples']} 次通过。
+          - 仍需补齐快速库存的商家：{', '.join(c['missing_live_merchants']) or '无'}。
+          - 未完成真实 Telegram 投递、72 小时生产长稳及完整 58 家严格覆盖验收；不能把模拟测试等同生产验收。
+
+          详见 `SUPPORT.md`、`INSTALL.md` 和 `RELEASE-VERIFICATION.json`。升级前备份数据库、保留原卷和配置；不要执行 `docker compose down -v`。
+          '''
+          pathlib.Path('dist/RELEASE-NOTES.md').write_text('\n'.join(line[10:] if line.startswith(' '*10) else line for line in notes.splitlines())+'\n')
+          PY
+          (cd dist && sha256sum vps-radar-v1.0.0-deploy.tar.gz vps-radar-v1.0.0-source.tar.gz RELEASE-VERIFICATION.json RELEASE-NOTES.md > SHA256SUMS)
+          tar -tzf dist/vps-radar-v1.0.0-deploy.tar.gz
+      - name: Publish GitHub release once (never replace an existing tag)
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$GITHUB_SHA"
+          gh release create "$VERSION_TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "VPS Radar v1.0.0" --notes-file dist/RELEASE-NOTES.md --latest dist/*
+          gh release view "$VERSION_TAG" --repo "$GITHUB_REPOSITORY" --json url,isDraft,isPrerelease,tagName,assets
+          echo "Published https://github.com/$GITHUB_REPOSITORY/releases/tag/$VERSION_TAG" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: v1-release-assembly
+          path: |
+            dist/
+            release-evidence/RELEASE-VERIFICATION.json
+          retention-days: 7
+          if-no-files-found: warn

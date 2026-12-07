@@ -616,10 +616,10 @@
       "cubecloud.net",
       "www.cubecloud.net"
     ],
-    "adapter": "whmcs",
-    "evidence": "official_page_reference",
+    "adapter": "public_json",
+    "evidence": "official_embedded_cc_deploy",
     "live_verified": false,
-    "check_product_pages": true
+    "check_product_pages": false
   },
   {
     "id": "dedione",

@@ -1,6 +1,7 @@
 """Small, self-hosted catalogue and Telegram notification MVP (stdlib only)."""
 import csv, io, json, os, re, sqlite3, threading, time, urllib.request, urllib.parse, urllib.error, hashlib, pathlib, sys, logging
 from inventory import Engine, Aggregate
+from version import VERSION
 import features
 import subscriptions
 import registry
@@ -34,7 +35,7 @@ def init():
  with db() as c:subscriptions.init(c)
 
 def http_json(url,data=None,timeout=15):
- headers={'Accept':'application/json','User-Agent':'VPS-Radar/0.4 (self-hosted; public API)'}
+ headers={'Accept':'application/json','User-Agent':f'VPS-Radar/{VERSION} (self-hosted; public API)'}
  if data is not None: headers['Content-Type']='application/json';data=json.dumps(data).encode()
  with urllib.request.urlopen(urllib.request.Request(url,data=data,headers=headers),timeout=timeout) as r: return json.load(r)
 
@@ -403,7 +404,7 @@ class Handler(BaseHTTPRequestHandler):
    for r in rows:r['subscribe_url']='https://t.me/'+BOT+'?start=sub_'+token_for(r['id']) if BOT and re.fullmatch(r'[A-Za-z0-9_]+',BOT) else ''
    if path in ('/api/dashboard','/api/summary'):
     health=dict(ENGINE.status(rows),delivery=delivery_status())
-    result={'health':health,'coverage':registry.coverage(rows,health['sources'],ENGINE.config)}
+    result={'version':VERSION,'health':health,'coverage':registry.coverage(rows,health['sources'],ENGINE.config)}
     if path=='/api/dashboard':result['products']=rows
     return self.respond(result)
    return self.respond(rows)
@@ -417,6 +418,7 @@ class Handler(BaseHTTPRequestHandler):
     if alias:key=alias[0]
     if not c.execute('SELECT 1 FROM products WHERE id=?',(key,)).fetchone():return self.send_error(404)
     return self.respond(features.history(c,key))
+  if path=='/api/version':return self.respond({'version':VERSION})
   if path=='/healthz':return self.respond({'ok':True})
   if path=='/readyz':
    health=ENGINE.status();data=json.dumps({'ready':health['fresh']>0,'fresh_products':health['fresh'],'total':health['total']}).encode()

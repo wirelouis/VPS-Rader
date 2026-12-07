@@ -4,3 +4,9 @@ __pycache__
 *.db
 *.db-shm
 *.db-wal
+
+verification/
+*.db-journal
+*.bak
+*.tar.gz
+*.zip

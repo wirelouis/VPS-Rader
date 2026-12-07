@@ -22,7 +22,7 @@ jobs:
       max-parallel: 3
       matrix:
         # Only validated fast interfaces on ordinary pushes. Manual runs retain strict experimental diagnostics.
-        source: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["ppflight","stockping","kunai","ovh","akile","vmrack","buhuole"]' || '["ppflight","stockping","kunai","ovh","akile"]') }}
+        source: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["ppflight","stockping","kunai","ovh","akile","cubecloud","vmrack","buhuole"]' || '["ppflight","stockping","kunai","ovh","akile","cubecloud"]') }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

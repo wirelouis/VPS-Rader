@@ -1,0 +1,33 @@
+services:
+  radar:
+    image: ${RADAR_IMAGE:-ghcr.io/wirelouis/vps-rader:1.0.0}
+    restart: unless-stopped
+    init: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=32m
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    ports:
+      - "${RADAR_BIND:-127.0.0.1}:${RADAR_PORT:-8080}:8080"
+    env_file: .env
+    environment:
+      MONITOR_CONFIG: /config/monitor.json
+    volumes:
+      - radar-data:/state
+      - ./data/monitor.json:/config/monitor.json:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/healthz',timeout=5).read()"]
+      interval: 30s
+      timeout: 8s
+      retries: 3
+      start_period: 15s
+volumes:
+  radar-data:

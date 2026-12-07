@@ -3,3 +3,11 @@ __pycache__/
 *.db
 *.db-shm
 *.db-wal
+
+verification/*.json
+verification/*.jsonl
+verification/*.log
+verification/browser/
+*.db-journal
+*.bak
+.env.local
