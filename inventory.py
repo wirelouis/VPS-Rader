@@ -747,7 +747,7 @@ class Engine:
                 if v not in (None,'',False):typed.setdefault('port_mbps' if k=='bandwidth_mbps' else k,v)
             if typed:row['spec_structured']=typed
         if row.get('merchant') in RETIRED or catalog_quality.non_vps(row):return False
-        for k in ('display','stock_checked_at','stock_received_at','stock_changed_at','stock_time_basis','last_processed_at','price_checked_at','stock_verified','classification_reason','archived_at','archive_reason','archive_evidence','status','observed','last_observed','last_checked','inventory_reason','inventory_source','inventory_source_label','inventory_state','availability_policy','availability_reason','availability_reference','availability_expires_at','last_known_stock','stock_fallbacks','sources','subscribe_url','quote','quotes','price_filter','reference_price_filter'):
+        for k in ('display','normalized','field_evidence','stock_checked_at','stock_received_at','stock_changed_at','stock_time_basis','last_processed_at','price_checked_at','stock_verified','classification_reason','archived_at','archive_reason','archive_evidence','status','observed','last_observed','last_checked','inventory_reason','inventory_source','inventory_source_label','inventory_state','availability_policy','availability_reason','availability_reference','availability_expires_at','last_known_stock','stock_fallbacks','sources','subscribe_url','quote','quotes','price_filter','reference_price_filter'):
             row.pop(k,None)
         ttl = self.ttl if ttl is None else ttl
         key = self.identity(c, source, row, upstream)
@@ -758,6 +758,7 @@ class Engine:
         old = c.execute('SELECT payload FROM products WHERE id=?', (key,)).fetchone()
         if old:
             payload = json.loads(old[0])
+            original_metadata=json.loads(old[0])
             # Preserve curated price/specification/name/source; only fill missing fields.
             if source=='official' and state in ('in','out') and row.get('name'):
                 fallback='PID '+str(payload['pid']) if payload.get('pid') else '商品 '+key.rsplit(':',1)[-1][:8]
@@ -789,7 +790,8 @@ class Engine:
             if source in ('stockping','kunai') and row.get('upstream_delay_s') is not None:
                 payload['upstream_delay_s']=row['upstream_delay_s']
         else:
-            payload = row
+            payload = dict(row);original_metadata=None
+        contract.record_field_evidence(payload,original_metadata,row,source,observed if fresh(observed,now,ttl) else None)
         payload=catalog_quality.normalize(payload)
         payload.pop('status', None)
         c.execute('INSERT INTO products(id,payload) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload WHERE products.payload<>excluded.payload', (key, json.dumps(payload, ensure_ascii=False)))
