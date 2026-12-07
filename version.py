@@ -1,2 +1,2 @@
 """Application and image release version."""
-VERSION = '1.0.1-rc.2'
+VERSION = '1.0.1-rc.3'

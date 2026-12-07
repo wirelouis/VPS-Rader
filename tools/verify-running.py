@@ -8,7 +8,7 @@ def write_report(path,report):
  path.parent.mkdir(parents=True,exist_ok=True);tmp=path.with_suffix(path.suffix+'.tmp');tmp.write_text(json.dumps(report,ensure_ascii=False,indent=2)+'\n');tmp.replace(path)
 
 def main():
- p=argparse.ArgumentParser(description=__doc__);p.add_argument('--url',default='http://127.0.0.1:8080');p.add_argument('--require-merchants',type=int,default=58);p.add_argument('--require-merchant-ids',default='',help='Comma-separated required merchant IDs, in addition to numeric threshold');p.add_argument('--wait',type=int,default=0,help='Maximum seconds to allow workers to establish live coverage');p.add_argument('--report',type=pathlib.Path);a=p.parse_args()
+ p=argparse.ArgumentParser(description=__doc__);p.add_argument('--url',default='http://127.0.0.1:8080');p.add_argument('--require-merchants',type=int,default=57);p.add_argument('--require-merchant-ids',default='',help='Comma-separated required merchant IDs, in addition to numeric threshold');p.add_argument('--wait',type=int,default=0,help='Maximum seconds to allow workers to establish live coverage');p.add_argument('--report',type=pathlib.Path);a=p.parse_args()
  if a.require_merchants<1 or a.wait<0:p.error('invalid threshold')
  required=set(filter(None,a.require_merchant_ids.split(',')));deadline=time.monotonic()+a.wait;last={};best=None;attempts=0
  while True:

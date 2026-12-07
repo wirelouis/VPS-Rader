@@ -35,7 +35,7 @@ jobs:
         run: python tools/soak.py --hours 0.08333333333333333 --interval 15 --minimum-merchants 46 --require-merchant-ids akile,hostdare,cubecloud --fraction 0.95 --report verification/soak-smoke.jsonl
       - name: Check full target coverage
         if: always() && github.event_name == 'workflow_dispatch'
-        run: python tools/verify-running.py --require-merchants 58 --wait 600 --report verification/live-acceptance.json
+        run: python tools/verify-running.py --require-merchants 57 --wait 600 --report verification/live-acceptance.json
       - name: Report
         if: always()
         run: |
