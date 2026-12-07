@@ -1,0 +1,373 @@
+"""P2: conservative read-only public catalogue discovery and official stock adapters.
+Only configured HTTPS hosts, bounded traversal, no checkout / login / POST.
+An order link is catalogue evidence, not proof of stock.
+"""
+import hashlib, json, re, time, urllib.parse
+from collections import defaultdict, deque
+from email.utils import parsedate_to_datetime
+from html.parser import HTMLParser
+from inventory import Adapter, env_int, env_bool, FetchError, fresh, unix
+from registry import REGISTRY, hosts_for
+
+VOID={'area','base','br','col','embed','hr','img','input','link','meta','param','source','track','wbr'}
+CHALLENGE=re.compile(r'just a moment|verify you are human|checking your browser|access denied|cloudflare ray id|captcha challenge|enable javascript and cookies|maintenance mode',re.I)
+STOCK_OUT=re.compile(r'^(?:sold\s*out|out of stock|已售罄|售罄|缺货|無庫存|库存不足|0\s+available|0\s*(?:台|件)(?:可用|剩余)?|(?:剩余|库存)\s*[:：]?\s*0\s*(?:台|件)?)$',re.I)
+STOCK_IN=re.compile(r'^(?:in stock|available|有货|有庫存|库存充足|[1-9]\d*\s+available|(?:剩余|库存)\s*[:：]?\s*[1-9]\d*\s*(?:台|件)?|stock\s*[:：]?\s*[1-9]\d*)$',re.I)
+PRICE=re.compile(r'(?:US\$|USD\s*\$?|CNY\s*¥?|[$¥￥€£])\s*[\d,.]+(?:\s*(?:USD|CNY|EUR|GBP|/\s*(?:mo(?:nth)?|yr|year|月|年|季)|月付|年付|每月|每年))?',re.I)
+ORDER_LABEL=re.compile(r'^(?:order(?: now| this package)?|buy(?: now)?|deploy(?: vps)?|purchase(?: plan)?|get started|立即(?:购买|订购|下单)|订购|购买|下单|查看|查看套餐|了解更多|配置|立即開通|立即訂購)(?:\s*[-–].*)?$',re.I)
+VPS_GROUP=re.compile(r'vps|vds|kvm|virtual server|cloud server|cloud instance|cloud vm|cloud hosting|云服务器|雲主機|云主机|轻量|輕量|特价|特價|优惠|優惠|promo|special|black.friday|new.year|\bvm\b|虚拟主机|虛擬主機',re.I)
+EXCLUDE_GROUP=re.compile(r'dedicated|bare.metal|colocation|domain|license|minecraft|shared hosting|web hosting|reseller|物理机|物理機|独立服务器|獨立服務器|域名|授权|授權|托管|託管|虚拟主机|虛擬主機',re.I)
+
+class Node:
+    def __init__(self,tag='',attrs=None,parent=None):self.tag=tag;self.attrs=attrs or {};self.parent=parent;self.children=[]
+    def walk(self):
+        if self.tag in ('script','style','template','noscript') or 'hidden' in self.attrs or self.attrs.get('aria-hidden')=='true':return
+        yield self
+        for c in self.children:
+            if isinstance(c,Node):yield from c.walk()
+    def text(self):
+        if self.tag in ('script','style','template','noscript') or 'hidden' in self.attrs or self.attrs.get('aria-hidden')=='true':return ''
+        return ' '.join(' '.join(c.text() if isinstance(c,Node) else c for c in self.children).split())
+
+class Tree(HTMLParser):
+    def __init__(self,html):
+        super().__init__(convert_charrefs=True);self.root=Node();self.current=self.root;self.nodes=0;self.feed(html)
+    def handle_starttag(self,t,attrs):
+        self.nodes+=1
+        if self.nodes>90000:raise ValueError('too many HTML elements')
+        n=Node(t,dict(attrs),self.current);self.current.children.append(n)
+        if t not in VOID:self.current=n
+    def handle_startendtag(self,t,attrs):
+        self.handle_starttag(t,attrs)
+        if t not in VOID:self.handle_endtag(t)
+    def handle_endtag(self,t):
+        n=self.current
+        while n.parent:
+            if n.tag==t:self.current=n.parent;return
+            n=n.parent
+    def handle_data(self,d):self.current.children.append(d)
+
+def digest(s):return hashlib.sha256(s.encode()).hexdigest()[:24]
+
+def allowed_url(url,hosts):
+    try:
+        p=urllib.parse.urlsplit(url)
+        return p.scheme=='https' and p.hostname in hosts and not p.username and not p.password and p.port in (None,443)
+    except ValueError:return False
+
+def category_url(url, label, hosts):
+    if not allowed_url(url,hosts) or not label or EXCLUDE_GROUP.search(label) or not VPS_GROUP.search(label):return ''
+    p=urllib.parse.urlsplit(url);q=dict(urllib.parse.parse_qsl(p.query));route=q.get('rp','') or p.path
+    if re.fullmatch(r'/store/[a-zA-Z0-9_/-]+/?',route):
+        return urllib.parse.urlunsplit(('https',p.netloc,route,'',''))
+    if p.path.endswith('/cart.php') and q.get('gid','').isdigit() and 'pid' not in q and 'a' not in q:
+        return urllib.parse.urlunsplit(('https',p.netloc,p.path,urllib.parse.urlencode({'gid':q['gid']}),''))
+    return ''
+
+def product_link(url, m, hosts):
+    if not allowed_url(url,hosts):return None
+    p=urllib.parse.urlsplit(url);q=dict(urllib.parse.parse_qsl(p.query));pid=q.get('pid','')
+    # WHMCS only. Never infer a product identity from a category, cart index, or order button.
+    if pid.isdigit() and (p.path.endswith('/cart.php') and q.get('a')=='add' or p.path.endswith('/aff.php')):
+        u=urllib.parse.urlunsplit(('https',p.netloc,p.path.rsplit('/',1)[0]+'/cart.php',urllib.parse.urlencode({'a':'add','pid':pid}),''))
+        return m+':'+pid,pid,u
+    if m=='digitalvirt' and re.fullmatch(r'/store/[a-zA-Z0-9_-]+/[a-zA-Z0-9_-]+/?',p.path):
+        # Official product slug, not a PID or group URL. Keep it distinct from historical PID archives.
+        path=p.path.rstrip('/');u=urllib.parse.urlunsplit(('https',p.netloc,path,'',''))
+        known=REGISTRY[m].get('product_aliases',{}).get(path)
+        return (m+':'+known,known,u) if known else (m+':official:'+digest(path),'',u)
+    if m=='akile' and q.get('planId','').isdigit() and '/shop/server' in p.path:
+        stable={k:q[k] for k in ('type','areaId','nodeId','planId') if k in q}
+        u=urllib.parse.urlunsplit(('https',p.netloc,p.path,urllib.parse.urlencode(stable),''))
+        return m+':official:'+digest(json.dumps(stable,sort_keys=True)),'',u
+    if m=='cloudcone' and p.hostname in ('app.cloudcone.com','app.cloudcone.com.cn') and re.fullmatch(r'/vps/\d+/create/?',p.path):
+        stable={k:q[k] for k in ('token',) if k in q};u=urllib.parse.urlunsplit(('https',p.netloc,p.path,urllib.parse.urlencode(stable),''))
+        return m+':official:'+digest(p.path+'?'+urllib.parse.urlencode(stable)),'',u
+    if m=='shlii' and p.path in ('/market','/instances/create') and q.get('package','').isdigit() and q.get('plan','').isdigit():
+        stable={k:q[k] for k in ('package','plan','source') if k in q};stable.setdefault('source','market')
+        u=urllib.parse.urlunsplit(('https',p.netloc,'/instances/create',urllib.parse.urlencode(stable),''))
+        return m+':official:'+digest(json.dumps(stable,sort_keys=True)),'',u
+    return None
+
+def stock_value(v):
+    v=' '.join(str(v or '').split())
+    if STOCK_OUT.fullmatch(v):return 'out'
+    if STOCK_IN.fullmatch(v):return 'in'
+    return 'unknown'
+
+def direct_time(headers,now,ttl):
+    """Direct GET receipt is not a merchant event timestamp. Respect explicit cache age/date."""
+    try:age=int(headers.get('Age','0'));ts=now-max(age,0)
+    except (ValueError,TypeError):return None
+    if headers.get('Date'):
+        try:ts=min(ts,int(parsedate_to_datetime(headers['Date']).timestamp()))
+        except (ValueError,TypeError,OverflowError):return None
+    return ts if fresh(ts,now,ttl) else None
+
+def heading(node):
+    for child in node.walk():
+        if child.tag in ('h2','h3','h4','h5','h6') or re.search(r'product-name|product-title|plan-name|plan-title',child.attrs.get('class','') or '',re.I):
+            text=child.text()
+            if 1<len(text)<180 and not ORDER_LABEL.fullmatch(text) and stock_value(text)=='unknown':return text
+    return ''
+
+def parse_catalog(html,base,merchant,hosts,allow_stock=True):
+    tree=Tree(html);nodes=list(tree.root.walk());text=tree.root.text()[:6000]
+    if CHALLENGE.search(text):raise ValueError('challenge or maintenance page')
+    links={};groups=set();anchors={}
+    for n in nodes:
+        if n.tag!='a' or not n.attrs.get('href'):continue
+        url=urllib.parse.urljoin(base,n.attrs['href']);link=product_link(url,merchant,hosts)
+        if link:anchors[n]=link
+        g=category_url(url,n.text(),hosts) if not link else ''
+        if g:groups.add(g)
+    # Process only a product-specific card containing exactly one logical product.
+    for n,link in anchors.items():
+        key,pid,url=link;name=n.text() if not ORDER_LABEL.fullmatch(n.text()) else '';name=name if 1<len(name)<160 and stock_value(name)=='unknown' else ''
+        card=None;parent=n.parent
+        for _ in range(9):
+            if not parent or parent.tag in ('body','html',''):break
+            ids={anchors[a][0] for a in parent.walk() if a in anchors}
+            if len(ids)>1:break
+            h=heading(parent)
+            if h:card=parent;name=h;break
+            parent=parent.parent
+        if not name:name='PID '+pid if pid else '商品 '+key.rsplit(':',1)[-1][:8]
+        st='unknown';price='';specs=''
+        if card:
+            lines=[c.text() for c in card.walk() if c.tag not in ('script','style') and len(c.text())<240]
+            signals={stock_value(x) for x in lines if x.casefold()!='available'};signals.discard('unknown')
+            # Exact stock labels only; generic order buttons and location availability are not signals.
+            if allow_stock and len(signals)==1:st=next(iter(signals))
+            prices=list(dict.fromkeys(PRICE.findall(card.text())))
+            if len(prices)==1:price=prices[0]
+            elif prices and len(set(prices))==1:price=prices[0]
+            spec=[x.text() for x in card.walk() if x.tag=='li' and 0<len(x.text())<180]
+            specs=' / '.join(spec)[:800]
+        item={'id':key,'merchant':merchant,'pid':pid,'name':name,'region':'','price':price,'specs':specs,'traffic':'','url':url,'source':base,'kind':'unclassified','note':'Official public catalogue; no cross-location availability inferred.'}
+        old=links.get(key)
+        if old:
+            if old[1]!=st:st='unknown'
+            if old[0]['name']!=name and not old[0]['name'].startswith('PID '):item=old[0]
+        links[key]=(item,st)
+    return list(links.values()),sorted(groups)
+
+def matrix_rows(html,base):
+    tree=Tree(html);result=[];section=''
+    if CHALLENGE.search(tree.root.text()[:6000]):raise ValueError('challenge')
+    for n in tree.root.walk():
+        if n.tag in ('h2','h3'):section=n.text()
+        if n.tag!='table':continue
+        rows=[[x.text() for x in tr.children if isinstance(x,Node) and x.tag in ('td','th')] for tr in n.walk() if tr.tag=='tr']
+        if not rows or len(rows[0])!=6 or rows[0][0]!='套餐' or rows[0][-1]!='库存' or not section:continue
+        for row in rows[1:]:
+            if len(row)!=6 or not row[0] or not PRICE.search(row[4]):continue
+            key='matrixidc:official:'+digest(section+'|'+row[0]);item=dict(id=key,merchant='matrixidc',pid='',name=row[0],region=section,price=row[4],specs=' / '.join(row[1:3]),traffic=row[3],kind='unclassified',source=base,url=base,note='Exact row of official comparison table; identity scoped to section and label, not merged by name.')
+            result.append((item,stock_value(row[5])))
+    if len({x[0]['id'] for x in result})!=len(result):raise ValueError('ambiguous MatrixIDC rows')
+    return result
+
+class OfficialStore(Adapter):
+    """One independent worker per merchant. Catalogue and live coverage reported separately."""
+    def __init__(self,e,merchant):
+        super().__init__(e,'official',env_int('DISCOVERY_INTERVAL',300,180));self.merchant=merchant;self.entry=REGISTRY[merchant];self.hosts=hosts_for(merchant);self.gap=env_int('DISCOVERY_GAP',10,6);self.limit=env_int('DISCOVERY_MAX_PAGES',12,1);self.health_name='official.'+merchant
+        self.category_queue=deque();self.category_seen=set();self.last_valid=0
+    def loop(self):
+        delay=self.interval
+        while not self.e.stop.is_set():
+            try:
+                detail=self.snapshot();self.e.health(self.health_name,'ok' if self.last_valid else 'standby',detail);delay=self.interval
+            except Exception as ex:
+                self.e.health(self.health_name,'error',f'{type(ex).__name__}: {ex}');delay=max(self.interval,min(delay*2,3600),getattr(ex,'retry',0))
+            self.e.stop.wait(delay)
+    def snapshot(self):
+        seeds=list(self.entry['pages']);pages=deque(seeds)
+        # Rotate discovered categories over sweeps instead of scanning hundreds of URLs at once.
+        for _ in range(min(len(self.category_queue),max(0,self.limit-len(seeds)))):
+            p=self.category_queue.popleft();pages.append(p);self.category_queue.append(p)
+        seen=set();total=0;valid=0;errors=[];last_request=False;success=0
+        while pages and len(seen)<self.limit and not self.e.stop.is_set():
+            url=pages.popleft()
+            if url in seen or not allowed_url(url,self.hosts):continue
+            seen.add(url)
+            if last_request and self.e.stop.wait(self.gap):break
+            last_request=True
+            try:
+                code,headers,body,final=self.e.merchant_get(self.merchant,url,{'Accept':'text/html','Cache-Control':'no-cache'},timeout=20,allowed_hosts=self.hosts)
+                if code!=200 or not allowed_url(final,self.hosts):raise ValueError('unexpected response or redirect')
+                if headers.get('Content-Type') and 'html' not in headers['Content-Type'].lower():raise ValueError('not HTML')
+                html=body.decode('utf-8',errors='replace')
+                if self.entry['adapter']=='table':rows=matrix_rows(html,final);groups=[]
+                else:rows,groups=parse_catalog(html,final,self.merchant,self.hosts,allow_stock=self.entry['adapter']=='whmcs' or self.merchant=='digitalvirt')
+                for g in groups:
+                    if g not in self.category_seen and len(self.category_seen)<500:
+                        self.category_seen.add(g);self.category_queue.append(g)
+                        if g not in seen:pages.append(g)
+                now=int(time.time());ttl=max(self.e.ttl,self.interval*2);ts=direct_time(headers,now,ttl)
+                with self.e.core.db() as c:
+                    c.execute('BEGIN IMMEDIATE')
+                    for item,state in rows:
+                        total+=1
+                        # A stale or absent stock signal only updates the catalogue. It never alerts.
+                        if state=='unknown' or ts is None:
+                            self.e.ingest(c,'catalog',item,item['id'],'unknown',None,now,notify=False,record_quote=True)
+                            if ts is not None and self.entry['adapter'] in ('whmcs','table'):
+                                self.e.ingest(c,self.name,item,item['id'],'unknown',ts,now,ttl=ttl,notify=False)
+                        else:
+                            valid+=1;self.e.ingest(c,self.name,item,item['id'],state,ts,now,ttl=ttl,record_quote=True)
+                success+=1
+            except Exception as ex:
+                errors.append(f'{type(ex).__name__}: {ex}')
+                if getattr(ex,'retry',0):raise
+        if not success:raise ValueError('no successful official pages: '+'; '.join(errors)[:150])
+        if not total:raise ValueError(f'{success} pages read, no stable product identity recognized; needs API or sample')
+        self.last_valid=valid
+        return f'{success}/{len(seen)} 页，{total} 条商品记录，{valid} 条明确库存观测；{len(errors)} 页失败'
+
+class OVH(Adapter):
+    """Documented unauthenticated OVHcloud catalog and aggregate datacenter rule API."""
+    BASE='https://api.eu.ovhcloud.com/v1'
+    DOC='https://developers.us.ovhcloud.com/reference/bare-metal-cloud/vps/catalog/'
+    def __init__(self,e):
+        super().__init__(e,'ovh',env_int('OVH_INTERVAL',300,120));self.subsidiary='FR';self.base=self.BASE
+    def snapshot(self):
+        _,headers,catalog=self.e.client.json(self.base+'/order/catalog/public/vps?ovhSubsidiary='+self.subsidiary)
+        if not isinstance(catalog,dict) or not isinstance(catalog.get('plans'),list):raise ValueError('invalid OVH catalog')
+        plans={p['planCode']:p for p in catalog['plans'] if isinstance(p,dict) and isinstance(p.get('planCode'),str) and p['planCode'].startswith('vps-')}
+        if not plans or len(plans)>100:raise ValueError('unexpected OVH VPS plan count')
+        now=int(time.time());ttl=max(self.e.ttl,self.interval*2);count=0;total=0
+        for i in range(0,len(plans),20):
+            if i and self.e.stop.wait(2):break
+            codes=list(plans)[i:i+20];q=urllib.parse.urlencode({'ovhSubsidiary':self.subsidiary,'planCodes':','.join(codes)})
+            _,h,raw=self.e.client.json(self.base+'/vps/order/rule/datacenter/aggregated?'+q)
+            if not isinstance(raw,dict) or not isinstance(raw.get('models'),list):raise ValueError('invalid OVH datacenter response')
+            now=int(time.time());ts=direct_time(h,now,ttl);items=[];seen=set()
+            for model in raw['models']:
+                if not isinstance(model,dict) or model.get('planCode') not in codes or not isinstance(model.get('datacenters'),list):raise ValueError('unexpected OVH model schema')
+                code=model['planCode'];plan=plans[code];name=plan.get('invoiceName') or code
+                for dc in model['datacenters']:
+                    if not isinstance(dc,dict):raise ValueError('bad datacenter')
+                    region=dc.get('datacenter');dc_code=dc.get('code') or region
+                    if not isinstance(region,str) or not isinstance(dc_code,str) or not region:continue
+                    for osname in ('linux','windows'):
+                        status=dc.get(osname+'Status');st={'available':'in','unavailable':'out','outOfStock':'out','soldOut':'out','out_of_stock':'out','sold_out':'out'}.get(status,'unknown')
+                        # Include remote storage variant; never merge Linux, Windows or regions.
+                        uid='|'.join((self.subsidiary,code,dc_code,region,osname,str(dc.get('remoteStorage',''))));key='ovh:official:'+digest(uid)
+                        if key in seen:raise ValueError('duplicate OVH plan/location/OS variant')
+                        seen.add(key);item=dict(id=key,merchant='ovh',name=f'{name} · {osname.title()}',pid='',region=region,price='',specs=code,traffic='',kind='regular',source=self.DOC,url='https://www.ovhcloud.com/en/vps/',note='OVH France subsidiary; stock is OS/location-specific; no price inferred.')
+                        items.append((item,uid,st))
+            with self.e.core.db() as c:
+                c.execute('BEGIN IMMEDIATE')
+                for item,uid,st in items:
+                    total+=1;count+=int(st!='unknown' and ts is not None)
+                    self.e.ingest(c,self.name,item,uid,st if ts is not None else 'unknown',ts,now,ttl=ttl,record_quote=True)
+        if not count:raise ValueError(f'{total} OVH variants imported, no recognized fresh stock')
+        return f'{count}/{total} 型号 × 机房 × 系统组合具备有效库存（法国站）'
+
+def detail_state(html,url,merchant,expected_key,hosts):
+    if not allowed_url(url,hosts):return 'unknown'
+    link=product_link(url,merchant,hosts)
+    if not link or link[0]!=expected_key:return 'unknown'
+    text=Tree(html).root.text()
+    if CHALLENGE.search(text[:6000]):return 'unknown'
+    if merchant=='cloudcone':
+        out=bool(re.search(r'\bthis plan is out of stock\b',text,re.I))
+        count=re.findall(r'\bonly\s+(\d+)\s+available in stock\b',text,re.I)
+        sig=set(['out'] if out else [])|{('in' if int(n)>0 else 'out') for n in count}
+        return next(iter(sig)) if len(sig)==1 else 'unknown'
+    if merchant=='digitalvirt':
+        # Official product page has a product-specific sold-out message. Configuration pages
+        # redirect to a cart index and cannot be attributed to the slug without further evidence.
+        if re.search(r'目前该项目已暂时售罄|该产品已售罄|此产品已售罄|this product is (?:currently )?out of stock',text,re.I):return 'out'
+    if merchant=='shlii':
+        # Package-level sold-out message is meaningful for a specific linked package.
+        if re.search(r'the linked package is sold out|所选套餐已售罄|链接的套餐已售罄',text,re.I):return 'out'
+    return 'unknown'
+
+class ProductDetails(Adapter):
+    """Read public product configuration pages for providers with documented explicit messages."""
+    def __init__(self,e,merchant):
+        super().__init__(e,'detail',env_int('DETAIL_INTERVAL',180,120));self.merchant=merchant;self.hosts=hosts_for(merchant);self.health_name='details.'+merchant;self.gap=env_int('DISCOVERY_GAP',10,6);self.index=0
+    def loop(self):
+        delay=self.interval
+        while not self.e.stop.is_set():
+            try:
+                self.e.health(self.health_name,'ok',self.snapshot());delay=self.interval
+            except Exception as ex:
+                self.e.health(self.health_name,'error',f'{type(ex).__name__}: {ex}');delay=max(self.interval,min(delay*2,3600),getattr(ex,'retry',0))
+            self.e.stop.wait(delay)
+    def snapshot(self):
+        candidates=[]
+        for r in self.e.products():
+            if r['merchant']!=self.merchant or not r.get('url'):continue
+            link=product_link(r['url'],self.merchant,self.hosts)
+            if link and link[0]==r['id']:candidates.append((r,link[2]))
+        if not candidates:return '等待可识别的官方商品地址'
+        n=min(len(candidates),env_int('DETAIL_MAX_PRODUCTS',12,1));start=self.index%len(candidates);selected=(candidates+candidates)[start:start+n];self.index+=n;valid=0;attempted=0
+        for r,url in selected:
+            if attempted and self.e.stop.wait(self.gap):break
+            attempted+=1
+            code,h,body,final=self.e.merchant_get(self.merchant,url,{'Accept':'text/html','Cache-Control':'no-cache'},timeout=20,allowed_hosts=self.hosts)
+            st=detail_state(body.decode('utf-8',errors='replace'),final,self.merchant,r['id'],self.hosts) if code==200 else 'unknown'
+            now=int(time.time());ttl=max(self.e.ttl,self.interval*2);ts=direct_time(h,now,ttl)
+            with self.e.core.db() as c:
+                c.execute('BEGIN IMMEDIATE')
+                self.e.ingest(c,self.name,r,r['id'],st if ts is not None else 'unknown',ts,now,ttl=ttl)
+            valid+=int(st!='unknown' and ts is not None)
+        if not valid:raise ValueError(f'{attempted} detail pages; no explicit product stock signal')
+        return f'{valid}/{attempted} 商品详情有明确库存；{len(candidates)} 个候选'
+
+
+def get_field(obj,path):
+    if not isinstance(path,str) or not path or len(path)>160:return None
+    for k in path.split('.'):
+        if not isinstance(obj,dict):return None
+        obj=obj.get(k)
+    return obj
+
+class CustomJSON(Adapter):
+    """Opt-in mapping for a documented public JSON catalogue; never use unreviewed guessed fields."""
+    def __init__(self,e,cfg):
+        self.cfg=cfg;self.merchant=cfg.get('merchant','');self.url=cfg.get('url','');self.hosts=hosts_for(self.merchant)
+        if not self.hosts or not allowed_url(self.url,self.hosts):raise ValueError('custom JSON needs a registered merchant and allowlisted HTTPS URL')
+        self.rule_id=cfg.get('id','')
+        if not re.fullmatch(r'[a-z0-9_-]{1,32}',self.rule_id):raise ValueError('custom JSON rule id invalid')
+        super().__init__(e,'custom',max(60,int(cfg.get('interval',300))));self.health_name='custom-'+self.rule_id+'.'+self.merchant
+        self.status_map=cfg.get('states',{})
+        if not isinstance(self.status_map,dict) or not self.status_map or not set(self.status_map.values())<={'in','out','unknown'}:raise ValueError('explicit JSON status mapping required')
+        for k in ('id_field','name_field','state_field'):
+            if not cfg.get(k):raise ValueError('missing '+k)
+    def loop(self):
+        delay=self.interval
+        while not self.e.stop.is_set():
+            try:self.e.health(self.health_name,'ok',self.snapshot());delay=self.interval
+            except Exception as ex:self.e.health(self.health_name,'error',f'{type(ex).__name__}: {ex}');delay=max(self.interval,min(delay*2,3600),getattr(ex,'retry',0))
+            self.e.stop.wait(delay)
+    def snapshot(self):
+        code,h,body,final=self.e.merchant_get(self.merchant,self.url,{'Accept':'application/json','Cache-Control':'no-cache'},timeout=20,allowed_hosts=self.hosts)
+        if code!=200 or not allowed_url(final,self.hosts):raise ValueError('unexpected JSON response')
+        raw=json.loads(body);rows=get_field(raw,self.cfg['rows_path']) if self.cfg.get('rows_path') else raw
+        if not isinstance(rows,list) or not rows or len(rows)>10000:raise ValueError('custom JSON requires a bounded product array')
+        from inventory import check_complete
+        check_complete(raw,rows)
+        now=int(time.time());ttl=max(self.e.ttl,self.interval*2);direct=direct_time(h,now,ttl);items=[];seen=set()
+        for r in rows:
+            rid=get_field(r,self.cfg['id_field']);name=get_field(r,self.cfg['name_field']);state=get_field(r,self.cfg['state_field'])
+            if not isinstance(rid,(str,int)) or isinstance(rid,bool) or not str(rid).strip() or not isinstance(name,str) or not name.strip():raise ValueError('invalid product identity in custom JSON')
+            uid=self.rule_id+':'+str(rid);key=self.merchant+':custom:'+digest(uid)
+            if key in seen:raise ValueError('duplicate custom product ID')
+            seen.add(key);state_key=str(state).lower() if isinstance(state,(str,bool,int)) else ''
+            st=self.status_map.get(state_key,'unknown')
+            ts=unix(get_field(r,self.cfg['timestamp_field'])) if self.cfg.get('timestamp_field') else direct if self.cfg.get('direct_freshness') is True else None
+            if not fresh(ts,now,ttl):st='unknown'
+            def field(k):
+                v=get_field(r,self.cfg.get(k+'_field',''));return str(v)[:800] if isinstance(v,(str,int,float)) and not isinstance(v,bool) else ''
+            url=field('url');url=self.e.core.clean_url(url) if allowed_url(url,self.hosts) else ''
+            item=dict(id=key,merchant=self.merchant,pid='',name=name[:200],region=field('region'),price=field('price'),specs=field('specs'),traffic=field('traffic'),route=field('route'),kind='unclassified',source=self.url,url=url,note='Operator-reviewed public JSON mapping; separate source identity.')
+            items.append((item,uid,st,ts))
+        with self.e.core.db() as c:
+            c.execute('BEGIN IMMEDIATE')
+            for item,uid,st,ts in items:self.e.ingest(c,self.name,item,self.merchant+':'+uid,st,ts,now,ttl=ttl,record_quote=True)
+        valid=sum(st!='unknown' for _,_,st,_ in items)
+        if not valid:raise ValueError(f'{len(items)} catalogue rows; no validated stock timestamps or states')
+        return f'{valid}/{len(items)} 个有效库存'

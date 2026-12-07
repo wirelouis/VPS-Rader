@@ -1,0 +1,40 @@
+name: Live source diagnostics
+on:
+  push:
+    branches: [main]
+    paths:
+      - "*.py"
+      - "data/**"
+      - "tools/**"
+      - ".github/workflows/live-diagnostics.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: live-source-diagnostics-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  core:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        source: [ppflight, stockping, kunai, ovh, vmrack]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Validate real source and response structure
+        env:
+          SOURCE: ${{ matrix.source }}
+        run: python tools/check-sources.py "$SOURCE" --events --http-evidence --report "verification/live-$SOURCE.json"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: live-${{ matrix.source }}
+          path: verification/live-${{ matrix.source }}.json
+          retention-days: 7
+          if-no-files-found: warn

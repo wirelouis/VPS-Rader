@@ -1,0 +1,56 @@
+name: Live inventory acceptance
+on:
+  push:
+    branches: [main]
+    paths:
+      - "*.py"
+      - "data/**"
+      - "tools/**"
+      - "Dockerfile"
+      - "compose.yaml"
+      - ".env.example"
+      - ".github/workflows/live-acceptance.yml"
+  workflow_dispatch:
+    inputs:
+      minimum_merchants:
+        description: Required simultaneous fresh target merchants (58 = full target)
+        required: true
+        default: '58'
+permissions:
+  contents: read
+concurrency:
+  group: live-acceptance-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Build and start live service
+        run: |
+          cp .env.example .env
+          docker compose up -d --build
+      - name: Check real coverage
+        env:
+          MINIMUM: ${{ inputs.minimum_merchants || '58' }}
+        run: python tools/verify-running.py --require-merchants "$MINIMUM" --wait 600 --report verification/live-acceptance.json
+      - name: Report
+        if: always()
+        run: |
+          docker compose ps
+          docker compose logs --no-color --tail 200 radar > verification/container.log || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: live-acceptance
+          retention-days: 7
+          path: |
+            verification/live-acceptance.json
+            verification/container.log
+      - name: Cleanup
+        if: always()
+        run: docker compose down -v

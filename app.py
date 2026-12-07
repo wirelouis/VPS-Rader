@@ -1,0 +1,301 @@
+"""Small, self-hosted catalogue and Telegram notification MVP (stdlib only)."""
+import csv, io, json, os, re, sqlite3, threading, time, urllib.request, urllib.parse, urllib.error, hashlib, pathlib, sys, logging
+from inventory import Engine, Aggregate
+import features
+import registry
+from contextlib import contextmanager
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+ROOT=pathlib.Path(__file__).resolve().parent
+DB=os.getenv('DB_PATH',str(ROOT/'data'/'radar.db'))
+API=os.getenv('STOCKPING_API','https://stockping.meowvps.com/v1').rstrip('/')
+INTERVAL=max(15,int(os.getenv('POLL_INTERVAL','30')))
+TTL=max(INTERVAL*3,int(os.getenv('OBSERVATION_TTL','120')))
+TOKEN=os.getenv('TG_BOT_TOKEN','').strip(); BOT=os.getenv('TG_BOT_USERNAME','').lstrip('@')
+PORT=int(os.getenv('PORT','8080'))
+ENGINE=None
+ALIASES={'bandwagonhost':'bwh','bandwagon':'bwh','搬瓦工':'bwh','bwg':'bwh','ppf':'ppflight','v.ps':'vps','绿云':'greencloud','greencloudvps':'greencloud','咸鱼云':'saltyfish','saltyfish':'saltyfish','vmrack':'vmrack','ppflight':'ppflight','vps.taxi':'vps.taxi','vpstaxi':'vps.taxi','qqpw':'qq.pw','sa.net':'sa.net','sanet':'sa.net','blossomhost':'blossom host','bugnet':'bug net','pittqiao':'pqs','akilecloud':'akile','nosla cloud':'nosla','spartan host':'spartanhost','ovhcloud':'ovh','zgo cloud':'zgovps','zgo':'zgovps'}
+
+@contextmanager
+def db():
+ c=sqlite3.connect(DB,timeout=15); c.row_factory=sqlite3.Row
+ try:
+  with c:yield c
+ finally:c.close()
+
+def init():
+ global ENGINE
+ pathlib.Path(DB).parent.mkdir(parents=True,exist_ok=True)
+ with db() as c:
+  c.execute('PRAGMA journal_mode=WAL')
+  c.executescript('''CREATE TABLE IF NOT EXISTS products(id TEXT PRIMARY KEY, payload TEXT NOT NULL, status TEXT DEFAULT 'unknown', observed INTEGER DEFAULT 0); CREATE TABLE IF NOT EXISTS subs(chat INTEGER, product TEXT, PRIMARY KEY(chat,product)); CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY AUTOINCREMENT, product TEXT, kind TEXT, ts INTEGER); CREATE TABLE IF NOT EXISTS outbox(event INTEGER, chat INTEGER, message TEXT, url TEXT, sent INTEGER DEFAULT 0, PRIMARY KEY(event,chat)); CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT);''')
+  for r in json.loads((ROOT/'data/seed.json').read_text())+json.loads((ROOT/'data/official-seed.json').read_text()): c.execute('INSERT OR IGNORE INTO products(id,payload) VALUES(?,?)',(r['id'],json.dumps(r,ensure_ascii=False)))
+ ENGINE=Engine(sys.modules[__name__]); ENGINE.init()
+
+def http_json(url,data=None,timeout=15):
+ headers={'Accept':'application/json','User-Agent':'VPS-Radar/0.4 (self-hosted; public API)'}
+ if data is not None: headers['Content-Type']='application/json';data=json.dumps(data).encode()
+ with urllib.request.urlopen(urllib.request.Request(url,data=data,headers=headers),timeout=timeout) as r: return json.load(r)
+
+def meta(key,val):
+ with db() as c:c.execute('INSERT INTO meta VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value',(key,str(val)))
+
+def merchant(v):
+ if isinstance(v,dict):v=v.get('slug') or v.get('id') or v.get('name')
+ v=str(v or '').strip().lower();return ALIASES.get(v,v)
+
+def pick(r,*keys):
+ for k in keys:
+  if r.get(k) is not None and r[k]!='':return r[k]
+ return None
+
+def scalar(v):return str(v) if isinstance(v,(str,int,float)) and not isinstance(v,bool) else ''
+
+def state(r):
+ states=[]
+ for key in ('in_stock','inStock','available','is_available','stock','status','stock_status','stockStatus','state'):
+  if key not in r or r[key] is None:continue
+  v=r[key];vtext=str(v).strip().lower().replace('-','_').replace(' ','_')
+  if vtext in ('temporarily_unavailable','unavailable','offline','error','unknown','maintenance','preorder','pre_order','reserved'):return 'unknown'
+  if isinstance(v,bool):states.append('in' if v else 'out')
+  elif isinstance(v,int) and v>=0 and key=='stock':states.append('in' if v>0 else 'out')
+  elif vtext in ('true','in','in_stock','available','有货'):states.append('in')
+  elif vtext in ('false','out','out_of_stock','soldout','sold_out','缺货','售罄'):states.append('out')
+  elif vtext in ('0','1') and key in ('in_stock','inStock','available','is_available'):states.append('in' if vtext=='1' else 'out')
+ return states[0] if states and len(set(states))==1 else 'unknown'
+
+def clean_url(s):
+ # Never expose third-party redirect/affiliate links as direct purchase links.
+ if not isinstance(s,str):return ''
+ try:
+  u=urllib.parse.urlsplit(s)
+  if u.scheme!='https' or not u.hostname or u.username or u.password:return ''
+  q=urllib.parse.parse_qsl(u.query,keep_blank_values=True)
+  if any(k.lower() in ('aff','affid','ref','affiliate','referral','refid','ref_code','refcode','affiliate_id','aff_id','referral_code','invite','invite_code') for k,v in q):
+   pid=next((v for k,v in q if k=='pid' and v.isdigit()),None)
+   if u.path.endswith('/aff.php') and pid:
+    return urllib.parse.urlunsplit((u.scheme,u.netloc,u.path[:-7]+'cart.php',urllib.parse.urlencode({'a':'add','pid':pid}),''))
+   return ''
+  if u.hostname.lower() in ('aff.af','bit.ly','t.co'):return ''
+  return urllib.parse.urlunsplit((u.scheme,u.netloc,u.path,urllib.parse.urlencode(q),''))
+ except ValueError:return ''
+
+def normalize(r):
+ m=merchant(pick(r,'merchant','merchant_id','merchantId','provider','vendor','store'))
+ rid=scalar(pick(r,'id','key','product_id','productId','pid'))
+ if not m and ':' in rid:m=merchant(rid.split(':',1)[0])
+ name=scalar(pick(r,'name','model','title','product_name','productName','plan'))
+ if not m or not rid or not name:return None
+ pid=scalar(pick(r,'pid'))
+ if not pid and ':' in rid and merchant(rid.split(':',1)[0])==m and rid.split(':',1)[1].isdigit():pid=rid.split(':',1)[1]
+ if pid and not pid.isdigit():pid=''
+ key=f'{m}:{pid}' if pid else f'{m}:upstream:{rid}'
+ url=clean_url(pick(r,'url','order_url','orderUrl','purchase_url','buy_url','link','direct_url'))
+ price=scalar(pick(r,'price_text','priceText','price_display','price'))
+ if isinstance(r.get('price'),(int,float)):
+  price=' '.join(x for x in (scalar(r.get('currency')),str(r['price']),scalar(pick(r,'billing_cycle','cycle','period'))) if x)
+ return dict(id=key,merchant=m,name=name,pid=pid,kind='unclassified',region=scalar(pick(r,'region','location','city')),price=price,specs=scalar(pick(r,'specs','description')),traffic=scalar(pick(r,'traffic','transfer','bandwidth')),route=scalar(pick(r,'route','network','line','routing')),url=url,source=API+'/products',status=state(r),note='StockPing observation; checkout remains authoritative.')
+
+def extract(payload):
+ # Accept arrays, common wrappers and keyed product dictionaries. Unknown schema fails closed.
+ obj=payload
+ for _ in range(4):
+  if isinstance(obj,list):return obj
+  if isinstance(obj,dict):
+   nxt=next((obj[k] for k in ('products','data','items','results') if isinstance(obj.get(k),(list,dict))),None)
+   if nxt is not None:obj=nxt;continue
+   if obj and all(isinstance(v,dict) for v in obj.values()):return [dict(v,id=v.get('id',k)) for k,v in obj.items()]
+  break
+ raise ValueError('Unrecognized products response; inspect API schema before enabling alerts')
+
+def sync_once():
+ return Aggregate(ENGINE,'stockping',API,INTERVAL).snapshot()
+
+def products():
+ return ENGINE.products()
+
+class TelegramError(RuntimeError):
+ def __init__(self,code,retry=0):super().__init__('Telegram HTTP '+str(code));self.code=code;self.retry=retry
+
+def tg(method,params):
+ try:r=http_json('https://api.telegram.org/bot'+TOKEN+'/'+method,params,timeout=45)
+ except urllib.error.HTTPError as e:
+  code=e.code;retry=0
+  try:
+   body=json.loads(e.read(65536));retry=int(body.get('parameters',{}).get('retry_after',0))
+  except Exception:pass
+  finally:e.close()
+  raise TelegramError(code,max(retry,30 if code==429 else 0)) from None
+ if not r.get('ok'):raise TelegramError(int(r.get('error_code',500)),int(r.get('parameters',{}).get('retry_after',0)))
+ return r['result']
+
+def send(chat,text,buttons=None):
+ params={'chat_id':chat,'text':text[:4000],'link_preview_options':{'is_disabled':True}}
+ if buttons:params['reply_markup']={'inline_keyboard':buttons}
+ tg('sendMessage',params)
+
+def token_for(key):return hashlib.sha256(key.encode()).hexdigest()[:24]
+
+def resolve(token):return next((r for r in products() if token_for(r['id'])==token),None)
+
+def add_sub(chat,key):
+ with db() as c:c.execute('INSERT OR IGNORE INTO subs VALUES(?,?)',(chat,key))
+
+def handle(update):
+ cb=update.get('callback_query')
+ if cb:
+  chat=cb.get('message',{}).get('chat',{});data=cb.get('data','')
+  if chat.get('type')!='private':return
+  tg('answerCallbackQuery',{'callback_query_id':cb['id']})
+  op,_,tok=data.partition(':')
+  if op=='ruleoff' and tok.isdigit():
+   with db() as c:n=c.execute('DELETE FROM rules WHERE id=? AND chat=?',(int(tok),chat['id'])).rowcount
+   return send(chat['id'],'已取消条件订阅。' if n else '未找到该条件订阅。')
+  r=resolve(tok)
+  if not r:return send(chat['id'],'商品不存在。')
+  if op=='sub':add_sub(chat['id'],r['id']);send(chat['id'],'已订阅 '+r['name']+('\n该商品尚无有效库存观测，订阅暂不能保证收到补货通知。' if r.get('status')=='unknown' else ''))
+  elif op=='unsub':
+   with db() as c:c.execute('DELETE FROM subs WHERE chat=? AND product=?',(chat['id'],r['id']))
+   send(chat['id'],'已取消 '+r['name'])
+  return
+ msg=update.get('message',{});chat=msg.get('chat',{});text=msg.get('text','').strip()
+ if chat.get('type')!='private' or not text:return
+ cid=chat['id'];cmd,_,arg=text.partition(' ');cmd=cmd.split('@')[0];arg=arg.strip()
+ if cmd=='/start':
+  if arg.startswith('sub_'):
+   r=resolve(arg[4:]);
+   if r:return send(cid,'确认订阅 '+r['name']+'？',[[{'text':'订阅','callback_data':'sub:'+token_for(r['id'])}]])
+  return send(cid,'VPS 雷达\n默认没有任何订阅。\n/search MALIBU — 搜索商品\n/subscriptions — 管理单品订阅\n/watch — 条件订阅\n/rules — 管理条件订阅\n/stop — 取消所有订阅')
+ if cmd=='/search':
+  if not arg:return send(cid,'请输入商品名称，例如 /search MALIBU')
+  matches=[r for r in products() if arg.lower() in (r['name']+' '+r['merchant']+' '+r['id']).lower()][:12]
+  if not matches:return send(cid,'没有找到相关商品。')
+  return send(cid,'选择要订阅的具体商品：',[[{'text':(r['merchant']+' · '+r['name']+' · '+r.get('price',''))[:58],'callback_data':'sub:'+token_for(r['id'])}] for r in matches])
+ if cmd=='/watch':
+  if not arg:return send(cid,'组合条件订阅（所有条件同时满足，| 表示任选其一）：\n/watch merchant=dmit keyword=MALIBU|CORONA\n/watch merchant=ppflight region=us keyword=LIFT\n/watch currency=USD cycle=year max_price=50 keyword=KVM\n仅使用近期来源报价匹配价格，不使用历史参考价。')
+  try:
+   rule=features.parse_rule(arg,merchant)
+   with db() as c: rid=features.add_rule(c,cid,rule)
+  except ValueError as e:return send(cid,str(e))
+  return send(cid,'已添加条件订阅 #'+str(rid)+'\n'+features.rule_text(rule))
+ if cmd=='/rules':
+  with db() as c: rows=[dict(r) for r in c.execute('SELECT id,filters FROM rules WHERE chat=? ORDER BY id',(cid,))]
+  if not rows:return send(cid,'当前没有条件订阅。')
+  for start in range(0,len(rows),20):
+   page=rows[start:start+20]
+   send(cid,'条件订阅 '+str(start+1)+'–'+str(start+len(page))+' / '+str(len(rows)),[[{'text':('#'+str(r['id'])+' '+features.rule_text(json.loads(r['filters'])))[:58],'callback_data':'ruleoff:'+str(r['id'])}] for r in page])
+  return
+ if cmd=='/unwatch':
+  if not arg.isdigit():return send(cid,'使用 /unwatch 编号 删除条件订阅。')
+  with db() as c:n=c.execute('DELETE FROM rules WHERE id=? AND chat=?',(int(arg),cid)).rowcount
+  return send(cid,'已取消条件订阅。' if n else '未找到该条件订阅。')
+ if cmd=='/merchants':
+  return send(cid,'商家标识：\n'+' · '.join(sorted(registry.REGISTRY)))
+ if cmd=='/subscriptions':
+  with db() as c: keys={r['product'] for r in c.execute('SELECT product FROM subs WHERE chat=?',(cid,))}
+  rows=[r for r in products() if r['id'] in keys]
+  if not rows:return send(cid,'当前没有单品订阅。使用 /rules 查看条件订阅。')
+  for start in range(0,len(rows),20):
+   page=rows[start:start+20];send(cid,f'单品订阅 {start+1}–{start+len(page)} / {len(rows)}，点击取消：',[[{'text':('取消 '+r['name'])[:60],'callback_data':'unsub:'+token_for(r['id'])}] for r in page])
+  return
+ if cmd=='/stop':
+  with db() as c:c.execute('DELETE FROM subs WHERE chat=?',(cid,));c.execute('DELETE FROM rules WHERE chat=?',(cid,));c.execute("UPDATE outbox SET sent=1,delivery_state='cancelled',finished_at=? WHERE chat=? AND sent=0",(int(time.time()),cid))
+  return send(cid,'已取消全部订阅。')
+ send(cid,'使用 /search 搜索套餐，或 /subscriptions 管理订阅。')
+
+def bot_loop():
+ with db() as c: row=c.execute("SELECT value FROM meta WHERE key='tg_offset'").fetchone();offset=int(row[0]) if row else 0
+ while True:
+  try:
+   for u in tg('getUpdates',{'offset':offset,'timeout':25,'allowed_updates':['message','callback_query']}):
+    try:handle(u)
+    except TelegramError as e:
+     if e.code not in (400,403,404):raise
+     meta('tg_status','HTTP '+str(e.code))
+    offset=u['update_id']+1;meta('tg_offset',offset)
+   meta('tg_status','ok')
+  except Exception as e:meta('tg_status',type(e).__name__);time.sleep(max(5,getattr(e,'retry',0)))
+
+def outbox_once():
+ ttl=max(30,int(os.getenv('NOTIFICATION_TTL','120')))
+ with db() as c:
+  c.execute("UPDATE outbox SET sent=1,delivery_state='expired',finished_at=? WHERE sent=0 AND event IN (SELECT id FROM events WHERE ts<?)",(int(time.time()),int(time.time())-ttl))
+  rows=c.execute('SELECT o.*, e.product, e.ts FROM outbox o JOIN events e ON e.id=o.event WHERE o.sent=0 AND o.next_try<=? ORDER BY o.event LIMIT 30',(int(time.time()),)).fetchall()
+ for r in rows:
+  now=int(time.time())
+  with db() as c:
+   payload_row=c.execute('SELECT payload FROM products WHERE id=?',(r['product'],)).fetchone()
+   winner=ENGINE.winner(c,r['product'],now)
+   active=payload_row and r['chat'] in features.eligible_chats(c,json.loads(payload_row['payload']),now,winner['source'] if winner else None)
+   newer=c.execute("SELECT 1 FROM events WHERE product=? AND id>? AND kind='soldout'",(r['product'],r['event'])).fetchone()
+   pending=c.execute('SELECT 1 FROM outbox WHERE event=? AND chat=? AND sent=0',(r['event'],r['chat'])).fetchone()
+  outcome='cancelled'
+  if now-r['ts']>ttl:outcome='expired'
+  elif pending and active and winner and winner['status']=='in' and not newer and now-r['ts']<=winner['ttl']:
+   try:
+    send(r['chat'],r['message'],[[{'text':'查看商品','url':r['url']}]] if r['url'] else None)
+    outcome='delivered';meta('tg_delivery_status','ok')
+   except Exception as e:
+    error='HTTP '+str(e.code) if isinstance(e,TelegramError) else type(e).__name__
+    meta('tg_delivery_status',error)
+    permanent=isinstance(e,TelegramError) and e.code in (400,403,404)
+    delay=max(min(2**min(r['attempts']+1,6),60),getattr(e,'retry',0))
+    with db() as c:
+     c.execute('UPDATE outbox SET attempts=attempts+1,next_try=?,sent=?,delivery_state=?,finished_at=?,last_error=? WHERE event=? AND chat=?',(now+delay,int(permanent),'permanent_error' if permanent else 'pending',now if permanent else 0,error,r['event'],r['chat']))
+     if isinstance(e,TelegramError) and e.code==429:c.execute('UPDATE outbox SET next_try=MAX(next_try,?) WHERE sent=0',(now+delay,))
+    if isinstance(e,TelegramError) and e.code==429:return
+    continue
+  with db() as c:c.execute('UPDATE outbox SET sent=1,delivery_state=?,finished_at=? WHERE event=? AND chat=?',(outcome,now,r['event'],r['chat']))
+
+def delivery_status():
+ with db() as c:
+  counts={r['delivery_state']:r['n'] for r in c.execute('SELECT delivery_state,count(*) n FROM outbox GROUP BY delivery_state')}
+  oldest=c.execute('SELECT min(e.ts) FROM outbox o JOIN events e ON e.id=o.event WHERE sent=0').fetchone()[0]
+  last=c.execute("SELECT value FROM meta WHERE key='tg_delivery_status'").fetchone()
+ return {'enabled':bool(TOKEN),'counts':counts,'oldest_pending_age':max(0,int(time.time())-oldest) if oldest else 0,'last_status':last[0] if last else 'not_started'}
+
+def outbox_loop():
+ while True:
+  try:outbox_once()
+  except Exception as e:meta('tg_delivery_status',type(e).__name__);time.sleep(5)
+  time.sleep(1)
+
+class Handler(BaseHTTPRequestHandler):
+ def respond(self,data,ctype='application/json; charset=utf-8'):
+  if not isinstance(data,bytes):data=json.dumps(data,ensure_ascii=False).encode()
+  self.send_response(200);self.send_header('Content-Type',ctype);self.send_header('Content-Length',str(len(data)));self.send_header('Cache-Control','no-store');self.end_headers();self.wfile.write(data)
+ def do_GET(self):
+  path=urllib.parse.urlsplit(self.path).path
+  if path=='/':return self.respond((ROOT/'web/index.html').read_bytes(),'text/html; charset=utf-8')
+  if path in ('/api/products','/api/dashboard'):
+   rows=products()
+   for r in rows:r['subscribe_url']='https://t.me/'+BOT+'?start=sub_'+token_for(r['id']) if BOT and re.fullmatch(r'[A-Za-z0-9_]+',BOT) else ''
+   if path=='/api/dashboard':
+    health=dict(ENGINE.status(rows),delivery=delivery_status())
+    return self.respond({'products':rows,'health':health,'coverage':registry.coverage(rows,health['sources'],ENGINE.config)})
+   return self.respond(rows)
+  if path=='/api/status':return self.respond(dict(ENGINE.status(),delivery=delivery_status()))
+  if path=='/api/merchants':
+   rows=products();return self.respond(registry.coverage(rows,ENGINE.status(rows)['sources'],ENGINE.config))
+  if path=='/api/history':
+   key=urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).get('id',[''])[0]
+   with db() as c:
+    if not c.execute('SELECT 1 FROM products WHERE id=?',(key,)).fetchone():return self.send_error(404)
+    return self.respond(features.history(c,key))
+  if path=='/healthz':return self.respond({'ok':True})
+  if path=='/readyz':
+   health=ENGINE.status();data=json.dumps({'ready':health['fresh']>0,'fresh_products':health['fresh'],'total':health['total']}).encode()
+   self.send_response(200 if health['fresh'] else 503);self.send_header('Content-Type','application/json');self.send_header('Cache-Control','no-store');self.send_header('Content-Length',str(len(data)));self.end_headers();self.wfile.write(data);return
+  if path=='/api/events':
+   with db() as c: return self.respond([dict(r) for r in c.execute('SELECT * FROM events ORDER BY id DESC LIMIT 100')])
+  if path=='/api/export.csv':
+   rows=products();f=io.StringIO();w=csv.DictWriter(f,fieldnames=sorted({k for r in rows for k in r}));w.writeheader()
+   for r in rows:w.writerow({k:("'"+v if isinstance(v,str) and v.startswith(('=','+','-','@')) else json.dumps(v,ensure_ascii=False) if isinstance(v,(list,dict)) else v) for k,v in r.items()})
+   return self.respond(('\ufeff'+f.getvalue()).encode(),'text/csv; charset=utf-8')
+  self.send_error(404)
+
+if __name__=='__main__':
+ logging.basicConfig(level=logging.INFO,format='%(asctime)s %(levelname)s %(name)s: %(message)s')
+ init();ENGINE.start()
+ if TOKEN:
+  threading.Thread(target=bot_loop,daemon=True).start();threading.Thread(target=outbox_loop,daemon=True).start()
+ ThreadingHTTPServer(('0.0.0.0',PORT),Handler).serve_forever()

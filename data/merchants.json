@@ -1,0 +1,740 @@
+[
+  {
+    "id": "aaitr",
+    "name": "Aaitr",
+    "aggregate": true,
+    "pages": [],
+    "hosts": [],
+    "adapter": "aggregate",
+    "evidence": "reported_aggregate_list",
+    "live_verified": false
+  },
+  {
+    "id": "akkocloud",
+    "name": "AkkoCloud",
+    "aggregate": true,
+    "pages": [],
+    "hosts": [],
+    "adapter": "aggregate",
+    "evidence": "reported_aggregate_list",
+    "live_verified": false
+  },
+  {
+    "id": "aethercloud",
+    "name": "AetherCloud",
+    "aggregate": true,
+    "pages": [],
+    "hosts": [],
+    "adapter": "aggregate",
+    "evidence": "reported_aggregate_list",
+    "live_verified": false
+  },
+  {
+    "id": "attvps",
+    "name": "ATTVPS",
+    "aggregate": true,
+    "pages": [],
+    "hosts": [],
+    "adapter": "aggregate",
+    "evidence": "reported_aggregate_list",
+    "live_verified": false
+  },
+  {
+    "id": "backwaves",
+    "name": "Backwaves",
+    "aggregate": true,
+    "pages": [],
+    "hosts": [],
+    "adapter": "aggregate",
+    "evidence": "reported_aggregate_list",
+    "live_verified": false
+  },
+  {
+    "id": "blossom host",
+    "name": "Blossom Host",
+    "aggregate": true,
+    "pages": [],
+    "hosts": [],
+    "adapter": "aggregate",
+    "evidence": "reported_aggregate_list",
+    "live_verified": false
+  },
+  {
+    "id": "bug net",
+    "name": "BUG NET",
+    "aggregate": true,
+    "pages": [],
+    "hosts": [],
+    "adapter": "aggregate",
+    "evidence": "reported_aggregate_list",
+    "live_verified": false
+  },
+  {
+    "id": "bocchi",
+    "name": "Bocchi",
+    "aggregate": true,
+    "pages": [],
+    "hosts": [],
+    "adapter": "aggregate",
+    "evidence": "reported_aggregate_list",
+    "live_verified": false
+  },
+  {
+    "id": "bytevirt",
+    "name": "ByteVirt",
+    "aggregate": true,
+    "pages": [],
+    "hosts": [],
+    "adapter": "aggregate",
+    "evidence": "reported_aggregate_list",
+    "live_verified": false
+  },
+  {
+    "id": "bwh",
+    "name": "BandwagonHost",
+    "aggregate": true,
+    "pages": [
+      "https://bandwagonhost.com/"
+    ],
+    "hosts": [
+      "bandwagonhost.com",
+      "www.bandwagonhost.com"
+    ],
+    "adapter": "whmcs",
+    "evidence": "official_page_reference",
+    "live_verified": false
+  },
+  {
+    "id": "cloudsilk",
+    "name": "CloudSilk",
+    "aggregate": true,
+    "pages": [],
+    "hosts": [],
+    "adapter": "aggregate",
+    "evidence": "reported_aggregate_list",
+    "live_verified": false
+  },
+  {
+    "id": "666clouds",
+    "name": "666Clouds",
+    "aggregate": true,
+    "pages": [],
+    "hosts": [],
+    "adapter": "aggregate",
+    "evidence": "reported_aggregate_list",
+    "live_verified": false
+  },
+  {
+    "id": "datawave",
+    "name": "Datawave",
+    "aggregate": true,
+    "pages": [],
+    "hosts": [],
+    "adapter": "aggregate",
+    "evidence": "reported_aggregate_list",
+    "live_verified": false
+  },
+  {
+    "id": "dmit",
+    "name": "DMIT",
+    "aggregate": true,
+    "pages": [
+      "https://www.dmit.io/"
+    ],
+    "hosts": [
+      "dmit.io",
+      "www.dmit.io"
+    ],
+    "adapter": "whmcs",
+    "evidence": "official_page_reference",
+    "live_verified": false
+  },
+  {
+    "id": "flawlessnode",
+    "name": "FlawlessNode",
+    "aggregate": true,
+    "pages": [],
+    "hosts": [],
+    "adapter": "aggregate",
+    "evidence": "reported_aggregate_list",
+    "live_verified": false
+  },
+  {
+    "id": "gomami",
+    "name": "Gomami",
+    "aggregate": true,
+    "pages": [],
+    "hosts": [],
+    "adapter": "aggregate",
+    "evidence": "reported_aggregate_list",
+    "live_verified": false
+  },
+  {
+    "id": "greencloud",
+    "name": "GreenCloud",
+    "aggregate": true,
+    "pages": [
+      "https://greencloudvps.com/"
+    ],
+    "hosts": [
+      "greencloudvps.com",
+      "www.greencloudvps.com",
+      "billing.greencloudvps.com"
+    ],
+    "adapter": "whmcs",
+    "evidence": "official_page_reference",
+    "live_verified": false
+  },
+  {
+    "id": "highendnetwork",
+    "name": "HighEndNetwork",
+    "aggregate": true,
+    "pages": [],
+    "hosts": [],
+    "adapter": "aggregate",
+    "evidence": "reported_aggregate_list",
+    "live_verified": false
+  },
+  {
+    "id": "lowendrack",
+    "name": "LowEndRack",
+    "aggregate": true,
+    "pages": [],
+    "hosts": [],
+    "adapter": "aggregate",
+    "evidence": "reported_aggregate_list",
+    "live_verified": false
+  },
+  {
+    "id": "moonvm",
+    "name": "MoonVM",
+    "aggregate": true,
+    "pages": [],
+    "hosts": [],
+    "adapter": "aggregate",
+    "evidence": "reported_aggregate_list",
+    "live_verified": false
+  },
+  {
+    "id": "neburst",
+    "name": "Neburst",
+    "aggregate": true,
+    "pages": [],
+    "hosts": [],
+    "adapter": "aggregate",
+    "evidence": "reported_aggregate_list",
+    "live_verified": false
+  },
+  {
+    "id": "novixlink",
+    "name": "NovixLink",
+    "aggregate": true,
+    "pages": [],
+    "hosts": [],
+    "adapter": "aggregate",
+    "evidence": "reported_aggregate_list",
+    "live_verified": false
+  },
+  {
+    "id": "panstar",
+    "name": "Panstar",
+    "aggregate": true,
+    "pages": [],
+    "hosts": [],
+    "adapter": "aggregate",
+    "evidence": "reported_aggregate_list",
+    "live_verified": false
+  },
+  {
+    "id": "ppflight",
+    "name": "PPFlight",
+    "aggregate": true,
+    "pages": [
+      "https://www.ppflight.com/faq-page.html"
+    ],
+    "hosts": [
+      "www.ppflight.com",
+      "ppflight.com"
+    ],
+    "adapter": "ppflight",
+    "evidence": "official_page_reference",
+    "live_verified": false
+  },
+  {
+    "id": "qq.pw",
+    "name": "qq.pw",
+    "aggregate": true,
+    "pages": [],
+    "hosts": [],
+    "adapter": "aggregate",
+    "evidence": "reported_aggregate_list",
+    "live_verified": false
+  },
+  {
+    "id": "radonet",
+    "name": "Radonet",
+    "aggregate": true,
+    "pages": [],
+    "hosts": [],
+    "adapter": "aggregate",
+    "evidence": "reported_aggregate_list",
+    "live_verified": false
+  },
+  {
+    "id": "resiux",
+    "name": "ResiUX",
+    "aggregate": true,
+    "pages": [],
+    "hosts": [],
+    "adapter": "aggregate",
+    "evidence": "reported_aggregate_list",
+    "live_verified": false
+  },
+  {
+    "id": "saltyfish",
+    "name": "SaltyFish",
+    "aggregate": true,
+    "pages": [],
+    "hosts": [],
+    "adapter": "aggregate",
+    "evidence": "reported_aggregate_list",
+    "live_verified": false
+  },
+  {
+    "id": "sa.net",
+    "name": "SA.net",
+    "aggregate": true,
+    "pages": [],
+    "hosts": [],
+    "adapter": "aggregate",
+    "evidence": "reported_aggregate_list",
+    "live_verified": false
+  },
+  {
+    "id": "sixtynet",
+    "name": "SixtyNet",
+    "aggregate": true,
+    "pages": [],
+    "hosts": [],
+    "adapter": "aggregate",
+    "evidence": "reported_aggregate_list",
+    "live_verified": false
+  },
+  {
+    "id": "tcscloud",
+    "name": "TCSCloud",
+    "aggregate": true,
+    "pages": [],
+    "hosts": [],
+    "adapter": "aggregate",
+    "evidence": "reported_aggregate_list",
+    "live_verified": false
+  },
+  {
+    "id": "usvps24",
+    "name": "USVPS24",
+    "aggregate": true,
+    "pages": [],
+    "hosts": [],
+    "adapter": "aggregate",
+    "evidence": "reported_aggregate_list",
+    "live_verified": false
+  },
+  {
+    "id": "vmiss",
+    "name": "VMISS",
+    "aggregate": true,
+    "pages": [],
+    "hosts": [],
+    "adapter": "aggregate",
+    "evidence": "reported_aggregate_list",
+    "live_verified": false
+  },
+  {
+    "id": "vps",
+    "name": "V.PS",
+    "aggregate": true,
+    "pages": [],
+    "hosts": [],
+    "adapter": "aggregate",
+    "evidence": "reported_aggregate_list",
+    "live_verified": false
+  },
+  {
+    "id": "vps.taxi",
+    "name": "VPS.Taxi",
+    "aggregate": true,
+    "pages": [],
+    "hosts": [],
+    "adapter": "aggregate",
+    "evidence": "reported_aggregate_list",
+    "live_verified": false
+  },
+  {
+    "id": "yunyoo",
+    "name": "Yunyoo",
+    "aggregate": true,
+    "pages": [],
+    "hosts": [],
+    "adapter": "aggregate",
+    "evidence": "reported_aggregate_list",
+    "live_verified": false
+  },
+  {
+    "id": "zgovps",
+    "name": "ZgoVPS",
+    "aggregate": true,
+    "pages": [],
+    "hosts": [],
+    "adapter": "aggregate",
+    "evidence": "reported_aggregate_list",
+    "live_verified": false
+  },
+  {
+    "id": "zouter",
+    "name": "Zouter",
+    "aggregate": true,
+    "pages": [],
+    "hosts": [],
+    "adapter": "aggregate",
+    "evidence": "reported_aggregate_list",
+    "live_verified": false
+  },
+  {
+    "id": "zorocloud",
+    "name": "ZoroCloud",
+    "aggregate": true,
+    "pages": [],
+    "hosts": [],
+    "adapter": "aggregate",
+    "evidence": "reported_aggregate_list",
+    "live_verified": false
+  },
+  {
+    "id": "vmrack",
+    "name": "VMRack",
+    "aggregate": false,
+    "pages": [
+      "https://www.vmrack.net/zh-CN/pricing"
+    ],
+    "hosts": [
+      "vmrack.net",
+      "www.vmrack.net"
+    ],
+    "adapter": "vmrack",
+    "evidence": "official_page_reference",
+    "live_verified": false
+  },
+  {
+    "id": "racknerd",
+    "name": "RackNerd",
+    "aggregate": false,
+    "pages": [
+      "https://my.racknerd.com/index.php?rp=/store/new-year-specials",
+      "https://my.racknerd.com/index.php?rp=/store/special-promos",
+      "https://www.racknerd.com/"
+    ],
+    "hosts": [
+      "my.racknerd.com",
+      "www.racknerd.com",
+      "racknerd.com"
+    ],
+    "adapter": "whmcs",
+    "evidence": "official_page_reference",
+    "live_verified": false
+  },
+  {
+    "id": "cloudcone",
+    "name": "CloudCone",
+    "aggregate": false,
+    "pages": [
+      "https://cloudcone.com/vps/"
+    ],
+    "hosts": [
+      "cloudcone.com",
+      "www.cloudcone.com",
+      "app.cloudcone.com",
+      "app.cloudcone.com.cn"
+    ],
+    "adapter": "links",
+    "evidence": "official_page_reference",
+    "live_verified": false,
+    "check_product_pages": true
+  },
+  {
+    "id": "akile",
+    "name": "Akile",
+    "aggregate": false,
+    "pages": [
+      "https://akile.ai/zh-cn/shop/server",
+      "https://akile.ai/zh-cn/announcement"
+    ],
+    "hosts": [
+      "akile.ai",
+      "akile.io",
+      "next.akile.io",
+      "api.akile.io"
+    ],
+    "adapter": "links",
+    "evidence": "official_page_reference",
+    "live_verified": false,
+    "api_reference": "https://akile.io/swagger/"
+  },
+  {
+    "id": "pqs",
+    "name": "PQS",
+    "aggregate": false,
+    "pages": [
+      "https://www.pqs.pw/"
+    ],
+    "hosts": [
+      "pqs.pw",
+      "www.pqs.pw"
+    ],
+    "adapter": "whmcs",
+    "evidence": "official_page_reference",
+    "live_verified": false
+  },
+  {
+    "id": "buyvm",
+    "name": "BuyVM",
+    "aggregate": false,
+    "pages": [
+      "https://buyvm.net/kvm-dedicated-server-slices"
+    ],
+    "hosts": [
+      "buyvm.net",
+      "www.buyvm.net",
+      "my.frantech.ca"
+    ],
+    "adapter": "whmcs",
+    "evidence": "official_page_reference",
+    "live_verified": false
+  },
+  {
+    "id": "spartanhost",
+    "name": "SpartanHost",
+    "aggregate": false,
+    "pages": [
+      "https://billing.spartanhost.net/",
+      "https://spartanhost.org/vps"
+    ],
+    "hosts": [
+      "billing.spartanhost.net",
+      "spartanhost.org",
+      "www.spartanhost.org"
+    ],
+    "adapter": "whmcs",
+    "evidence": "official_page_reference",
+    "live_verified": false
+  },
+  {
+    "id": "hostdare",
+    "name": "HostDare",
+    "aggregate": false,
+    "pages": [
+      "https://bill.hostdare.com/store/premium-china-optimized-nvme-kvm",
+      "https://bill.hostdare.com/store/premium-china-optimized-kvm-vps",
+      "https://bill.hostdare.com/store/los-angeles-ssd-kvm",
+      "https://bill.hostdare.com/store/los-angeles-kvm-vps"
+    ],
+    "hosts": [
+      "bill.hostdare.com",
+      "hostdare.com",
+      "www.hostdare.com"
+    ],
+    "adapter": "whmcs",
+    "evidence": "official_page_reference",
+    "live_verified": false
+  },
+  {
+    "id": "digitalvirt",
+    "name": "DigitalVirt",
+    "aggregate": false,
+    "pages": [
+      "https://www.digitalvirt.com/stores/jp-vps-lite",
+      "https://digitalvirt.com/",
+      "https://www.digitalvirt.com/store/la-vps-4837"
+    ],
+    "hosts": [
+      "digitalvirt.com",
+      "www.digitalvirt.com"
+    ],
+    "adapter": "links",
+    "evidence": "official_page_reference",
+    "live_verified": false,
+    "check_product_pages": true,
+    "note": "Public WHMCS product slugs; positive stock requires an explicit product-specific card. Product detail sold-out detection is documented, redirect to cart index stays unknown.",
+    "product_aliases": {
+      "/store/la-vps-4837/z1-1c1g": "34",
+      "/store/la-vps-4837/z2-1c2g": "35",
+      "/store/la-vps-4837/z3-2c2g": "36",
+      "/store/la-vps-4837/z4-2c4g": "37"
+    }
+  },
+  {
+    "id": "rfchost",
+    "name": "RFCHOST",
+    "aggregate": false,
+    "pages": [
+      "https://my.rfchost.com/",
+      "https://www.rfchost.com/aff"
+    ],
+    "hosts": [
+      "rfchost.com",
+      "www.rfchost.com",
+      "my.rfchost.com"
+    ],
+    "adapter": "whmcs",
+    "evidence": "official_page_reference",
+    "live_verified": false
+  },
+  {
+    "id": "cubecloud",
+    "name": "CubeCloud",
+    "aggregate": false,
+    "pages": [
+      "https://www.cubecloud.net/store/lax-lite?language=chinese"
+    ],
+    "hosts": [
+      "cubecloud.net",
+      "www.cubecloud.net"
+    ],
+    "adapter": "whmcs",
+    "evidence": "official_page_reference",
+    "live_verified": false
+  },
+  {
+    "id": "dedione",
+    "name": "DediOne",
+    "aggregate": false,
+    "pages": [
+      "https://dedione.com/store/special-vps-plans"
+    ],
+    "hosts": [
+      "dedione.com",
+      "www.dedione.com"
+    ],
+    "adapter": "whmcs",
+    "evidence": "official_page_reference",
+    "live_verified": false
+  },
+  {
+    "id": "evoxt",
+    "name": "EVOXT",
+    "aggregate": false,
+    "pages": [
+      "https://evoxt.com/vps/vps-united-states/",
+      "https://evoxt.com/pricing/"
+    ],
+    "hosts": [
+      "evoxt.com",
+      "www.evoxt.com",
+      "cloud.evoxt.com",
+      "portal.evoxt.com",
+      "console.evoxt.com",
+      "api.evoxt.com"
+    ],
+    "adapter": "links",
+    "evidence": "official_page_reference",
+    "live_verified": false,
+    "api_reference": "https://api.evoxt.com/"
+  },
+  {
+    "id": "lisahost",
+    "name": "LisaHost",
+    "aggregate": false,
+    "pages": [
+      "https://lisahost.com/cart.php?gid=13"
+    ],
+    "hosts": [
+      "lisahost.com",
+      "www.lisahost.com"
+    ],
+    "adapter": "whmcs",
+    "evidence": "official_page_reference",
+    "live_verified": false
+  },
+  {
+    "id": "nosla",
+    "name": "Nosla",
+    "aggregate": false,
+    "pages": [
+      "https://ccp.nosla.cloud/order/main/packages/sjc-pre-mon/?group_id=56"
+    ],
+    "hosts": [
+      "ccp.nosla.cloud",
+      "nosla.cloud"
+    ],
+    "adapter": "links",
+    "evidence": "official_page_reference",
+    "live_verified": false
+  },
+  {
+    "id": "lightlayer",
+    "name": "LightLayer",
+    "aggregate": false,
+    "pages": [
+      "https://www.lightlayer.net/",
+      "https://account.lightlayer.net/index.php?%2Fnews=&action=default&languagechange=Chinese"
+    ],
+    "hosts": [
+      "lightlayer.net",
+      "www.lightlayer.net",
+      "account.lightlayer.net"
+    ],
+    "adapter": "links",
+    "evidence": "official_page_reference",
+    "live_verified": false
+  },
+  {
+    "id": "matrixidc",
+    "name": "MatrixIDC",
+    "aggregate": false,
+    "pages": [
+      "https://matrixidc.net/compare-plans"
+    ],
+    "hosts": [
+      "matrixidc.net",
+      "www.matrixidc.net"
+    ],
+    "adapter": "table",
+    "evidence": "official_page_reference",
+    "live_verified": false
+  },
+  {
+    "id": "shlii",
+    "name": "SHLII",
+    "aggregate": false,
+    "pages": [
+      "https://shlii.io/",
+      "https://shlii.io/market?region=TW",
+      "https://shlii.io/market"
+    ],
+    "hosts": [
+      "shlii.io",
+      "www.shlii.io"
+    ],
+    "adapter": "links",
+    "evidence": "official_page_reference",
+    "live_verified": false,
+    "note": "Public market is client-rendered on some responses; no inventory inferred from a missing row.",
+    "check_product_pages": true
+  },
+  {
+    "id": "ovh",
+    "name": "OVH",
+    "aggregate": false,
+    "pages": [
+      "https://developers.us.ovhcloud.com/reference/bare-metal-cloud/vps/catalog/"
+    ],
+    "hosts": [
+      "api.eu.ovhcloud.com",
+      "api.us.ovhcloud.com",
+      "www.ovhcloud.com"
+    ],
+    "adapter": "ovh",
+    "evidence": "official_page_reference",
+    "live_verified": false
+  }
+]

@@ -1,0 +1,20 @@
+services:
+  radar:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8080:8080"
+    env_file: .env
+    environment:
+      MONITOR_CONFIG: /config/monitor.json
+    volumes:
+      - radar-data:/state
+      - ./data/monitor.json:/config/monitor.json:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/healthz',timeout=5).read()"]
+      interval: 30s
+      timeout: 8s
+      retries: 3
+      start_period: 15s
+volumes:
+  radar-data:

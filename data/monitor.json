@@ -1,0 +1,19 @@
+{
+  "whmcs_merchants": [
+    "bwh",
+    "dmit",
+    "greencloud",
+    "racknerd",
+    "pqs",
+    "buyvm",
+    "spartanhost",
+    "hostdare",
+    "rfchost",
+    "cubecloud",
+    "dedione",
+    "lisahost"
+  ],
+  "bindings": {},
+  "disabled_merchants": [],
+  "custom_json": []
+}

@@ -1,0 +1,141 @@
+{
+  "as_of": "2026-12-07",
+  "sources": [
+    {
+      "name": "StockPing",
+      "url": "https://stockping.meowvps.com/",
+      "docs": "https://www.nodeseek.com/post-1088748-1",
+      "products": "https://stockping.meowvps.com/v1/products",
+      "merchants": "https://stockping.meowvps.com/v1/merchants",
+      "events": "https://stockping.meowvps.com/v1/events",
+      "stream": "https://stockping.meowvps.com/v1/stream",
+      "role": "primary public API; live response schema not verified in this environment",
+      "merchant_count_reported": 39
+    },
+    {
+      "name": "PickMyVPS",
+      "url": "https://stock.pickmyvps.com/browse",
+      "reported_products": 7274,
+      "reported_merchants": 60,
+      "role": "discovery reference; obtain permission before bulk reuse"
+    },
+    {
+      "name": "KunAI",
+      "url": "https://ai.ikunl.net/v1",
+      "reported_products": 1784,
+      "reported_merchants": 22,
+      "role": "Backup public API; current stock page advertises 22 merchants (2026-12-07); exact live merchant list and overlap not independently verified; affiliate links are not used as direct purchase URLs."
+    },
+    {
+      "name": "Buhuole",
+      "url": "https://www.buhuole.com/vps",
+      "docs": "https://www.buhuole.com/api-docs",
+      "catalog": "https://www.buhuole.com/vps-catalog.json",
+      "snapshot": "https://vps.buhuole.com/api/vps-stock",
+      "role": "reference catalogue and optional authorized read-only integration; confirm reuse license before republication"
+    },
+    {
+      "name": "Didushan",
+      "url": "https://vps.didushan.org/",
+      "docs": "https://www.nodeseek.com/post-1100734-1",
+      "reported_products": 300,
+      "reported_merchants": 30,
+      "role": "curated historical deal discovery; do not bulk republish without permission"
+    },
+    {
+      "name": "Kyoa",
+      "url": "https://kyoa.de/",
+      "reported_products": 980,
+      "reported_merchants": 36,
+      "role": "discovery reference"
+    },
+    {
+      "name": "VPSding",
+      "url": "https://vpsding.com/",
+      "reported_products": 839,
+      "reported_merchants": 19,
+      "role": "discovery reference"
+    },
+    {
+      "name": "VPSRankings",
+      "url": "https://stocks.vpsrankings.com/",
+      "reported_products": 752,
+      "reported_merchants": 5,
+      "role": "discovery reference"
+    },
+    {
+      "name": "VPSKC",
+      "url": "https://vpskc.com/",
+      "reported_products": 214,
+      "reported_merchants": 8,
+      "role": "popular product discovery"
+    },
+    {
+      "name": "HostMaid",
+      "url": "https://t.me/hostmaid_bot",
+      "role": "reference bot, not a merchant; no API or redistribution permission verified"
+    }
+  ],
+  "stockping_reported_merchants": [
+    "Aaitr",
+    "AkkoCloud",
+    "AetherCloud",
+    "ATTVPS",
+    "Backwaves",
+    "Blossom Host",
+    "BUG NET",
+    "Bocchi",
+    "ByteVirt",
+    "BandwagonHost",
+    "CloudSilk",
+    "666Clouds",
+    "Datawave",
+    "DMIT",
+    "FlawlessNode",
+    "Gomami",
+    "GreenCloud",
+    "HighEndNetwork",
+    "LowEndRack",
+    "MoonVM",
+    "Neburst",
+    "NovixLink",
+    "Panstar",
+    "PPFlight",
+    "qq.pw",
+    "Radonet",
+    "ResiUX",
+    "SaltyFish",
+    "SA.net",
+    "SixtyNet",
+    "TCSCloud",
+    "USVPS24",
+    "VMISS",
+    "V.PS",
+    "VPS.Taxi",
+    "Yunyoo",
+    "ZgoVPS",
+    "Zouter",
+    "ZoroCloud"
+  ],
+  "additional_discovery_targets": [
+    "VMRack",
+    "RackNerd",
+    "CloudCone",
+    "Akile",
+    "PQS",
+    "BuyVM",
+    "SpartanHost",
+    "HostDare",
+    "DigitalVirt",
+    "RFCHOST",
+    "CubeCloud",
+    "DediOne",
+    "EVOXT",
+    "LisaHost",
+    "Nosla",
+    "LightLayer",
+    "MatrixIDC",
+    "SHLII",
+    "OVH"
+  ]
+}

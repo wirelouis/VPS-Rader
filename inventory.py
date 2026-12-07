@@ -1,0 +1,962 @@
+"""Read-only inventory adapters and source-isolated, fail-closed stock engine.
+No third-party packages. Public API contracts and provisional parsers are documented.
+"""
+import datetime as dt
+import hashlib
+import json
+import logging
+import os
+import re
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from collections import defaultdict
+from html.parser import HTMLParser
+from pathlib import Path
+import features
+from registry import REGISTRY, hosts_for
+
+LOG = logging.getLogger('radar.inventory')
+UA = 'VPS-Radar/0.4 (self-hosted public stock monitor)'
+MAX_BODY = 24 * 1024 * 1024
+PRIORITY = {'ppflight': 400, 'vmrack': 400, 'stockping': 300, 'kunai': 200, 'whmcs': 100, 'official': 350, 'ovh': 400, 'custom': 340, 'detail': 360}
+LABELS = {'ppflight': 'PPFlight 官方 API', 'vmrack': 'VMRack 官方定价页', 'stockping': 'StockPing', 'kunai': 'KunAI', 'whmcs': '商家商品页', 'official': '官方公开目录', 'ovh': 'OVH 官方 API', 'custom': '自定义公开接口', 'catalog': '商品发现', 'detail': '官方商品详情'}
+HOSTS = {'bwh': {'bandwagonhost.com', 'www.bandwagonhost.com'}, 'dmit': {'dmit.io', 'www.dmit.io'}, 'greencloud': {'greencloudvps.com', 'www.greencloudvps.com', 'greencloudvps.com'}}
+
+
+for _key,_entry in REGISTRY.items():
+    if _entry['adapter']=='whmcs':HOSTS.setdefault(_key,set()).update(hosts_for(_key))
+
+def env_bool(name, default=True):
+    return os.getenv(name, '1' if default else '0').strip().lower() in ('1', 'true', 'yes', 'on')
+
+
+def env_int(name, default, minimum):
+    return max(minimum, int(os.getenv(name, str(default))))
+
+
+def unix(value):
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        n = float(value)
+        if n > 10**12:
+            n /= 1000
+        return int(n) if n > 0 else None
+    except (ValueError, TypeError, OverflowError):
+        try:
+            d = dt.datetime.fromisoformat(str(value).replace('Z', '+00:00'))
+            return int(d.timestamp()) if d.tzinfo else None
+        except (ValueError, TypeError, OverflowError):
+            return None
+
+
+def pick(row, *keys):
+    return next((row[k] for k in keys if row.get(k) is not None and row[k] != ''), None)
+
+
+def stamp(row, *keys):
+    return unix(pick(row, *keys))
+
+
+def fresh(ts, now, ttl):
+    return ts is not None and now - ttl <= ts <= now + 5
+
+
+def payload_rows(obj, keys):
+    for _ in range(5):
+        if isinstance(obj, list):
+            if not all(isinstance(x, dict) for x in obj):
+                raise ValueError('non-object record')
+            return obj
+        if not isinstance(obj, dict):
+            break
+        if obj.get('success') is False or obj.get('error'):
+            raise ValueError('API returned error')
+        child = next((obj[k] for k in keys if isinstance(obj.get(k), (list, dict))), None)
+        if child is not None:
+            obj = child
+        elif obj and all(isinstance(v, dict) for v in obj.values()):
+            return [dict(v, id=v.get('id', k)) for k, v in obj.items()]
+        else:
+            break
+    raise ValueError('unrecognized response wrapper')
+
+
+def check_complete(raw, rows):
+    """Do not treat a partial page as a successful full catalog."""
+    if not isinstance(raw, dict):
+        return
+    for obj in (raw, raw.get('pagination'), raw.get('meta'), raw.get('data')):
+        if not isinstance(obj, dict):
+            continue
+        if obj.get('has_more') is True or obj.get('hasMore') is True or obj.get('next_page') or obj.get('nextPage') or obj.get('next') or obj.get('next_url') or (isinstance(obj.get('total_pages'),int) and obj['total_pages']>1):
+            raise ValueError('paginated catalog: explicit pagination support required')
+        total = obj.get('total') or obj.get('total_count')
+        if isinstance(total, int) and not isinstance(total, bool) and total > len(rows):
+            raise ValueError('incomplete catalog: total exceeds received rows')
+
+
+class FetchError(Exception):
+    def __init__(self, message, retry=0):
+        super().__init__(message)
+        self.retry = retry
+
+
+class RestrictedRedirect(urllib.request.HTTPRedirectHandler):
+    def __init__(self,hosts):self.hosts=hosts
+    def redirect_request(self,req,fp,code,msg,headers,newurl):
+        u=urllib.parse.urlsplit(newurl)
+        if u.scheme!='https' or u.hostname not in self.hosts or u.port not in (None,443) or u.username or u.password:
+            raise FetchError('redirect outside approved public hosts')
+        return super().redirect_request(req,fp,code,msg,headers,newurl)
+
+class Client:
+    def open(self, url, headers=None, timeout=20, allowed_hosts=None):
+        u = urllib.parse.urlsplit(url)
+        if u.scheme != 'https' or not u.hostname or u.username or u.password:
+            raise ValueError('public HTTPS URL required')
+        try:
+            request=urllib.request.Request(url, headers={'User-Agent': UA, **(headers or {})})
+            if allowed_hosts is not None:
+                if u.hostname not in allowed_hosts or u.port not in (None,443):raise ValueError('URL outside approved public hosts')
+                return urllib.request.build_opener(RestrictedRedirect(allowed_hosts)).open(request,timeout=timeout)
+            return urllib.request.urlopen(request, timeout=timeout)
+        except urllib.error.HTTPError as e:
+            if e.code == 304:
+                return e
+            retry = e.headers.get('Retry-After', '')
+            try:
+                delay = max(0, int(retry))
+            except (ValueError, TypeError):
+                try:
+                    from email.utils import parsedate_to_datetime
+                    delay = max(0, int(parsedate_to_datetime(retry).timestamp() - time.time()))
+                except Exception:
+                    delay = 0
+            code = e.code
+            e.close()
+            raise FetchError('HTTP ' + str(code), max(delay, 60 if code in (429, 503) else 0)) from None
+
+    def get(self, url, headers=None, timeout=20, allowed_hosts=None):
+        with self.open(url, headers, timeout,allowed_hosts) as response:
+            code = response.getcode()
+            hdr = response.headers
+            final = response.geturl()
+            if code == 304:
+                return code, hdr, b'', final
+            body = response.read(MAX_BODY + 1)
+            if len(body) > MAX_BODY:
+                raise ValueError('response exceeds body limit')
+            return code, hdr, body, final
+
+    def json(self, url, headers=None, timeout=20):
+        host=urllib.parse.urlsplit(url).hostname
+        code, hdr, body, final = self.get(url, {'Accept': 'application/json', **(headers or {})}, timeout, allowed_hosts={host})
+        return code, hdr, json.loads(body) if code != 304 else None
+
+
+class Engine:
+    def __init__(self, core, client=None):
+        self.core = core
+        self.client = client or Client()
+        self.ttl = core.TTL
+        self.stop = threading.Event()
+        self.risky = {x.strip().lower() for x in os.getenv('CONFIRM_MERCHANTS', 'panstar').split(',') if x.strip()}
+        self.confirm_gap = env_int('CONFIRM_GAP', 20, 3)
+        self.cooldown = env_int('RESTOCK_COOLDOWN', 20, 0)
+        self.config = self.read_config()
+        self.adapters = []
+        self.discovery_slots = threading.BoundedSemaphore(env_int('DISCOVERY_CONCURRENCY',4,1))
+        self._gate_lock = threading.Lock()
+        self._merchant_locks = {}
+        self._merchant_due = {}
+
+    def merchant_get(self, merchant, url, headers=None, timeout=20, allowed_hosts=None):
+        """Serialize public page requests per merchant across all workers; honor Retry-After."""
+        with self._gate_lock:
+            lock = self._merchant_locks.setdefault(merchant, threading.Lock())
+        with lock:
+            if self.stop.wait(max(0, self._merchant_due.get(merchant,0)-time.monotonic())):
+                raise FetchError('monitor stopping')
+            try:
+                with self.discovery_slots:
+                    return self.client.get(url, headers, timeout=timeout, allowed_hosts=allowed_hosts)
+            except Exception as ex:
+                self._merchant_due[merchant] = time.monotonic()+max(env_int('DISCOVERY_GAP',10,6),getattr(ex,'retry',0))
+                raise
+            finally:
+                self._merchant_due[merchant] = max(self._merchant_due.get(merchant,0),time.monotonic()+env_int('DISCOVERY_GAP',10,6))
+
+    def reconcile_snapshot(self, c, source, seen, now):
+        """A disappeared ID is unknown, not sold out. Do not erase newer SSE observations."""
+        for row in c.execute('SELECT product,observed FROM observations WHERE source=?',(source,)).fetchall():
+            if row['product'] not in seen and row['observed'] < now:
+                c.execute("UPDATE observations SET status='unknown',observed=?,received=? WHERE product=? AND source=?",(now,now,row['product'],source))
+                c.execute('DELETE FROM pending WHERE product=? AND source=?',(row['product'],source))
+
+    def read_config(self):
+        p = Path(os.getenv('MONITOR_CONFIG', str(self.core.ROOT / 'data' / 'monitor.json')))
+        if not p.exists():
+            return {'bindings': {}, 'whmcs_merchants': ['bwh', 'dmit']}
+        obj = json.loads(p.read_text())
+        if not isinstance(obj, dict) or not isinstance(obj.get('bindings', {}), dict) or not isinstance(obj.get('custom_json',[]),list) or not isinstance(obj.get('disabled_merchants',[]),list):
+            raise ValueError('invalid monitor config')
+        return obj
+
+    def init(self):
+        with self.core.db() as c:
+            c.executescript('''
+            CREATE TABLE IF NOT EXISTS observations(
+              product TEXT NOT NULL, source TEXT NOT NULL, status TEXT NOT NULL,
+              observed INTEGER NOT NULL, received INTEGER NOT NULL, ttl INTEGER NOT NULL,
+              PRIMARY KEY(product,source));
+            CREATE TABLE IF NOT EXISTS pending(
+              product TEXT NOT NULL, source TEXT NOT NULL, status TEXT NOT NULL,
+              observed INTEGER NOT NULL, PRIMARY KEY(product,source));
+            CREATE TABLE IF NOT EXISTS source_health(
+              name TEXT PRIMARY KEY, status TEXT NOT NULL, updated INTEGER NOT NULL,
+              last_success INTEGER DEFAULT 0, failures INTEGER DEFAULT 0, detail TEXT DEFAULT '');
+            CREATE TABLE IF NOT EXISTS source_cursor(name TEXT PRIMARY KEY, value TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS source_ids(source TEXT NOT NULL, upstream TEXT NOT NULL,
+              product TEXT NOT NULL, PRIMARY KEY(source,upstream));
+            CREATE TABLE IF NOT EXISTS seen_events(source TEXT NOT NULL, event TEXT NOT NULL,
+              seen INTEGER NOT NULL, PRIMARY KEY(source,event));
+            CREATE INDEX IF NOT EXISTS obs_product ON observations(product);
+            CREATE INDEX IF NOT EXISTS event_product ON events(product,kind,ts);
+            ''')
+            cols = {r['name'] for r in c.execute('PRAGMA table_info(events)')}
+            if 'source' not in cols:
+                c.execute("ALTER TABLE events ADD COLUMN source TEXT DEFAULT 'legacy'")
+            outcols={r['name'] for r in c.execute('PRAGMA table_info(outbox)')}
+            if 'attempts' not in outcols:
+                c.execute('ALTER TABLE outbox ADD COLUMN attempts INTEGER DEFAULT 0')
+            if 'next_try' not in outcols:
+                c.execute('ALTER TABLE outbox ADD COLUMN next_try INTEGER DEFAULT 0')
+            features.init(c)
+            # v0.1 cached states had no verified upstream timestamp; never migrate them as live.
+            if not c.execute("SELECT 1 FROM meta WHERE key='inventory_v2'").fetchone():
+                c.execute("UPDATE products SET status='unknown', observed=0")
+                c.execute("DELETE FROM outbox WHERE sent=0")
+                c.execute("INSERT INTO meta VALUES('inventory_v2','1')")
+
+    def health(self, name, status, detail='', now=None):
+        now = int(time.time()) if now is None else now
+        detail = str(detail)[:240]
+        with self.core.db() as c:
+            c.execute('''INSERT INTO source_health(name,status,updated,last_success,failures,detail)
+                         VALUES(?,?,?,?,?,?) ON CONFLICT(name) DO UPDATE SET status=excluded.status,
+                         updated=excluded.updated, last_success=CASE WHEN excluded.status='ok' THEN excluded.updated ELSE source_health.last_success END,
+                         failures=CASE WHEN excluded.status='ok' THEN 0 WHEN excluded.status='error' THEN source_health.failures+1 ELSE source_health.failures END,
+                         detail=excluded.detail''', (name, status, now, now if status == 'ok' else 0, int(status == 'error'), detail))
+        if status == 'error':
+            LOG.warning('%s: %s', name, detail)
+
+    def get_cursor(self, name):
+        with self.core.db() as c:
+            row = c.execute('SELECT value FROM source_cursor WHERE name=?', (name,)).fetchone()
+            return row[0] if row else None
+
+    @staticmethod
+    def cursor(c, name, value):
+        c.execute('INSERT INTO source_cursor VALUES(?,?) ON CONFLICT(name) DO UPDATE SET value=excluded.value', (name, str(value)))
+
+    def winner(self, c, key, now):
+        rows = c.execute("SELECT * FROM observations WHERE product=? AND (status IN ('in','out') OR (source='ppflight' AND status='unknown')) AND observed<=? AND observed+ttl>=?", (key, now+5, now)).fetchall()
+        return max(rows, key=lambda r: (PRIORITY.get(r['source'], 0), r['observed']), default=None)
+
+    def identity(self, c, source, row, upstream):
+        # An explicit binding is a user-reviewed mapping, never a fuzzy name match.
+        binding = self.config.get('bindings', {}).get(source + ':' + upstream)
+        if binding:
+            dest = c.execute('SELECT payload FROM products WHERE id=?', (binding,)).fetchone()
+            if not dest or json.loads(dest[0])['merchant'] != row['merchant']:
+                raise ValueError('binding references missing or different merchant')
+            return binding
+        mapped = c.execute('SELECT product FROM source_ids WHERE source=? AND upstream=?', (source, upstream)).fetchone()
+        if mapped:
+            existing = c.execute('SELECT payload FROM products WHERE id=?', (mapped[0],)).fetchone()
+            if existing:
+                old = json.loads(existing[0]); old_pid = old.get('pid')
+                if old['merchant'] != row['merchant'] or (old_pid and row.get('pid') and old_pid != row['pid']):
+                    raise ValueError('upstream identity conflict; review binding')
+            return mapped[0]
+        return row['id']
+
+    def ingest(self, c, source, row, upstream, state, observed, now, ttl=None, notify=True, record_quote=False):
+        row = dict(row)
+        for k in ('status','observed','last_observed','inventory_source','inventory_source_label','inventory_state','sources','subscribe_url','quote','quotes','price_filter','reference_price_filter'):
+            row.pop(k,None)
+        ttl = self.ttl if ttl is None else ttl
+        key = self.identity(c, source, row, upstream)
+        row['id'] = key
+        if row['merchant'] in self.config.get('disabled_merchants',[]):
+            state='unknown';notify=False;record_quote=False
+        previous = self.winner(c, key, now)
+        old = c.execute('SELECT payload FROM products WHERE id=?', (key,)).fetchone()
+        if old:
+            payload = json.loads(old[0])
+            # Preserve curated price/specification/name/source; only fill missing fields.
+            for k, v in row.items():
+                if v and not payload.get(k):
+                    payload[k] = v
+            if row.get('url') and not payload.get('url'):
+                payload['url'] = row['url']
+        else:
+            payload = row
+        payload.pop('status', None)
+        c.execute('INSERT INTO products(id,payload) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload', (key, json.dumps(payload, ensure_ascii=False)))
+        c.execute('INSERT INTO source_ids VALUES(?,?,?) ON CONFLICT(source,upstream) DO UPDATE SET product=excluded.product', (source, upstream, key))
+        if record_quote and row.get('price'):
+            if source=='catalog':features.record_quote(c,key,source,row['price'],now)
+            elif fresh(observed,now,ttl):features.record_quote(c,key,source,row['price'],observed)
+        last = c.execute('SELECT * FROM observations WHERE product=? AND source=?', (key, source)).fetchone()
+        if (state not in ('in','out') and not (source=='ppflight' and state=='unknown')) or not fresh(observed, now, ttl):
+            # An explicit unknown invalidates this source, not all others. Old/stale messages
+            # cannot clobber a newer valid observation.
+            if source!='catalog' and state == 'unknown' and (last or observed is not None) and (not last or observed is None or observed >= last['observed']):
+                c.execute("INSERT OR REPLACE INTO observations VALUES(?,?,?,?,?,?)", (key,source,'unknown',max(observed or now,last['observed'] if last else 0),now,ttl))
+                c.execute('DELETE FROM pending WHERE product=? AND source=?', (key, source))
+            return False
+        if last and observed < last['observed']:
+            return False
+        if last and observed == last['observed']:
+            if last['status'] != state:
+                c.execute("UPDATE observations SET status='unknown', received=? WHERE product=? AND source=?", (now,key,source))
+                c.execute('DELETE FROM pending WHERE product=? AND source=?', (key, source))
+            return False
+        if row['merchant'] in self.risky and last and last['status'] != state and fresh(last['observed'], now, last['ttl']):
+            pending = c.execute('SELECT * FROM pending WHERE product=? AND source=?', (key, source)).fetchone()
+            if not pending or pending['status'] != state:
+                c.execute('INSERT OR REPLACE INTO pending VALUES(?,?,?,?)', (key, source, state, observed))
+                return False
+            if observed - pending['observed'] < self.confirm_gap:
+                return False
+        c.execute('DELETE FROM pending WHERE product=? AND source=?', (key, source))
+        c.execute('INSERT OR REPLACE INTO observations VALUES(?,?,?,?,?,?)', (key, source, state, observed, now, ttl))
+        winner = self.winner(c, key, now)
+        # No notification on first observation, stale baseline, source switch or replay.
+        if not notify or not previous or not winner or previous['source'] != source or winner['source'] != source or previous['status'] == winner['status'] or previous['status'] not in ('in','out') or winner['status'] not in ('in','out'):
+            return False
+        kind = 'restock' if winner['status'] == 'in' else 'soldout'
+        eid = c.execute('INSERT INTO events(product,kind,ts,source) VALUES(?,?,?,?)', (key, kind, observed, source)).lastrowid
+        if kind == 'restock':
+            last_alert = c.execute("SELECT MAX(ts) FROM events WHERE product=? AND kind='restock' AND id<>?", (key, eid)).fetchone()[0]
+            if last_alert is not None and observed-last_alert < self.cooldown:
+                return True
+            msg = '\n'.join(x for x in ['补货提醒', payload['merchant']+' · '+payload['name'], ('参考价：'+payload['price']) if payload.get('price') else '', payload.get('specs',''), payload.get('traffic',''), '库存来源：'+LABELS.get(source,source)+'（以商家结算页为准）'] if x)
+            for chat in features.eligible_chats(c,payload,now,source):
+                c.execute('INSERT OR IGNORE INTO outbox(event,chat,message,url) VALUES(?,?,?,?)', (eid,chat,msg,payload.get('url','')))
+        return True
+
+    def invalidate_merchant(self, source, merchant):
+        with self.core.db() as c:
+            c.execute('BEGIN IMMEDIATE')
+            ids = [r['id'] for r in c.execute('SELECT id,payload FROM products') if json.loads(r['payload']).get('merchant') == merchant]
+            c.executemany("UPDATE observations SET status='unknown', observed=MAX(observed,?),received=? WHERE product=? AND source=?", ((int(time.time()),int(time.time()),x,source) for x in ids))
+            c.executemany('DELETE FROM pending WHERE product=? AND source=?', ((x,source) for x in ids))
+
+    def products(self, now=None):
+        now = int(time.time()) if now is None else now
+        with self.core.db() as c:
+            rows = c.execute('SELECT id,payload FROM products ORDER BY id').fetchall()
+            observations = defaultdict(list)
+            for o in c.execute('SELECT * FROM observations'):
+                observations[o['product']].append(o)
+        result=[]
+        for r in rows:
+            p=json.loads(r['payload']); obs=observations[r['id']]
+            valid=[o for o in obs if (o['status'] in ('in','out') or (o['source']=='ppflight' and o['status']=='unknown')) and fresh(o['observed'],now,o['ttl'])]
+            w=max(valid,key=lambda o:(PRIORITY.get(o['source'],0),o['observed']),default=None)
+            latest=max(obs,key=lambda o:o['observed'],default=None)
+            p.update(id=r['id'], status=w['status'] if w else 'unknown', observed=w['observed'] if w else 0,
+                     last_observed=latest['observed'] if latest else 0,
+                     inventory_source=w['source'] if w else '', inventory_source_label=LABELS.get(w['source'],w['source']) if w else '',
+                     inventory_state=('fresh' if w['status']!='unknown' else 'unavailable') if w else ('stale' if latest else 'unverified'),
+                     sources=[{'source':o['source'],'status':o['status'],'observed':o['observed'],'fresh':o['status'] in ('in','out') and fresh(o['observed'],now,o['ttl'])} for o in obs])
+            result.append(p)
+        with self.core.db() as c:features.attach_quotes(c,result,now)
+        return result
+
+    def status(self, rows=None):
+        now=int(time.time())
+        with self.core.db() as c:
+            health=[dict(r) for r in c.execute('SELECT * FROM source_health ORDER BY name')]
+            for h in health:
+                if h['status']=='ok' and h['name'].endswith(('.stream','.events')) and now-h['updated']>180:
+                    h['status']='stale'
+                if h['status']=='ok' and (h['name'].endswith('.snapshot') or h['name'].startswith(('official.','details.','custom-'))) and h['last_success'] and now-h['last_success']>max(self.ttl,env_int('DISCOVERY_INTERVAL',300,180)*3 if h['name'].startswith('official.') else env_int('DETAIL_INTERVAL',180,120)*3 if h['name'].startswith('details.') else 3600 if h['name'].startswith('custom-') else env_int('OVH_INTERVAL',300,120)*3 if h['name'].startswith('ovh.') else env_int('WHMCS_INTERVAL',180,60)*3 if h['name'].startswith('whmcs.') else env_int('VMRACK_INTERVAL',120,60)*2 if h['name'].startswith('vmrack.') else env_int('KUNAI_INTERVAL',60,30)*3 if h['name'].startswith('kunai.') else self.ttl):
+                    h['status']='stale'
+            counts={r['source']:r['n'] for r in c.execute("SELECT source,COUNT(*) n FROM observations WHERE observed+ttl>=? AND observed<=? AND status IN ('in','out') GROUP BY source",(now,now+5))}
+            mappings=[dict(r) for r in c.execute('SELECT source,upstream,product FROM source_ids ORDER BY source,upstream')]
+        rows=self.products(now) if rows is None else rows
+        return {'sources':health,'coverage':counts,'total':len(rows),'fresh':sum(r['status']!='unknown' for r in rows),
+                'unverified_archives':sum(':archive:' in r['id'] and r['status']=='unknown' for r in rows),
+                'mapping_count':len(mappings), 'last_success':max((h['last_success'] for h in health),default=0),
+                'sync_status':'OK: 有有效观测' if any(r['status']!='unknown' for r in rows) else '尚无有效实时库存'}
+
+    def start(self):
+        from discovery import OfficialStore, OVH, ProductDetails, CustomJSON
+        with self.core.db() as c:
+            if not env_bool('DISCOVERY_ENABLED',True):c.execute("DELETE FROM observations WHERE source IN ('official','detail')");c.execute("DELETE FROM pending WHERE source IN ('official','detail')")
+            # Custom mappings may change on restart: discard cached stock and establish a fresh baseline.
+            c.execute("DELETE FROM observations WHERE source='custom'");c.execute("DELETE FROM pending WHERE source='custom'")
+        for merchant in self.config.get('disabled_merchants',[]):
+            for source in PRIORITY:self.invalidate_merchant(source,merchant)
+        self.adapters = [
+            Aggregate(self,'stockping',os.getenv('STOCKPING_API','https://stockping.meowvps.com/v1'),self.core.INTERVAL),
+            Aggregate(self,'kunai',os.getenv('KUNAI_API','https://ai.ikunl.net/v1'),env_int('KUNAI_INTERVAL',60,30)),
+            PPFlight(self), WHMCS(self), VMRack(self), OVH(self)]
+        for adapter in self.adapters:
+            enabled = env_bool(adapter.name.upper()+'_ENABLED', adapter.name not in ('whmcs','vmrack'))
+            if not enabled:
+                self.health(adapter.name+'.snapshot','disabled','配置中未启用')
+                if isinstance(adapter,Aggregate):
+                    self.health(adapter.name+'.stream','disabled','数据源未启用')
+                    self.health(adapter.name+'.events','disabled','数据源未启用')
+                with self.core.db() as c:
+                    c.execute('DELETE FROM observations WHERE source=?',(adapter.name,))
+                    c.execute('DELETE FROM pending WHERE source=?',(adapter.name,))
+                continue
+            self.health(adapter.name+'.snapshot','starting','等待首次同步')
+            if isinstance(adapter,Aggregate):
+                self.health(adapter.name+'.stream','starting','等待商品快照')
+                self.health(adapter.name+'.events','starting','等待商品快照')
+            threading.Thread(target=adapter.loop,daemon=True,name=adapter.name+'-snapshot').start()
+            if isinstance(adapter,Aggregate):
+                threading.Thread(target=adapter.event_loop,daemon=True,name=adapter.name+'-events').start()
+        # All registered merchant pages have independent workers and failures are isolated.
+        for key,entry in REGISTRY.items():
+            if entry['adapter'] not in ('whmcs','links','table') or not entry['pages']:continue
+            adapter=OfficialStore(self,key);self.adapters.append(adapter)
+            if not env_bool('DISCOVERY_ENABLED',True) or key in self.config.get('disabled_merchants',[]):
+                self.health(adapter.health_name,'disabled','官方目录发现未启用');self.invalidate_merchant('official',key);self.invalidate_merchant('detail',key);continue
+            self.health(adapter.health_name,'starting','等待官方公开目录');threading.Thread(target=adapter.loop,daemon=True,name=adapter.health_name).start()
+            if entry.get('check_product_pages'):
+                detail=ProductDetails(self,key);self.adapters.append(detail)
+                self.health(detail.health_name,'starting','等待已发现的具体商品');threading.Thread(target=detail.loop,daemon=True,name=detail.health_name).start()
+        for config in self.config.get('custom_json',[]):
+            if not isinstance(config,dict) or not config.get('enabled',False):continue
+            try:
+                custom=CustomJSON(self,config)
+                if custom.merchant in self.config.get('disabled_merchants',[]):continue
+                self.adapters.append(custom);self.health(custom.health_name,'starting','等待自定义公开接口');threading.Thread(target=custom.loop,daemon=True,name=custom.health_name).start()
+            except (ValueError,TypeError) as ex:self.health('custom.config','error',str(ex))
+
+
+class Adapter:
+    def __init__(self, engine, name, interval):
+        self.e=engine;self.name=name;self.interval=interval
+
+    def loop(self):
+        delay=self.interval
+        while not self.e.stop.is_set():
+            try:
+                detail=self.snapshot()
+                self.e.health(self.name+'.snapshot','ok',detail)
+                delay=self.interval
+            except Exception as ex:
+                self.e.health(self.name+'.snapshot','error',f'{type(ex).__name__}: {ex}')
+                delay=max(self.interval,min(delay*2,900),getattr(ex,'retry',0))
+            self.e.stop.wait(delay)
+
+
+class Aggregate(Adapter):
+    """StockPing-compatible public API. No synthetic freshness from local receipt time."""
+    def __init__(self, engine, name, base, interval):
+        super().__init__(engine,name,interval)
+        self.base=base.rstrip('/')
+        self.merchants={}
+        self.merchant_received=0
+        self.lock=threading.Lock()
+        self.ready=threading.Event()
+        self.ttl=max(engine.ttl,interval*3)
+
+    def read_merchants(self, raw, now):
+        rows=payload_rows(raw,('merchants','data','items','results'))
+        if not rows:
+            raise ValueError('empty merchants response')
+        check_complete(raw,rows)
+        result={}
+        for r in rows:
+            m=self.e.core.merchant(pick(r,'slug','merchant','merchant_id','id','name'))
+            if not m:
+                continue
+            s=pick(r,'online','is_online','isOnline','healthy','status','health')
+            online=s is True or str(s).lower() in ('online','ok','healthy','up','active','true')
+            offline=s is False or str(s).lower() in ('offline','error','down','unavailable','false','failed')
+            ts=stamp(r,'last_success','lastSuccess','last_success_at','lastSuccessAt','last_ok_at','lastOkAt','last_ok','lastOk')
+            if ts is None and online:
+                ts=stamp(r,'last_checked_at','lastCheckedAt','last_fetch_at','lastFetchAt','last_scrape_at','lastScrapeAt','last_checked','lastChecked','last_poll_at','lastPollAt')
+            # Require explicit freshness (not a catalog's generic updated_at).
+            result[m]=(online,offline,ts)
+        if not result:
+            raise ValueError('no merchant identities recognized')
+        with self.lock:
+            self.merchants=result
+            self.merchant_received=now
+        for m,(_,offline,_) in result.items():
+            if offline:
+                self.e.invalidate_merchant(self.name,m)
+        return result
+
+    def normalize(self, r):
+        item=self.e.core.normalize(r)
+        if not item:
+            return None
+        item['source']=self.base+'/products'
+        item['note']='第三方库存档案；实际库存以商家结算页为准。'
+        upstream=self.e.core.scalar(pick(r,'id','key','product_id','productId','pid'))
+        if not upstream:
+            return None
+        # Source-local IDs are scoped; only explicit merchant PID may cross sources.
+        if not item.get('pid'):
+            item['id']=item['merchant']+':'+self.name+':'+upstream
+            # v0.1 used :upstream: for StockPing; retain existing subscription identities.
+            if self.name=='stockping':
+                item['id']=item['merchant']+':upstream:'+upstream
+        if self.name=='kunai':
+            # KunAI documents AFF links. Never expose them as direct links.
+            item['url']=''
+            hosts=HOSTS.get(item['merchant'])
+            if hosts and item.get('pid') and item['merchant'] in ('bwh','dmit','greencloud'):
+                host={'bwh':'bandwagonhost.com','dmit':'www.dmit.io','greencloud':'greencloudvps.com'}[item['merchant']]
+                item['url']='https://'+host+'/cart.php?a=add&pid='+item['pid']
+        return item,item['merchant']+':'+upstream
+
+    def observation_time(self, r, item, now, event=False):
+        with self.lock:
+            online,offline,merchant_ts=self.merchants.get(item['merchant'],(False,False,None))
+            health_received=self.merchant_received
+        if offline or not fresh(health_received,now,self.ttl) or (merchant_ts is not None and not fresh(merchant_ts,now,self.ttl)):
+            return None
+        ts=stamp(r,'observed_at','observedAt','checked_at','checkedAt','last_checked_at','lastCheckedAt','last_success','lastSuccess','stock_updated_at','stockUpdatedAt','stock_checked_at','stockCheckedAt','last_seen_at','lastSeenAt')
+        if event:
+            ts=stamp(r,'ts','timestamp','created_at','createdAt','occurred_at','occurredAt','event_time','time') or ts
+            # An explicitly fresh event still needs a recently healthy merchant.
+            return ts if fresh(merchant_ts,now,self.ttl) or (online and fresh(ts,now,self.ttl)) else None
+        if ts is None:
+            ts=merchant_ts
+        if not fresh(ts,now,self.ttl) or not (online or fresh(merchant_ts,now,self.ttl)):
+            return None
+        return ts
+
+    def snapshot(self):
+        now=int(time.time())
+        requested=now
+        _,_,merchants=self.e.client.json(self.base+'/merchants')
+        self.read_merchants(merchants,now)
+        _,_,raw=self.e.client.json(self.base+'/products')
+        now=int(time.time())
+        rows=payload_rows(raw,('products','data','items','results'))
+        check_complete(raw,rows)
+        good=[]
+        for r in rows:
+            n=self.normalize(r)
+            if n:
+                good.append((r,*n))
+        if not good or len(good)<len(rows)*.8:
+            raise ValueError(f'only {len(good)}/{len(rows)} products recognized')
+        identities=[item['id'] for _,item,_ in good]
+        upstream_ids=[upstream for _,_,upstream in good]
+        if len(set(identities))!=len(identities) or len(set(upstream_ids))!=len(upstream_ids):
+            raise ValueError('duplicate or ambiguous merchant product IDs; review product variants')
+        count=0
+        with self.e.core.db() as c:
+            c.execute('BEGIN IMMEDIATE')
+            for rawrow,item,upstream in good:
+                ts=self.observation_time(rawrow,item,now)
+                state=item['status']
+                if state in ('in','out') and fresh(ts,now,self.ttl):
+                    count+=1
+                else:
+                    state='unknown'
+                self.e.ingest(c,self.name,item,upstream,state,ts if ts is not None else requested,now,ttl=self.ttl,record_quote=(state!='unknown'))
+            self.e.reconcile_snapshot(c,self.name,{self.e.identity(c,self.name,item,upstream) for _,item,upstream in good},requested)
+        if count==0:
+            raise ValueError(f'{len(good)} catalog records imported; no trustworthy freshness/stock fields')
+        self.ready.set()
+        return f'{count}/{len(good)} 个套餐具备有效库存时间'
+
+    def event_record(self, c, event, now, notify, sse_id=None, event_name=None):
+        kind=str(pick(event,'type','event','kind','event_type') or event_name or '').lower().replace('-','_')
+        if kind not in ('restock','soldout','sold_out','out_of_stock'):
+            return False
+        product=event.get('product') or event.get('item') or event.get('data')
+        if not isinstance(product,dict):
+            product={k:v for k,v in event.items() if k not in ('id','event_id','eventId','type','event','kind','ts','timestamp')}
+            pid=pick(event,'product_id','productId','key','pid')
+            if pid is not None:
+                product['id']=pid
+        else:
+            product=dict(product)
+        if not pick(product,'merchant','merchant_id','merchantId','provider','vendor','store'):
+            product['merchant']=pick(event,'merchant','merchant_id','merchantId','provider','vendor')
+        # Resolve event-only IDs through a previously mapped snapshot; do not invent names.
+        n=self.normalize(product)
+        if not n:
+            m=self.e.core.merchant(pick(product,'merchant','merchant_id','merchantId','provider','vendor','store'))
+            rid=self.e.core.scalar(pick(product,'id','key','product_id','productId','pid'))
+            if not m and ':' in rid:
+                m=self.e.core.merchant(rid.split(':',1)[0])
+            upstream=m+':'+rid
+            dbrow=c.execute('SELECT p.payload FROM source_ids s JOIN products p ON p.id=s.product WHERE s.source=? AND s.upstream=?',(self.name,upstream)).fetchone()
+            if not dbrow:
+                return False
+            item=json.loads(dbrow[0]);n=(item,upstream)
+        item,upstream=n
+        ts=self.observation_time(event,item,now,event=True)
+        eid=pick(event,'event_id','eventId','id') or sse_id
+        # Hash stable semantic content so SSE and long-poll duplicate deliveries converge.
+        if not fresh(ts,now,self.ttl):
+            return False
+        state='in' if kind=='restock' else 'out'
+        digest=hashlib.sha256(f'{upstream}|{state}|{ts}'.encode()).hexdigest()
+        if c.execute('INSERT OR IGNORE INTO seen_events VALUES(?,?,?)',(self.name,digest,now)).rowcount==0:
+            return True
+        self.e.ingest(c,self.name,item,upstream,state,ts,now,ttl=self.ttl,notify=notify)
+        return True
+
+    def poll_events(self, wait=0):
+        cursor=self.e.get_cursor(self.name+'.poll')
+        # Cold boot: drain history without alerting; live observation comes from snapshot.
+        initial=cursor is None or self.e.get_cursor(self.name+'.bootstrapped')!='1'
+        params={'since':cursor or '0','limit':200}
+        if wait:
+            params['wait']=wait
+        _,_,raw=self.e.client.json(self.base+'/events?'+urllib.parse.urlencode(params),timeout=max(20,wait+15))
+        if not isinstance(raw,dict):
+            raise ValueError('events response missing cursor')
+        wrapper=raw.get('data') if isinstance(raw.get('data'),dict) else raw
+        nxt=pick(wrapper,'next','next_cursor','nextCursor')
+        if nxt is None:
+            raise ValueError('events response missing next cursor')
+        rows=payload_rows(raw,('events','data','items','results'))
+        now=int(time.time())
+        handled=0
+        if cursor is not None and str(cursor).isdigit() and str(nxt).isdigit() and int(nxt)<int(cursor):
+            with self.e.core.db() as c:
+                c.execute('DELETE FROM source_cursor WHERE name IN (?,?,?)',(self.name+'.poll',self.name+'.sse',self.name+'.bootstrapped'))
+                c.execute('DELETE FROM seen_events WHERE source=?',(self.name,))
+            raise ValueError('upstream cursor reset; re-bootstrap without replay alerts')
+        with self.e.core.db() as c:
+            c.execute('BEGIN IMMEDIATE')
+            # Bootstrap only the cursor, never replay history into current state.
+            if not initial:
+                for ev in rows:
+                    handled+=self.event_record(c,ev,now,True)
+            self.e.cursor(c,self.name+'.poll',nxt)
+            if initial and not rows:
+                self.e.cursor(c,self.name+'.bootstrapped','1')
+            elif initial and str(nxt)==str(cursor or '0'):
+                raise ValueError('history cursor did not advance')
+            elif not initial and rows and str(nxt)==str(cursor):
+                raise ValueError('live cursor did not advance')
+            c.execute('DELETE FROM seen_events WHERE seen<?',(now-7*86400,))
+        return len(rows),handled,initial
+
+    def stream(self):
+        headers={'Accept':'text/event-stream','Cache-Control':'no-cache'}
+        previous=self.e.get_cursor(self.name+'.sse')
+        if previous:
+            headers['Last-Event-ID']=previous
+        with self.e.client.open(self.base+'/stream',headers,timeout=45,allowed_hosts={urllib.parse.urlsplit(self.base).hostname}) as r:
+            if 'text/event-stream' not in r.headers.get('Content-Type','').lower():
+                raise ValueError('not an SSE response')
+            self.e.health(self.name+'.stream','ok','SSE 已连接，等待事件')
+            start=time.monotonic()
+            for frame in sse_frames(r):
+                if self.e.stop.is_set() or self._is_standby():
+                    return
+                if frame.get('heartbeat'):
+                    self.e.health(self.name+'.stream','ok','SSE 心跳正常')
+                if frame.get('data'):
+                    try:
+                        event=json.loads(frame['data'])
+                    except ValueError:
+                        self.e.health(self.name+'.stream','error','无法识别 SSE JSON')
+                        raise
+                    if isinstance(event,dict):
+                        with self.e.core.db() as c:
+                            c.execute('BEGIN IMMEDIATE')
+                            handled=self.event_record(c,event,int(time.time()),True,frame.get('id'),frame.get('event'))
+                            if frame.get('id'):
+                                self.e.cursor(c,self.name+'.sse',frame['id'])
+                    self.e.health(self.name+'.stream','ok' if isinstance(event,dict) and handled else 'standby','SSE 收到有效事件' if isinstance(event,dict) and handled else 'SSE 帧不是有效库存事件；等待快照校验')
+                # Periodically reconnect to reconcile the durable long-poll cursor.
+                if time.monotonic()-start>300:
+                    return
+
+    def _is_standby(self):
+        if self.name != 'kunai':
+            return False
+        with self.e.core.db() as c:
+            primary=c.execute("SELECT * FROM source_health WHERE name='stockping.snapshot'").fetchone()
+        return bool(primary and primary['status']=='ok' and time.time()-primary['last_success']<self.e.ttl)
+
+    def stream_loop(self):
+        """Independent SSE worker: history backfill must not block new events."""
+        delay=3
+        while not self.e.stop.is_set():
+            if self._is_standby():
+                self.e.health(self.name+'.stream','standby','StockPing 主源正常；保留备用快照')
+                self.e.stop.wait(15);continue
+            try:
+                self.stream()
+                delay=3
+                self.e.health(self.name+'.stream','standby','事件流断开，正在重连')
+            except Exception as ex:
+                self.e.health(self.name+'.stream','error',f'{type(ex).__name__}: {ex}')
+                delay=max(min(delay*2,120),getattr(ex,'retry',0))
+            self.e.stop.wait(delay)
+
+    def event_loop(self):
+        while not self.ready.wait(1):
+            if self.e.stop.is_set():return
+        if env_bool('SSE_ENABLED',True):
+            threading.Thread(target=self.stream_loop,daemon=True,name=self.name+'-stream').start()
+        else:
+            self.e.health(self.name+'.stream','disabled','SSE 未启用；使用长轮询')
+        delay=3
+        while not self.e.stop.is_set():
+            if self._is_standby():
+                self.e.health(self.name+'.events','standby','主源正常；备用快照仍运行')
+                self.e.stop.wait(15);continue
+            try:
+                n,h,initial=self.poll_events(0 if self.e.get_cursor(self.name+'.bootstrapped')!='1' else 30)
+                self.e.health(self.name+'.events','standby' if initial or (n and not h) else 'ok',f'事件补偿：识别 {h}/{n}'+('；初始化历史游标' if initial else ''))
+                delay=3
+                # Don't hammer an endpoint that returns an empty response immediately.
+                self.e.stop.wait(1 if n else 3)
+            except Exception as ex:
+                self.e.health(self.name+'.events','error',f'{type(ex).__name__}: {ex}')
+                delay=max(min(delay*2,120),getattr(ex,'retry',0));self.e.stop.wait(delay)
+
+
+def sse_frames(stream):
+    frame={};data=[]
+    while True:
+        line=stream.readline(65537)
+        if not line:
+            return
+        if len(line)>65536:
+            raise ValueError('SSE line too large')
+        text=line.decode('utf-8').rstrip('\r\n')
+        if not text:
+            if data:
+                frame['data']='\n'.join(data)
+            if frame:
+                yield frame
+            frame={};data=[]
+        elif text.startswith(':'):
+            # Heartbeat does not refresh product timestamps.
+            yield {'heartbeat':True}
+        else:
+            field,_,value=text.partition(':')
+            if value.startswith(' '):
+                value=value[1:]
+            if field=='data':
+                data.append(value)
+                if sum(map(len,data))>1024*1024:
+                    raise ValueError('SSE frame too large')
+            elif field in ('event','id') and '\x00' not in value:
+                frame[field]=value
+
+
+class PPFlight(Adapter):
+    URL='https://www.ppflight.com/api/public/v1/stock'
+    def __init__(self,e):
+        super().__init__(e,'ppflight',env_int('PPFLIGHT_INTERVAL',30,30))
+        self.etag=None
+        self.updated=None
+
+    def snapshot(self):
+        now=int(time.time())
+        headers={'If-None-Match':self.etag} if self.etag and fresh(self.updated,now,self.e.ttl) else {}
+        code,h,raw=self.e.client.json(self.URL,headers)
+        now=int(time.time())
+        if code==304:
+            if not fresh(self.updated,now,self.e.ttl):
+                raise ValueError('304 but original snapshot is stale')
+            return '304 未变化；保留原始快照时间'
+        if not isinstance(raw,dict) or raw.get('schema')!='ppflight.public-stock.v1' or not isinstance(raw.get('sales_open'),bool) or not isinstance(raw.get('data'),list):
+            raise ValueError('PPFlight schema mismatch')
+        ts=unix(raw.get('updated_at'))
+        if not fresh(ts,now,self.e.ttl):
+            raise ValueError('PPFlight snapshot timestamp missing or stale')
+        rows=raw['data']; good=[]
+        for r in rows:
+            if not isinstance(r,dict) or not str(r.get('pid','')).isdigit() or int(r['pid'])<=0 or not isinstance(r.get('name'),str) or not r['name'].strip():
+                raise ValueError('invalid PPFlight public plan')
+            pid=str(r['pid']);state='unknown'
+            if raw['sales_open']:
+                if r.get('state')=='available' and r.get('available') is True:
+                    state='in'
+                elif r.get('state')=='sold_out' and r.get('available') is False:
+                    state='out'
+            item={'id':'ppflight:'+pid,'merchant':'ppflight','pid':pid,'name':r['name'],'region':str(r.get('region') or ''),'kind':'unclassified','source':self.URL,'url':'','note':'官方公开 PID；非公开历史款不会自动映射。'}
+            good.append((item,pid,state))
+        if not good:
+            raise ValueError('PPFlight returned no public plans')
+        if len({pid for _,pid,_ in good})!=len(good):
+            raise ValueError('duplicate PPFlight PID')
+        with self.e.core.db() as c:
+            c.execute('BEGIN IMMEDIATE')
+            for item,pid,state in good:
+                self.e.ingest(c,self.name,item,pid,state,ts,now,record_quote=True)
+            self.e.reconcile_snapshot(c,self.name,{self.e.identity(c,self.name,item,pid) for item,pid,_ in good},ts)
+        self.etag=h.get('ETag');self.updated=ts
+        return f'{len(good)} 个公开 PID；{sum(s in ("in","out") for _,_,s in good)} 个明确库存状态'
+
+
+class PageParser(HTMLParser):
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.text=[];self.forms=[];self.inputs=[];self.rows=[];self.row=None;self.cell=None;self.skip=0
+    def handle_starttag(self,tag,attrs):
+        a=dict(attrs)
+        if tag in ('script','style'):
+            self.skip+=1
+        if self.skip:
+            return
+        if tag=='form': self.forms.append(a)
+        if tag=='input': self.inputs.append(a)
+        if tag=='tr': self.row=[]
+        if tag in ('td','th') and self.row is not None: self.cell=[]
+    def handle_endtag(self,tag):
+        if tag in ('script','style') and self.skip:
+            self.skip-=1
+            return
+        if self.skip:
+            return
+        if tag in ('td','th') and self.cell is not None:
+            self.row.append(' '.join(' '.join(self.cell).split()));self.cell=None
+        if tag=='tr' and self.row is not None:
+            self.rows.append(self.row);self.row=None;self.cell=None
+    def handle_data(self,text):
+        if self.skip:
+            return
+        self.text.append(text)
+        if self.cell is not None: self.cell.append(text)
+
+
+def whmcs_state(html,url,pid,hosts):
+    u=urllib.parse.urlsplit(url)
+    if u.scheme!='https' or u.hostname not in hosts or not u.path.endswith('/cart.php'):
+        return 'unknown'
+    p=PageParser();p.feed(html)
+    query=dict(urllib.parse.parse_qsl(u.query))
+    inputs={a.get('name'):a.get('value') for a in p.inputs if a.get('type','').lower()=='hidden'}
+    if query.get('pid')!=pid and inputs.get('pid')!=pid:return 'unknown'
+    text=' '.join(' '.join(p.text).split()).lower()
+    if re.search(r'captcha|verify you are human|checking your browser|just a moment|access denied|cloudflare ray id|temporarily unavailable|maintenance mode|invalid product|product not found|no such product',text):
+        return 'unknown'
+    # Explicit product-specific stock messages, not incidental footer text.
+    if re.search(r'(?:this (?:product|item)|the product you (?:selected|have selected|are trying to order)).{0,140}(?:out of stock|sold out|currently unavailable)|(?:out of stock|sold out).{0,90}(?:this product|try again later)|库存不足|此产品已售罄|该产品已售罄',text):
+        return 'out'
+    # A product configuration page with matching PID and explicit configure action.
+    query=dict(urllib.parse.parse_qsl(u.query))
+    inputs={a.get('name'):a.get('value') for a in p.inputs if a.get('type','').lower()=='hidden'}
+    form_config=any('configureproduct' in (a.get('action') or '').lower() for a in p.forms) or inputs.get('a')=='confproduct' or inputs.get('a')=='configureproduct'
+    if (query.get('pid')==pid or inputs.get('pid')==pid) and form_config and re.search(r'configure (?:product|your server)|product configuration|配置产品|配置您的',text):
+        return 'in'
+    return 'unknown'
+
+
+class WHMCS(Adapter):
+    def __init__(self,e):
+        super().__init__(e,'whmcs',env_int('WHMCS_INTERVAL',180,60))
+        self.gap=env_int('WHMCS_REQUEST_GAP',6,6)
+        self.next_due={}
+    def snapshot(self):
+        rows=self.e.products(); merchants=set(self.e.config.get('whmcs_merchants',['bwh','dmit']))
+        candidates=[];seen=set()
+        for r in rows:
+            m=r['merchant'];pid=r.get('pid');url=r.get('url')
+            if m in self.e.config.get('disabled_merchants',[]) or m not in merchants or m not in HOSTS or not pid or not str(pid).isdigit() or not url:
+                continue
+            u=urllib.parse.urlsplit(url);q=dict(urllib.parse.parse_qsl(u.query))
+            if u.scheme!='https' or u.hostname not in HOSTS[m] or not u.path.endswith('/cart.php') or q.get('pid')!=pid or q.get('a')!='add':
+                continue
+            if (m,pid) in seen:
+                continue
+            seen.add((m,pid))
+            if r['inventory_source'] in ('stockping','kunai') and r['status']!='unknown':
+                continue # fill coverage gaps rather than pound already monitored merchants
+            candidates.append((m,pid,r,u))
+        if not candidates:
+            return '没有需要补测的已知官方 PID'
+        count=0;attempted=0;errors=[]
+        queues=defaultdict(list)
+        for row in candidates:
+            queues[row[0]].append(row)
+        # Round robin across merchants; a 429/503 skips that merchant for this sweep.
+        while queues and not self.e.stop.is_set():
+            eligible=[m for m in queues if time.monotonic()>=self.next_due.get(m,0)]
+            if not eligible:
+                wait=min(self.next_due.get(m,0) for m in queues)-time.monotonic()
+                if self.e.stop.wait(max(.1,wait)):break
+                continue
+            for m in eligible:
+                _,pid,r,u=queues[m].pop(0)
+                if not queues[m]:del queues[m]
+                self.next_due[m]=time.monotonic()+self.gap
+                attempted+=1
+                url=urllib.parse.urlunsplit(('https',u.netloc,u.path,urllib.parse.urlencode({'a':'add','pid':pid}),''))
+                try:
+                    code,h,body,final=self.e.merchant_get(m,url,{'Accept':'text/html','Cache-Control':'no-cache'},timeout=15,allowed_hosts=HOSTS[m])
+                    st=whmcs_state(body.decode('utf-8',errors='replace'),final,pid,HOSTS[m]) if code==200 else 'unknown'
+                    now=int(time.time())
+                    from discovery import direct_time
+                    ttl=max(self.e.ttl,self.interval*3);ts=direct_time(h,now,ttl)
+                    if ts is None:st='unknown'
+                    with self.e.core.db() as c:
+                        c.execute('BEGIN IMMEDIATE')
+                        self.e.ingest(c,self.name,r,m+':'+pid,st,ts,now,ttl=ttl)
+                    count+=st!='unknown'
+                except Exception as ex:
+                    errors.append(str(ex));self.next_due[m]=time.monotonic()+max(self.gap,getattr(ex,'retry',60))
+                    queues.pop(m,None)
+
+        if attempted and not count:
+            raise ValueError(f'{attempted} 个商品页未取得明确库存；'+('; '.join(errors)[:100] if errors else '页面规则待真实样本验证'))
+        return f'{count}/{attempted} 个本轮有效商品页观测；{len(candidates)} 个待补测 PID'
+
+
+class VMRack(Adapter):
+    URL='https://www.vmrack.net/zh-CN/pricing'
+    def __init__(self,e):
+        super().__init__(e,'vmrack',env_int('VMRACK_INTERVAL',120,60))
+    def parse(self,html):
+        p=PageParser();p.feed(html);out=[]
+        for row in p.rows:
+            if len(row)<6:continue
+            match=re.search(r'\bL[123]\.VPS\.[A-Za-z0-9.]+\b',row[0],re.I)
+            if not match:continue
+            name=match.group(0);region=row[1];price=row[-2]
+            if not re.search(r'\d',price):continue
+            # “立即购买” appears on sold-out rows too; never use it as a positive signal.
+            first=row[0].lower();st='unknown'
+            if re.search(r'已售罄|缺货|无货|sold\s*out|out of stock',first):st='out'
+            elif not re.search(r'unavailable|not available|无货|暂无库存|暂不可用|库存紧张',first) and re.search(r'\bin stock\b|\bavailable\b|有货|库存充足',first):st='in'
+            key='|'.join([name,region,price])
+            out.append(({'id':'vmrack:public:'+hashlib.sha256(key.encode()).hexdigest()[:24],'merchant':'vmrack','pid':'','name':name,'region':region,'price':price,'specs':' / '.join(row[2:-2]),'kind':'unclassified','source':self.URL,'url':self.URL,'note':'公开定价表；不同区域或账期不自动合并。'},key,st))
+        if not out:raise ValueError('VMRack price table not present in server HTML; JS/API samples required')
+        return out
+    def snapshot(self):
+        code,h,body,final=self.e.merchant_get('vmrack',self.URL,{'Accept':'text/html','Cache-Control':'no-cache'},allowed_hosts={'www.vmrack.net','vmrack.net'})
+        if code!=200 or urllib.parse.urlsplit(final).hostname not in ('www.vmrack.net','vmrack.net'):
+            raise ValueError('unexpected VMRack response')
+        rows=self.parse(body.decode('utf-8',errors='replace'));now=int(time.time());valid=0
+        from discovery import direct_time
+        ttl=max(self.e.ttl,self.interval*2);ts=direct_time(h,now,ttl)
+        with self.e.core.db() as c:
+            c.execute('BEGIN IMMEDIATE')
+            for item,key,state in rows:
+                if ts is None:state='unknown'
+                valid+=state!='unknown'
+                self.e.ingest(c,self.name,item,key,state,ts,now,ttl=ttl,record_quote=True)
+        if not valid:raise ValueError('VMRack rows imported but no explicit stock signals')
+        return f'{valid}/{len(rows)} 个定价表套餐具备明确库存信号（仅公开页面可见套餐）'

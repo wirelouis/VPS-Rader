@@ -1,0 +1,35 @@
+#!/usr/bin/env python3
+"""Browser smoke test; Playwright is a test-only dependency. No external traffic."""
+import argparse,os,pathlib,sys,tempfile,threading,time
+sys.path.insert(0,str(pathlib.Path(__file__).resolve().parents[1]))
+from playwright.sync_api import sync_playwright
+import app
+
+def main():
+ p=argparse.ArgumentParser();p.add_argument('--url');p.add_argument('--executable');p.add_argument('--screenshots',type=pathlib.Path);a=p.parse_args()
+ with tempfile.TemporaryDirectory() as d:
+  server=None
+  if not a.url:
+   app.DB=d+'/browser.db';app.init();server=app.ThreadingHTTPServer(('127.0.0.1',0),app.Handler);threading.Thread(target=server.serve_forever,daemon=True).start();a.url='http://127.0.0.1:'+str(server.server_port)
+  try:
+   with sync_playwright() as pw:
+    browser=pw.chromium.launch(headless=True,executable_path=a.executable,args=['--no-sandbox','--disable-dev-shm-usage'],timeout=10000)
+    for width,height in [(1440,900),(390,844)]:
+     context=browser.new_context(viewport={'width':width,'height':height});page=context.new_page();errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
+     page.goto(a.url,wait_until='domcontentloaded',timeout=15000);page.wait_for_function("document.querySelector('#total').textContent !== '—'",timeout=15000)
+     assert page.locator('#rows tr').count()>0,'no product rows'
+     page.locator('#query').fill('MALIBU');page.wait_for_function("document.querySelector('#rows').innerText.includes('MALIBU')")
+     page.locator('#rows button').first.click();page.wait_for_function("document.querySelector('#history-dialog').open && !document.querySelector('#history-info').textContent.includes('正在')")
+     page.locator('#history-close').click();page.locator('#query').fill('');page.locator('#coverage summary').click()
+     assert page.locator('#coverage-rows tr').count()>=58,'merchant coverage missing'
+     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth+1'),'page horizontal overflow'
+     if a.screenshots:
+      a.screenshots.mkdir(parents=True,exist_ok=True);page.screenshot(path=str(a.screenshots/f'{width}.png'),full_page=True)
+     page.route('**/api/dashboard',lambda route:route.abort());page.evaluate('refresh()');page.wait_for_function("document.querySelector('#status').textContent.includes('连接中断')")
+     assert page.locator('#available').inner_text()=='—','old available count retained'
+     assert not errors,errors
+     context.close();print(f'PASS: browser {width}x{height}, filters, history, coverage, offline stale-state handling',flush=True)
+    browser.close()
+  finally:
+   if server:server.shutdown();server.server_close()
+if __name__=='__main__':main()

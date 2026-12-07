@@ -1,0 +1,85 @@
+test_aggregate_snapshot (test_app.TestRadar.test_aggregate_snapshot) ... ok
+test_cooldown (test_app.TestRadar.test_cooldown) ... ok
+test_event_cursor_bootstrap_and_replay (test_app.TestRadar.test_event_cursor_bootstrap_and_replay) ... ok
+test_explicit_archive_binding (test_app.TestRadar.test_explicit_archive_binding) ... ok
+test_fallback_source_switch_no_fake_restock (test_app.TestRadar.test_fallback_source_switch_no_fake_restock) ... ok
+test_first_observation_is_baseline (test_app.TestRadar.test_first_observation_is_baseline) ... ok
+test_fresh_ppflight_unknown_blocks_backup (test_app.TestRadar.test_fresh_ppflight_unknown_blocks_backup) ... ok
+test_http_integration (test_app.TestRadar.test_http_integration) ... 127.0.0.1 - - [07/Dec/2026 03:46:08] "GET /api/products HTTP/1.1" 200 -
+127.0.0.1 - - [07/Dec/2026 03:46:08] "GET /api/status HTTP/1.1" 200 -
+127.0.0.1 - - [07/Dec/2026 03:46:08] "GET / HTTP/1.1" 200 -
+127.0.0.1 - - [07/Dec/2026 03:46:08] "GET /api/export.csv HTTP/1.1" 200 -
+ok
+test_legacy_migration (test_app.TestRadar.test_legacy_migration) ... ok
+test_merchant_freshness_and_offline (test_app.TestRadar.test_merchant_freshness_and_offline) ... ok
+test_no_default_subscription (test_app.TestRadar.test_no_default_subscription) ... ok
+test_old_event_cannot_regress_state (test_app.TestRadar.test_old_event_cannot_regress_state) ... ok
+test_outbox_filters_soldout_and_expired (test_app.TestRadar.test_outbox_filters_soldout_and_expired) ... ok
+test_ppflight_invalid_snapshot (test_app.TestRadar.test_ppflight_invalid_snapshot) ... ok
+test_ppflight_schema_etag_and_pause (test_app.TestRadar.test_ppflight_schema_etag_and_pause) ... ok
+test_primary_recovers_without_fake_event (test_app.TestRadar.test_primary_recovers_without_fake_event) ... ok
+test_restock_preserves_seed_and_deduplicates (test_app.TestRadar.test_restock_preserves_seed_and_deduplicates) ... ok
+test_risky_confirmed_transition (test_app.TestRadar.test_risky_confirmed_transition) ... ok
+test_risky_flap_filter (test_app.TestRadar.test_risky_flap_filter) ... ok
+test_same_timestamp_conflict_unknown (test_app.TestRadar.test_same_timestamp_conflict_unknown) ... ok
+test_schema_and_url (test_app.TestRadar.test_schema_and_url) ... ok
+test_seed (test_app.TestRadar.test_seed) ... ok
+test_sse_multiline_heartbeat (test_app.TestRadar.test_sse_multiline_heartbeat) ... ok
+test_stale_no_restock (test_app.TestRadar.test_stale_no_restock) ... ok
+test_unknown_only_invalidates_its_source (test_app.TestRadar.test_unknown_only_invalidates_its_source) ... ok
+test_unverified_aggregate_imports_only_catalog (test_app.TestRadar.test_unverified_aggregate_imports_only_catalog) ... ok
+test_vmrack_table_not_purchase_button (test_app.TestRadar.test_vmrack_table_not_purchase_button) ... ok
+test_whmcs_positive_negative_unknown (test_app.TestRadar.test_whmcs_positive_negative_unknown) ... ok
+test_error_classes (test_diagnostics.Diagnostics.test_error_classes) ... ok
+test_evidence_limit (test_diagnostics.Diagnostics.test_evidence_limit) ... ok
+test_failed_request_records_retry_without_suppressing_error (test_diagnostics.Diagnostics.test_failed_request_records_retry_without_suppressing_error) ... ok
+test_json_response_returned_unchanged (test_diagnostics.Diagnostics.test_json_response_returned_unchanged) ... ok
+test_response_shape_excludes_values (test_diagnostics.Diagnostics.test_response_shape_excludes_values) ... ok
+test_url_removes_credentials_query_and_unknown_paths (test_diagnostics.Diagnostics.test_url_removes_credentials_query_and_unknown_paths) ... ok
+test_conflict_tombstone (test_hardening.Hardening.test_conflict_tombstone) ... ok
+test_cursor_reset (test_hardening.Hardening.test_cursor_reset) ... ok
+test_detail_identity_is_exact (test_hardening.Hardening.test_detail_identity_is_exact) ... ok
+test_direct_coverage_includes_nonwinning_source (test_hardening.Hardening.test_direct_coverage_includes_nonwinning_source) ... ok
+test_direct_detail_survives_catalog_unknown (test_hardening.Hardening.test_direct_detail_survives_catalog_unknown) ... ok
+test_disabled_merchant_cannot_create_live_stock (test_hardening.Hardening.test_disabled_merchant_cannot_create_live_stock) ... ok
+test_disappeared_snapshot_preserves_archive (test_hardening.Hardening.test_disappeared_snapshot_preserves_archive) ... ok
+test_hidden_stock_does_not_count (test_hardening.Hardening.test_hidden_stock_does_not_count) ... ok
+test_newer_sse_survives_snapshot_cutoff (test_hardening.Hardening.test_newer_sse_survives_snapshot_cutoff) ... ok
+test_rate_gate_shared_retry_after (test_hardening.Hardening.test_rate_gate_shared_retry_after) ... ok
+test_readiness_distinguishes_liveness (test_hardening.Hardening.test_readiness_distinguishes_liveness) ... 127.0.0.1 - - [07/Dec/2026 03:46:09] "GET /healthz HTTP/1.1" 200 -
+127.0.0.1 - - [07/Dec/2026 03:46:09] "GET /readyz HTTP/1.1" 503 -
+127.0.0.1 - - [07/Dec/2026 03:46:09] "GET /readyz HTTP/1.1" 200 -
+ok
+test_slow_backup_ttl (test_hardening.Hardening.test_slow_backup_ttl) ... ok
+test_snapshot_invalid_only_does_not_open_stream (test_hardening.Hardening.test_snapshot_invalid_only_does_not_open_stream) ... ok
+test_stop_cancels_queue_with_audit_record (test_hardening.Hardening.test_stop_cancels_queue_with_audit_record) ... ok
+test_unknown_prevents_old_replay (test_hardening.Hardening.test_unknown_prevents_old_replay) ... ok
+test_whmcs_redirect_cannot_assume_pid (test_hardening.Hardening.test_whmcs_redirect_cannot_assume_pid) ... ok
+test_cache_age (test_p2_p3.Tests.test_cache_age) ... ok
+test_catalog_no_stock_by_default (test_p2_p3.Tests.test_catalog_no_stock_by_default) ... ok
+test_category_and_url (test_p2_p3.Tests.test_category_and_url) ... ok
+test_cloudcone_detail (test_p2_p3.Tests.test_cloudcone_detail) ... ok
+test_combined_subscription_no_duplicate (test_p2_p3.Tests.test_combined_subscription_no_duplicate) ... ok
+test_conflicting_signals (test_p2_p3.Tests.test_conflicting_signals) ... ok
+test_coverage_after_observation (test_p2_p3.Tests.test_coverage_after_observation) ... ok
+test_custom_json (test_p2_p3.Tests.test_custom_json) ... ok
+test_delivery_cancel_unwatch (test_p2_p3.Tests.test_delivery_cancel_unwatch) ... ok
+test_delivery_rate_limit (test_p2_p3.Tests.test_delivery_rate_limit) ... ok
+test_delivery_success (test_p2_p3.Tests.test_delivery_success) ... ok
+test_http_new_apis (test_p2_p3.Tests.test_http_new_apis) ... 127.0.0.1 - - [07/Dec/2026 03:46:10] "GET /api/merchants HTTP/1.1" 200 -
+127.0.0.1 - - [07/Dec/2026 03:46:10] "GET /api/history?id=dmit%3A186 HTTP/1.1" 200 -
+127.0.0.1 - - [07/Dec/2026 03:46:10] "GET /api/status HTTP/1.1" 200 -
+ok
+test_ovh_variants (test_p2_p3.Tests.test_ovh_variants) ... ok
+test_price_history (test_p2_p3.Tests.test_price_history) ... ok
+test_price_parsing (test_p2_p3.Tests.test_price_parsing) ... ok
+test_public_product_card (test_p2_p3.Tests.test_public_product_card) ... ok
+test_registry (test_p2_p3.Tests.test_registry) ... ok
+test_rule_no_reference_or_other_source_quote (test_p2_p3.Tests.test_rule_no_reference_or_other_source_quote) ... ok
+test_rule_validation (test_p2_p3.Tests.test_rule_validation) ... ok
+test_upgrade_idempotent (test_p2_p3.Tests.test_upgrade_idempotent) ... ok
+
+----------------------------------------------------------------------
+Ran 70 tests in 2.882s
+
+OK
