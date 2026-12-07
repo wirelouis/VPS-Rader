@@ -10,6 +10,24 @@ def main():
         for adapter in (inventory.Aggregate(e,'stockping',app.API,app.INTERVAL),inventory.PPFlight(e)):
             try:print(adapter.name,adapter.snapshot(),flush=True)
             except Exception as ex:print(adapter.name,type(ex).__name__,str(ex)[:160],flush=True)
+        # Inspect the public schema, never print credentials or full payload URLs.
+        try:
+            raw=app.http_json(app.API+'/products')
+            source_rows=inventory.payload_rows(raw,('products','data','items','results'))
+            shape=collections.Counter(k for r in source_rows for k in r)
+            print('RAW_SHAPE '+json.dumps({'fields':dict(shape),'spec_fields':dict(collections.Counter(k for r in source_rows if isinstance(r.get('spec'),dict) for k in r['spec'])),'price_fields':dict(collections.Counter(k for r in source_rows if isinstance(r.get('price'),dict) for k in r['price']))},ensure_ascii=False),flush=True)
+            seen=set()
+            for r in source_rows:
+                m=app.merchant(app.pick(r,'merchant','merchant_id','merchantId','provider','vendor','store'))
+                p=app.normalize(r)
+                if not p:continue
+                key=(m,bool(p.get('specs')),bool(p.get('price')),bool(p.get('url')))
+                if key in seen:continue
+                seen.add(key)
+                allowed=('name','spec','spec_text','specs','description','traffic','price','price_text','currency','billing_cycle','cycle','period','line','network','routing','route','category','region','location','pid')
+                sample={k:r[k] for k in allowed if k in r}
+                print('RAW_SAMPLE '+json.dumps({'merchant':m,'parsed':{k:p.get(k) for k in ('name','specs','traffic','price','route')},'raw':sample,'url_fields':[k for k in r if 'url' in k.lower() or 'link' in k.lower()]},ensure_ascii=False,default=str)[:2400],flush=True)
+        except Exception as ex:print('RAW_AUDIT_FAILED '+type(ex).__name__+' '+str(ex)[:120],flush=True)
         rows=app.products();baseline={}
         if len(sys.argv)>1:
             spec=importlib.util.spec_from_file_location('baseline_display',sys.argv[1]);old=importlib.util.module_from_spec(spec);spec.loader.exec_module(old)
