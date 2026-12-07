@@ -235,7 +235,10 @@ def reconcile_aggregate(e,c,source,good,seen,now,allow_name=True):
             resources=True
         if len(candidates)!=1:continue
         item,upstream=candidates[0]
-        if name_key(p)!=name_key(item) or not compatible(p,item,resources):continue
+        # Exact provider-controlled FlawlessNode slug is stronger than localized headings.
+        exact_flawless=(m=='flawlessnode' and not resources and product_key(item)
+                        and product_key(item)[0]==link[0] and classify_promotion(item).get('is_special'))
+        if (name_key(p)!=name_key(item) and not exact_flawless) or not compatible(p,item,resources):continue
         if resources:
             candidate_link=product_key(item)
             if not str(item.get('pid') or '').isdigit() or not candidate_link or candidate_link[1]!=str(item['pid']):continue
@@ -250,7 +253,33 @@ def reconcile_aggregate(e,c,source,good,seen,now,allow_name=True):
             peers=c.execute("SELECT id,payload FROM products WHERE json_extract(payload,'$.merchant')=? AND id<>? AND id<>?",(m,r['id'],target))
             if any(name_key(json.loads(x['payload']))==name_key(p) and json.loads(x['payload']).get('pid') for x in peers):continue
         if merge_existing(e,c,r['id'],target,now,{'catalog','official','detail','whmcs','gap'}):merged+=1
-    return merged+reconcile_666_campaigns(e,c,source,good,seen,now)
+    return merged+reconcile_666_campaigns(e,c,source,good,seen,now)+(reconcile_named_promotions(e,c,source,good,seen,now) if allow_name else 0)
+
+
+def reconcile_named_promotions(e,c,source,good,seen,now):
+    """Only a unique independently named live product at the reviewed billing price can absorb an archive."""
+    if source!='stockping':return 0
+    merged=0
+    for r in c.execute("SELECT id,payload FROM products WHERE id LIKE '%:archive:%' AND json_type(payload,'$.promotion_offer.match')='object'").fetchall():
+        p=json.loads(r['payload']);m=p['merchant'];match=p['promotion_offer']['match']
+        if m in e.config.get('disabled_merchants',[]) or not match.get('name') or not match.get('region'):continue
+        expected=price_fields(match.get('price'))
+        if not expected:continue
+        candidates=[]
+        for _,item,upstream in good:
+            if item.get('merchant')!=m or name_key(item)!=name_key({'name':match['name']}) or region_value(item.get('region'))!=region_value(match['region']):continue
+            if match.get('category') and item.get('category')!=match['category']:continue
+            if price_fields(item.get('price'))!=expected or not classify_promotion(item).get('is_special') or not compatible(p,item):continue
+            candidates.append((item,upstream))
+        if len(candidates)!=1:continue
+        _,upstream=candidates[0]
+        mapping=c.execute('SELECT product FROM source_ids WHERE source=? AND upstream=?',(source,upstream)).fetchone()
+        if not mapping or mapping[0] not in seen or mapping[0]==r['id']:continue
+        target=mapping[0]
+        o=c.execute('SELECT * FROM observations WHERE product=? AND source=?',(target,source)).fetchone()
+        if not o or o['status'] not in ('in','out') or not fresh(o['observed'],now,o['ttl']):continue
+        if merge_existing(e,c,r['id'],target,now,{'catalog'}):merged+=1
+    return merged
 
 
 def reconcile_akile(e,c,item,uid,now):

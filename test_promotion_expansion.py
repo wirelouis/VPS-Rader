@@ -69,3 +69,35 @@ class ExpansionTests(unittest.TestCase):
                     self.assertEqual(c.execute('SELECT product FROM subs WHERE chat=42').fetchone()[0],item['id'])
                     self.assertEqual(c.execute('SELECT count(*) FROM events').fetchone()[0],0)
         finally:app.DB=old
+
+    def test_flawless_campaign_slug_metadata_only(self):
+        url='https://panel.flawlessnode.com/products/LAX/2026-Summer-Plus-Special-1'
+        self.assertEqual(discovery.product_link(url+'/checkout','flawlessnode',hosts_for('flawlessnode'))[0],'flawlessnode:official:lax:2026-summer-plus-special-1')
+        html='<div><h3>Summer Plus Special 1</h3><p>$49/year</p><a href="'+url+'">Buy Now</a></div>'
+        rows=discovery.promotion_catalog(html,'https://www.flawlessnode.com/summer-special-2026/','flawlessnode',hosts_for('flawlessnode'))
+        self.assertEqual(len(rows),1)
+        self.assertEqual(rows[0][1],'unknown')
+        self.assertFalse(rows[0][0].get('price'))
+        self.assertFalse(discovery.product_link('https://panel.flawlessnode.com/products/LAX','flawlessnode',hosts_for('flawlessnode')))
+
+    def test_history_discovers_metadata_without_replaying_inventory(self):
+        import app, tempfile, time
+        from inventory import Aggregate
+        old=app.DB
+        try:
+            with tempfile.TemporaryDirectory() as d:
+                app.DB=d+'/radar.db';app.init();e=app.ENGINE;now=int(time.time())
+                a=Aggregate(e,'stockping','https://example.invalid',60)
+                event={'type':'restock','ts':now-86400,'product':{'id':'fixture-limited','merchant':'panstar','name':'Black Friday Special VPS','price':'USD 19/year','region':'DE'}}
+                with app.db(write=True) as c:
+                    self.assertTrue(a.safe_promotion_event(c,event,now))
+                    self.assertFalse(a.safe_promotion_event(c,event,now))
+                    self.assertFalse(a.safe_promotion_event(c,dict(event,product=dict(event['product'],id='fixture-regular',name='Regular VPS')),now))
+                    self.assertFalse(a.safe_promotion_event(c,dict(event,ts=now+900,product=dict(event['product'],id='fixture-future')),now))
+                    for table in ('observations','quotes','events','outbox'):
+                        self.assertEqual(c.execute('SELECT count(*) FROM '+table).fetchone()[0],0,table)
+                p=next(p for p in e.products() if p['id']=='panstar:upstream:fixture-limited')
+                self.assertTrue(p['is_special']);self.assertFalse(p['stock_verified']);self.assertEqual(p['status'],'out')
+                self.assertFalse(p.get('price'))
+                self.assertEqual(p['promotion_offer']['published_price'],'USD 19/year')
+        finally:app.DB=old

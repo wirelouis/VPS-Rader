@@ -22,9 +22,10 @@
       "sources": [
         "https://blog.greencloudvps.com/celebrating-13-years-of-greencloud.php",
         "https://feedbbs.com/nodeseek/177301",
-        "https://t.me/s/hostmonit?after=43299"
+        "https://t.me/s/hostmonit?after=43299",
+        "https://t.me/s/hostmonit/43290"
       ],
-      "note": "13 周年、2222 与 1212 部分 PID 可追溯；其他地区需独立 URL，不推测 PID。 13周年活动目录实际未返回稳定商品身份；不反复请求该历史组。既有聚合源及受限补测政策保持不变。"
+      "note": "12/13 周年独立活动商品；补充 12 个可追溯到原始购买 PID 的日本、香港、新加坡、澳大利亚套餐。聚合源未覆盖或官方拒绝时仅保留历史档案。"
     },
     "ppflight": {
       "state": "confirmed",
@@ -72,12 +73,14 @@
       "note": "13 个独立活动 PID；优惠码折后金额不当现价。 2026-11-11 官方公告多款旧促销计划续费调整或降级，历史价格不能代表新购。"
     },
     "panstar": {
-      "state": "confirmed",
+      "state": "confirmed_archive_only",
       "sources": [
         "https://idcflare.com/t/topic/148825",
-        "https://www.nodeseek.com/post-1084093-1"
+        "https://www.nodeseek.com/post-1084093-1",
+        "https://panstar.ai/servers?nodeId=16&productId=21&regionId=7",
+        "https://panstar.ai/servers?nodeId=14&productId=34&regionId=10"
       ],
-      "note": "DEPro/HKPro Festival；仅匹配明确商品名。"
+      "note": "独立 DEPro/HKPro Festival 活动名称和原始产品组；不猜测子套餐 ID。"
     },
     "vps": {
       "state": "confirmed_archive_only",
@@ -105,13 +108,15 @@
       "note": "四个独立活动商品链接；官网组为空时不推断商品库存。 联合实测目录与商品页均 HTTP 403；不再新增长期直连任务，保留精确地址供聚合源匹配。"
     },
     "flawlessnode": {
-      "state": "confirmed_name_only",
+      "state": "confirmed",
       "sources": [
         "https://www.nodeseek.com/post-954665-1",
         "https://www.nodeseek.com/post-970671-1",
-        "https://feedbbs.com/nodeseek/186827"
+        "https://feedbbs.com/nodeseek/186827",
+        "https://www.flawlessnode.com/summer-special-2026/",
+        "https://t.me/s/FlawlessNode"
       ],
-      "note": "明确特殊款；仅与实际聚合型号精确匹配，暂不另建猜测 ID。"
+      "note": "官方独立活动链接 8 个；盛夏专场 6 个独立产品，另 2 个早期 Special。普通商品使用全站券不计入。"
     },
     "datawave": {
       "state": "confirmed",
@@ -207,12 +212,14 @@
       "note": "官方原始活动购买 PID 114/116/117/148/152 已核对；E1/P1/E2 Nano 和 BF2023 分地区独立监控，不将无 PID 的其他社区交易记录绑定到这些商品。"
     },
     "vps.taxi": {
-      "state": "identity_incomplete",
+      "state": "confirmed_archive_only",
       "sources": [
         "https://www.nodeseek.com/post-1068211-1",
-        "https://www.nodeseek.com/post-1032109-1"
+        "https://www.nodeseek.com/post-1032109-1",
+        "https://www.nodeseek.com/post-1017125-1",
+        "https://www.nodeseek.com/post-1097542-1"
       ],
-      "note": "社区交易、年付折扣；未确认独立 SKU。"
+      "note": "SG Mini ISP 10 美元年付历史活动，暂未找到稳定 SKU，不推断普通产品库存。"
     },
     "cloudsilk": {
       "state": "identity_incomplete",
@@ -244,11 +251,13 @@
       "note": "公开测试帖明确提及年付/特价，但未给出独立身份。"
     },
     "novixlink": {
-      "state": "identity_incomplete",
+      "state": "confirmed_archive_only",
       "sources": [
-        "https://www.nodeseek.com/post-1085550-1"
+        "https://www.nodeseek.com/post-1085550-1",
+        "https://www.nodeseek.com/post-1021011-1",
+        "https://www.nodeseek.com/post-896542-1"
       ],
-      "note": "黑五首发的 YYZ-BF 系列是运营商/新品代号，未证实独立优惠 SKU。"
+      "note": "社区可追溯的两款 618 活动型号及历史价格；没有原始稳定子 SKU，不推断实时库存。"
     },
     "aaitr": {
       "state": "identity_incomplete",
@@ -313,11 +322,13 @@
       "note": "官方春季及秋季促销为限时券；2025黑五 HiNet 12刀有历史交易线索但未核对独立活动 PID/周期，不绑定30刀常规 Starter。"
     },
     "neburst": {
-      "state": "identity_incomplete",
+      "state": "confirmed_archive_only",
       "sources": [
-        "https://www.nodeseek.com/post-754734-1"
+        "https://www.nodeseek.com/post-754734-1",
+        "https://www.nodeseek.com/post-508223-1",
+        "https://www.nodeseek.com/post-552068-1"
       ],
-      "note": "香港首发及抽奖历史型号线索，缺独立 SKU，不能把抽奖资格和常规补货混同。"
+      "note": "日本与香港 S3N-1C1G-Special 社区历史记录；各自独立，未获取原始购买 SKU。"
     },
     "qq.pw": {
       "state": "no_independent_offer_confirmed",

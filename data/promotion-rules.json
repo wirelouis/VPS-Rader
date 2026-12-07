@@ -374,6 +374,46 @@
       "name_regex": "^(?:FRA[. -])?E2[. -]NANO$",
       "source": "https://t.me/s/SaltyFishIO/586",
       "note": "Official limited campaign; original purchase PID confirmed, historic quote is not a current price."
+    },
+    {
+      "id": "flawlessnode-official-special-slug",
+      "merchant": "flawlessnode",
+      "decision": true,
+      "url_path_regex": "^/products/LAX/(?:LAX-(?:Pro-)?Special-1|2026-Summer-(?:Plus-Special-1|Pro-Special-1|Compute-Plus-(?:L|XL|2XL|3XL)-Special))(?:/checkout)?/?$",
+      "source": "https://www.flawlessnode.com/summer-special-2026/",
+      "note": "独立产品路径；不包含官方明确排除 Special 的全站券。"
+    },
+    {
+      "id": "neburst-s3n-special",
+      "merchant": "neburst",
+      "decision": true,
+      "name_regex": "^S3N-1C1G-Special$",
+      "source": "https://www.nodeseek.com/post-508223-1",
+      "note": "明确独立 Special 型号；同名不同地区不合并。"
+    },
+    {
+      "id": "novixlink-618-nano",
+      "merchant": "novixlink",
+      "decision": true,
+      "id_regex": "^novixlink:archive:lax-cupn-nano-618$",
+      "source": "https://www.nodeseek.com/post-1021011-1",
+      "note": "历史活动档案，未证实普通 SKU 的促销条件仍有效。"
+    },
+    {
+      "id": "novixlink-618-pico",
+      "merchant": "novixlink",
+      "decision": true,
+      "id_regex": "^novixlink:archive:lax-cupn-pico-618$",
+      "source": "https://www.nodeseek.com/post-896542-1",
+      "note": "历史活动档案，未证实普通 SKU 的促销条件仍有效。"
+    },
+    {
+      "id": "vps-taxi-sg-mini-isp",
+      "merchant": "vps.taxi",
+      "decision": true,
+      "id_regex": "^vps\\.taxi:archive:sg-mini-isp-10-year$",
+      "source": "https://www.nodeseek.com/post-1017125-1",
+      "note": "独立历史限量活动档案。"
     }
   ]
 }

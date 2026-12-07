@@ -41,7 +41,7 @@ def aggregate_adapters(e):
 def official_adapters(e):
     return [OfficialStore(e,k) for k,v in registry.REGISTRY.items()
             if k not in ('dmit','cubecloud') and (k not in registry.AGGREGATE_STOCK_ONLY or k in registry.AGGREGATE_METADATA_ONLY or v.get('promotion_pages'))
-            and v['pages'] and (v['adapter'] in ('whmcs','links','table') or k=='vps')]
+            and v['pages'] and (v['adapter'] in ('whmcs','links','table') or k=='vps' or v.get('promotion_pages'))]
 
 class SpecialGap(GapReview):
     """Acceptance only: exercise the existing bounded queue on special candidates."""
@@ -70,14 +70,25 @@ def run_sources(result, jobs, workers=6):
             result['sources'].append(entry)
             print('SOURCE '+json.dumps(entry,ensure_ascii=False),flush=True)
 
+def history_discovery(a):
+    total=added=0;done=''
+    for _ in range(8):
+        n,h,done=a.promotion_history_batch(max_pages=8)
+        total+=n;added+=h
+        if done or a.e.stop.wait(1):break
+    return f'{total} 条历史事件；{added} 个新增或补充证据的独立特价；{done or "bounded"}'
+
+
 def unified(result,e):
     # Aggregate identity first; all following adapters share this same database.
     agg=aggregate_adapters(e)
     def jobs(adapters):return [(getattr(a,'health_name',a.name),a.snapshot) for a in adapters]
     run_sources(result,jobs(agg),workers=2)
+    run_sources(result,[('catalog.stockping.history',lambda:history_discovery(agg[0]))],workers=1)
     direct=[inv.PPFlight(e),inv.VMRack(e),OVH(e),Akile(e),CubeCloud(e),DmitSpecial(e,'dmitqixi'),DmitSpecial(e,'dmitding')]+official_adapters(e)
     run_sources(result,jobs(direct))
     # Reconcile new exact catalogue IDs with the aggregate before checking gaps.
+    for a in agg:a._last_gap_reconcile=-1e12
     run_sources(result,[('refresh.'+n,f) for n,f in jobs(agg)],workers=2)
     details=[ProductDetails(e,k) for k,v in registry.REGISTRY.items()
              if v.get('check_product_pages') and k not in registry.AGGREGATE_STOCK_ONLY and k not in ('dmit','cubecloud')]
@@ -111,7 +122,7 @@ def main():
             adapters=[inv.PPFlight(e),inv.VMRack(e),OVH(e),Akile(e),CubeCloud(e)]
             adapters += [OfficialStore(e,k) for k,v in registry.REGISTRY.items()
                 if k!='dmit' and k!='cubecloud' and (k not in registry.AGGREGATE_STOCK_ONLY or k in registry.AGGREGATE_METADATA_ONLY or v.get('promotion_pages'))
-                and v['pages'] and (v['adapter'] in ('whmcs','links','table') or k=='vps')]
+                and v['pages'] and (v['adapter'] in ('whmcs','links','table') or k=='vps' or v.get('promotion_pages'))]
             if args.shard is not None:adapters=adapters[args.shard::4]
         else:adapters=[]
         for a in adapters:

@@ -643,5 +643,536 @@
       "conditions": "官方历史限量活动；原始购买 PID 与套餐型号已核对。历史价格及规格不代表当前销售条件。"
     },
     "note": "仅通过同一 PID 的可靠库存观测更新；不关联其他地区或普通 Nano SKU。"
+  },
+  {
+    "id": "greencloud:1289",
+    "merchant": "greencloud",
+    "name": "6666 JP (IIJ)",
+    "pid": "1289",
+    "kind": "historical",
+    "region": "JP",
+    "price": "",
+    "specs": "",
+    "traffic": "",
+    "url": "https://www.greencloudvps.com/billing/cart.php?a=add&pid=1289",
+    "source": "https://t.me/s/hostmonit/43290",
+    "note": "历史独立优惠档案；仅依据精确身份匹配实际库存，旧活动价不代表当前报价。",
+    "promotion_offer": {
+      "published_price": "USD 66/2 years",
+      "conditions": "12 周年活动的原始产品链接；历史年付/多年付、预售条件不代表当前购买条件。",
+      "published_specs": "4 vCPU, 6 GB RAM, 66 GB NVMe, 1666 GB monthly traffic"
+    }
+  },
+  {
+    "id": "greencloud:201",
+    "merchant": "greencloud",
+    "name": "1212 HK DC1",
+    "pid": "201",
+    "kind": "historical",
+    "region": "HK",
+    "price": "",
+    "specs": "",
+    "traffic": "",
+    "url": "https://www.greencloudvps.com/billing/cart.php?a=add&pid=201",
+    "source": "https://t.me/s/hostmonit/43290",
+    "note": "历史独立优惠档案；仅依据精确身份匹配实际库存，旧活动价不代表当前报价。",
+    "promotion_offer": {
+      "published_price": "USD 112/3 years",
+      "conditions": "12 周年活动的原始产品链接；历史年付/多年付、预售条件不代表当前购买条件。",
+      "published_specs": "6 vCPU, 12 GB RAM, 112 GB NVMe, 3333 GB monthly traffic"
+    }
+  },
+  {
+    "id": "greencloud:160",
+    "merchant": "greencloud",
+    "name": "1212 JP Softbank",
+    "pid": "160",
+    "kind": "historical",
+    "region": "JP",
+    "price": "",
+    "specs": "",
+    "traffic": "",
+    "url": "https://www.greencloudvps.com/billing/cart.php?a=add&pid=160",
+    "source": "https://t.me/s/hostmonit/43290",
+    "note": "历史独立优惠档案；仅依据精确身份匹配实际库存，旧活动价不代表当前报价。",
+    "promotion_offer": {
+      "published_price": "USD 112/3 years",
+      "conditions": "12 周年活动的原始产品链接；历史年付/多年付、预售条件不代表当前购买条件。",
+      "published_specs": "6 vCPU, 12 GB RAM, 112 GB NVMe, 3333 GB monthly traffic"
+    }
+  },
+  {
+    "id": "greencloud:2055",
+    "merchant": "greencloud",
+    "name": "1212 AU (Pre-order)",
+    "pid": "2055",
+    "kind": "historical",
+    "region": "AU",
+    "price": "",
+    "specs": "",
+    "traffic": "",
+    "url": "https://www.greencloudvps.com/billing/cart.php?a=add&pid=2055",
+    "source": "https://t.me/s/hostmonit/43290",
+    "note": "历史独立优惠档案；仅依据精确身份匹配实际库存，旧活动价不代表当前报价。",
+    "promotion_offer": {
+      "published_price": "USD 112/3 years",
+      "conditions": "12 周年活动的原始产品链接；历史年付/多年付、预售条件不代表当前购买条件。",
+      "published_specs": "6 vCPU, 12 GB RAM, 112 GB NVMe, 3333 GB monthly traffic"
+    }
+  },
+  {
+    "id": "greencloud:2085",
+    "merchant": "greencloud",
+    "name": "8888 JP IIJ",
+    "pid": "2085",
+    "kind": "historical",
+    "region": "JP",
+    "price": "",
+    "specs": "",
+    "traffic": "",
+    "url": "https://www.greencloudvps.com/billing/cart.php?a=add&pid=2085",
+    "source": "https://t.me/s/hostmonit/43290",
+    "note": "历史独立优惠档案；仅依据精确身份匹配实际库存，旧活动价不代表当前报价。",
+    "promotion_offer": {
+      "published_price": "USD 88/3 years",
+      "conditions": "12 周年活动的原始产品链接；历史年付/多年付、预售条件不代表当前购买条件。",
+      "published_specs": "4 vCPU, 8 GB RAM, 88 GB NVMe, 2222 GB monthly traffic"
+    }
+  },
+  {
+    "id": "greencloud:2067",
+    "merchant": "greencloud",
+    "name": "8888 HK DC1",
+    "pid": "2067",
+    "kind": "historical",
+    "region": "HK",
+    "price": "",
+    "specs": "",
+    "traffic": "",
+    "url": "https://www.greencloudvps.com/billing/cart.php?a=add&pid=2067",
+    "source": "https://t.me/s/hostmonit/43290",
+    "note": "历史独立优惠档案；仅依据精确身份匹配实际库存，旧活动价不代表当前报价。",
+    "promotion_offer": {
+      "published_price": "USD 88/3 years",
+      "conditions": "12 周年活动的原始产品链接；历史年付/多年付、预售条件不代表当前购买条件。",
+      "published_specs": "4 vCPU, 8 GB RAM, 88 GB NVMe, 2222 GB monthly traffic"
+    }
+  },
+  {
+    "id": "greencloud:2069",
+    "merchant": "greencloud",
+    "name": "8888 HK DC2",
+    "pid": "2069",
+    "kind": "historical",
+    "region": "HK",
+    "price": "",
+    "specs": "",
+    "traffic": "",
+    "url": "https://www.greencloudvps.com/billing/cart.php?a=add&pid=2069",
+    "source": "https://t.me/s/hostmonit/43290",
+    "note": "历史独立优惠档案；仅依据精确身份匹配实际库存，旧活动价不代表当前报价。",
+    "promotion_offer": {
+      "published_price": "USD 88/3 years",
+      "conditions": "12 周年活动的原始产品链接；历史年付/多年付、预售条件不代表当前购买条件。",
+      "published_specs": "4 vCPU, 8 GB RAM, 88 GB NVMe, 2222 GB monthly traffic"
+    }
+  },
+  {
+    "id": "greencloud:2063",
+    "merchant": "greencloud",
+    "name": "2222 AU (Pre-order)",
+    "pid": "2063",
+    "kind": "historical",
+    "region": "AU",
+    "price": "",
+    "specs": "",
+    "traffic": "",
+    "url": "https://www.greencloudvps.com/billing/cart.php?a=add&pid=2063",
+    "source": "https://t.me/s/hostmonit/43290",
+    "note": "历史独立优惠档案；仅依据精确身份匹配实际库存，旧活动价不代表当前报价。",
+    "promotion_offer": {
+      "published_price": "USD 22/year",
+      "conditions": "12 周年活动的原始产品链接；历史年付/多年付、预售条件不代表当前购买条件。",
+      "published_specs": "2 vCPU, 2 GB RAM, 22 GB NVMe, 750 GB monthly traffic"
+    }
+  },
+  {
+    "id": "greencloud:1291",
+    "merchant": "greencloud",
+    "name": "6666 JP (Softbank)",
+    "pid": "1291",
+    "kind": "historical",
+    "region": "JP",
+    "price": "",
+    "specs": "",
+    "traffic": "",
+    "url": "https://www.greencloudvps.com/billing/cart.php?a=add&pid=1291",
+    "source": "https://t.me/s/hostmonit/43290",
+    "note": "历史独立优惠档案；仅依据精确身份匹配实际库存，旧活动价不代表当前报价。",
+    "promotion_offer": {
+      "published_price": "USD 66/2 years",
+      "conditions": "12 周年活动的原始产品链接；历史年付/多年付、预售条件不代表当前购买条件。",
+      "published_specs": "4 vCPU, 6 GB RAM, 66 GB NVMe, 1666 GB monthly traffic"
+    }
+  },
+  {
+    "id": "greencloud:161",
+    "merchant": "greencloud",
+    "name": "1212 SG DC1",
+    "pid": "161",
+    "kind": "historical",
+    "region": "SG",
+    "price": "",
+    "specs": "",
+    "traffic": "",
+    "url": "https://www.greencloudvps.com/billing/cart.php?a=add&pid=161",
+    "source": "https://t.me/s/hostmonit/43290",
+    "note": "历史独立优惠档案；仅依据精确身份匹配实际库存，旧活动价不代表当前报价。",
+    "promotion_offer": {
+      "published_price": "USD 112/3 years",
+      "conditions": "12 周年活动的原始产品链接；历史年付/多年付、预售条件不代表当前购买条件。",
+      "published_specs": "6 vCPU, 12 GB RAM, 112 GB NVMe, 3333 GB monthly traffic"
+    }
+  },
+  {
+    "id": "greencloud:162",
+    "merchant": "greencloud",
+    "name": "1212 SG DC2",
+    "pid": "162",
+    "kind": "historical",
+    "region": "SG",
+    "price": "",
+    "specs": "",
+    "traffic": "",
+    "url": "https://www.greencloudvps.com/billing/cart.php?a=add&pid=162",
+    "source": "https://t.me/s/hostmonit/43290",
+    "note": "历史独立优惠档案；仅依据精确身份匹配实际库存，旧活动价不代表当前报价。",
+    "promotion_offer": {
+      "published_price": "USD 112/3 years",
+      "conditions": "12 周年活动的原始产品链接；历史年付/多年付、预售条件不代表当前购买条件。",
+      "published_specs": "6 vCPU, 12 GB RAM, 112 GB NVMe, 3333 GB monthly traffic"
+    }
+  },
+  {
+    "id": "greencloud:1365",
+    "merchant": "greencloud",
+    "name": "6666 SG DC1",
+    "pid": "1365",
+    "kind": "historical",
+    "region": "SG",
+    "price": "",
+    "specs": "",
+    "traffic": "",
+    "url": "https://www.greencloudvps.com/billing/cart.php?a=add&pid=1365",
+    "source": "https://t.me/s/hostmonit/43290",
+    "note": "历史独立优惠档案；仅依据精确身份匹配实际库存，旧活动价不代表当前报价。",
+    "promotion_offer": {
+      "published_price": "USD 66/2 years",
+      "conditions": "12 周年活动的原始产品链接；历史年付/多年付、预售条件不代表当前购买条件。",
+      "published_specs": "4 vCPU, 6 GB RAM, 66 GB NVMe, 1666 GB monthly traffic"
+    }
+  },
+  {
+    "id": "flawlessnode:official:lax:lax-special-1",
+    "merchant": "flawlessnode",
+    "name": "LAX Special 1",
+    "pid": "",
+    "kind": "historical",
+    "region": "US-LAX",
+    "price": "",
+    "specs": "",
+    "traffic": "",
+    "url": "https://panel.flawlessnode.com/products/LAX/LAX-Special-1/checkout",
+    "source": "https://t.me/s/FlawlessNode",
+    "note": "历史独立优惠档案；仅依据精确身份匹配实际库存，旧活动价不代表当前报价。",
+    "promotion_offer": {
+      "published_price": "USD 36/year",
+      "conditions": "官方频道发布的独立 Special SKU；历史报价不视为现价。",
+      "published_specs": "1 vCPU, 1 GB RAM, 10 GB NVMe, 512 GB traffic, AS4837"
+    }
+  },
+  {
+    "id": "flawlessnode:official:lax:lax-pro-special-1",
+    "merchant": "flawlessnode",
+    "name": "LAX Pro Special 1",
+    "pid": "",
+    "kind": "historical",
+    "region": "US-LAX",
+    "price": "",
+    "specs": "",
+    "traffic": "",
+    "url": "https://panel.flawlessnode.com/products/LAX/LAX-Pro-Special-1/checkout",
+    "source": "https://t.me/s/FlawlessNode",
+    "note": "历史独立优惠档案；仅依据精确身份匹配实际库存，旧活动价不代表当前报价。",
+    "promotion_offer": {
+      "published_price": "USD 69/year",
+      "conditions": "官方频道发布的独立 Special SKU；历史报价不视为现价。"
+    }
+  },
+  {
+    "id": "flawlessnode:official:lax:2026-summer-plus-special-1",
+    "merchant": "flawlessnode",
+    "name": "Summer Plus Special 1",
+    "pid": "",
+    "kind": "historical",
+    "region": "US-LAX",
+    "price": "",
+    "specs": "",
+    "traffic": "",
+    "url": "https://panel.flawlessnode.com/products/LAX/2026-Summer-Plus-Special-1",
+    "source": "https://www.flawlessnode.com/summer-special-2026/",
+    "note": "历史独立优惠档案；仅依据精确身份匹配实际库存，旧活动价不代表当前报价。",
+    "promotion_offer": {
+      "published_price": "USD 49/year",
+      "conditions": "官方 2026 盛夏限定 SKU，活动已经结束；活动价仅供历史查询。",
+      "published_specs": "1 vCPU, 1 GB RAM, 10 GB NVMe, 1 TB traffic, AS4837"
+    }
+  },
+  {
+    "id": "flawlessnode:official:lax:2026-summer-pro-special-1",
+    "merchant": "flawlessnode",
+    "name": "Summer Pro Special 1",
+    "pid": "",
+    "kind": "historical",
+    "region": "US-LAX",
+    "price": "",
+    "specs": "",
+    "traffic": "",
+    "url": "https://panel.flawlessnode.com/products/LAX/2026-Summer-Pro-Special-1",
+    "source": "https://www.flawlessnode.com/summer-special-2026/",
+    "note": "历史独立优惠档案；仅依据精确身份匹配实际库存，旧活动价不代表当前报价。",
+    "promotion_offer": {
+      "published_price": "USD 49/year",
+      "conditions": "官方 2026 盛夏限定 SKU，活动已经结束；活动价仅供历史查询。",
+      "published_specs": "1 vCPU, 1 GB RAM, 10 GB NVMe, 256 GB traffic, AS9929"
+    }
+  },
+  {
+    "id": "flawlessnode:official:lax:2026-summer-compute-plus-l-special",
+    "merchant": "flawlessnode",
+    "name": "Summer Compute Plus L Special",
+    "pid": "",
+    "kind": "historical",
+    "region": "US-LAX",
+    "price": "",
+    "specs": "",
+    "traffic": "",
+    "url": "https://panel.flawlessnode.com/products/LAX/2026-Summer-Compute-Plus-L-Special",
+    "source": "https://www.flawlessnode.com/summer-special-2026/",
+    "note": "历史独立优惠档案；仅依据精确身份匹配实际库存，旧活动价不代表当前报价。",
+    "promotion_offer": {
+      "published_price": "USD 109/year",
+      "conditions": "官方 2026 盛夏限定 SKU，活动已经结束；活动价仅供历史查询。",
+      "published_specs": "4 vCPU, 8 GB RAM, 100 GB NVMe, 2 TB traffic"
+    }
+  },
+  {
+    "id": "flawlessnode:official:lax:2026-summer-compute-plus-xl-special",
+    "merchant": "flawlessnode",
+    "name": "Summer Compute Plus XL Special",
+    "pid": "",
+    "kind": "historical",
+    "region": "US-LAX",
+    "price": "",
+    "specs": "",
+    "traffic": "",
+    "url": "https://panel.flawlessnode.com/products/LAX/2026-Summer-Compute-Plus-XL-Special",
+    "source": "https://www.flawlessnode.com/summer-special-2026/",
+    "note": "历史独立优惠档案；仅依据精确身份匹配实际库存，旧活动价不代表当前报价。",
+    "promotion_offer": {
+      "published_price": "USD 199/year",
+      "conditions": "官方 2026 盛夏限定 SKU，活动已经结束；活动价仅供历史查询。",
+      "published_specs": "8 vCPU, 16 GB RAM, 200 GB NVMe, 4 TB traffic"
+    }
+  },
+  {
+    "id": "flawlessnode:official:lax:2026-summer-compute-plus-2xl-special",
+    "merchant": "flawlessnode",
+    "name": "Summer Compute Plus 2XL Special",
+    "pid": "",
+    "kind": "historical",
+    "region": "US-LAX",
+    "price": "",
+    "specs": "",
+    "traffic": "",
+    "url": "https://panel.flawlessnode.com/products/LAX/2026-Summer-Compute-Plus-2XL-Special",
+    "source": "https://www.flawlessnode.com/summer-special-2026/",
+    "note": "历史独立优惠档案；仅依据精确身份匹配实际库存，旧活动价不代表当前报价。",
+    "promotion_offer": {
+      "published_price": "USD 329/year",
+      "conditions": "官方 2026 盛夏限定 SKU，活动已经结束；活动价仅供历史查询。",
+      "published_specs": "8 vCPU, 32 GB RAM, 400 GB NVMe, 6 TB traffic"
+    }
+  },
+  {
+    "id": "flawlessnode:official:lax:2026-summer-compute-plus-3xl-special",
+    "merchant": "flawlessnode",
+    "name": "Summer Compute Plus 3XL Special",
+    "pid": "",
+    "kind": "historical",
+    "region": "US-LAX",
+    "price": "",
+    "specs": "",
+    "traffic": "",
+    "url": "https://panel.flawlessnode.com/products/LAX/2026-Summer-Compute-Plus-3XL-Special",
+    "source": "https://www.flawlessnode.com/summer-special-2026/",
+    "note": "历史独立优惠档案；仅依据精确身份匹配实际库存，旧活动价不代表当前报价。",
+    "promotion_offer": {
+      "published_price": "USD 459/year",
+      "conditions": "官方 2026 盛夏限定 SKU，活动已经结束；活动价仅供历史查询。",
+      "published_specs": "16 vCPU, 64 GB RAM, 600 GB NVMe, 8 TB traffic"
+    }
+  },
+  {
+    "id": "panstar:archive:depro-festival-2026",
+    "merchant": "panstar",
+    "name": "DEPro Festival",
+    "pid": "",
+    "kind": "historical",
+    "region": "DE",
+    "price": "",
+    "specs": "",
+    "traffic": "",
+    "url": "",
+    "source": "https://panstar.ai/servers?nodeId=16&productId=21&regionId=7",
+    "note": "历史独立优惠档案；仅依据精确身份匹配实际库存，旧活动价不代表当前报价。",
+    "promotion_offer": {
+      "published_price": "USD 47.88/year",
+      "conditions": "独立 Festival 活动型号；只找到原始产品组，未验证 planId，不能将同组普通套餐库存绑定到它。",
+      "published_specs": "1 vCPU, 1 GB RAM, 10 GB disk, 2048 GiB traffic",
+      "match": {
+        "name": "DEPro Festival",
+        "region": "DE",
+        "category": "p21",
+        "price": "USD 47.88/year"
+      }
+    }
+  },
+  {
+    "id": "panstar:archive:hkpro-festival-2026",
+    "merchant": "panstar",
+    "name": "HKPro Festival",
+    "pid": "",
+    "kind": "historical",
+    "region": "HK",
+    "price": "",
+    "specs": "",
+    "traffic": "",
+    "url": "",
+    "source": "https://panstar.ai/servers?nodeId=14&productId=34&regionId=10",
+    "note": "历史独立优惠档案；仅依据精确身份匹配实际库存，旧活动价不代表当前报价。",
+    "promotion_offer": {
+      "published_price": "USD 99/year",
+      "conditions": "独立 Festival 活动型号；只找到原始产品组，未验证 planId，不能将同组普通套餐库存绑定到它。",
+      "published_specs": "1 vCPU, 512 MiB RAM, 5 GB disk, 384 GiB traffic",
+      "match": {
+        "name": "HKPro Festival",
+        "region": "HK",
+        "category": "p34",
+        "price": "USD 99/year"
+      }
+    }
+  },
+  {
+    "id": "neburst:archive:jp-s3n-1c1g-special",
+    "merchant": "neburst",
+    "name": "S3N-1C1G-Special",
+    "pid": "",
+    "kind": "historical",
+    "region": "JP",
+    "price": "",
+    "specs": "",
+    "traffic": "",
+    "url": "",
+    "source": "https://www.nodeseek.com/post-508223-1",
+    "note": "历史独立优惠档案；仅依据精确身份匹配实际库存，旧活动价不代表当前报价。",
+    "promotion_offer": {
+      "published_price": "USD 59.9/quarter",
+      "conditions": "社区历史独立 Special 型号；日本、香港分开保存，未经唯一 SKU 与现价证据验证不推断库存。",
+      "published_specs": "1 vCPU, 1 GB RAM, 20 GB disk, 500 GB traffic, 500 Mbps",
+      "match": {
+        "name": "S3N-1C1G-Special",
+        "region": "JP",
+        "price": "USD 59.9/quarter"
+      }
+    }
+  },
+  {
+    "id": "neburst:archive:hk-s3n-1c1g-special",
+    "merchant": "neburst",
+    "name": "S3N-1C1G-Special",
+    "pid": "",
+    "kind": "historical",
+    "region": "HK",
+    "price": "",
+    "specs": "",
+    "traffic": "",
+    "url": "",
+    "source": "https://www.nodeseek.com/post-552068-1",
+    "note": "历史独立优惠档案；仅依据精确身份匹配实际库存，旧活动价不代表当前报价。",
+    "promotion_offer": {
+      "published_price": "USD 55.92/quarter",
+      "conditions": "社区历史独立 Special 型号；日本、香港分开保存，未经唯一 SKU 与现价证据验证不推断库存。",
+      "published_specs": "1 vCPU, 1 GB RAM, 20 GB disk, 500 GB traffic, 500 Mbps",
+      "match": {
+        "name": "S3N-1C1G-Special",
+        "region": "HK",
+        "price": "USD 55.92/quarter"
+      }
+    }
+  },
+  {
+    "id": "novixlink:archive:lax-cupn-nano-618",
+    "merchant": "novixlink",
+    "name": "LAX-CUPN NANO 活动款",
+    "pid": "",
+    "kind": "historical",
+    "region": "US-LAX",
+    "price": "",
+    "specs": "",
+    "traffic": "",
+    "url": "",
+    "source": "https://www.nodeseek.com/post-1021011-1",
+    "note": "历史独立优惠档案；仅依据精确身份匹配实际库存，旧活动价不代表当前报价。",
+    "promotion_offer": {
+      "published_price": "CAD 69.99/year",
+      "conditions": "社区 618 活动独立历史型号；不把结算会话 i 参数当作 PID，也不绑定普通产品。"
+    }
+  },
+  {
+    "id": "novixlink:archive:lax-cupn-pico-618",
+    "merchant": "novixlink",
+    "name": "LAX-CUPN PICO 活动款",
+    "pid": "",
+    "kind": "historical",
+    "region": "US-LAX",
+    "price": "",
+    "specs": "",
+    "traffic": "",
+    "url": "",
+    "source": "https://www.nodeseek.com/post-896542-1",
+    "note": "历史独立优惠档案；仅依据精确身份匹配实际库存，旧活动价不代表当前报价。",
+    "promotion_offer": {
+      "published_price": "CAD 59.99/year",
+      "conditions": "社区 618 活动独立历史型号；不把结算会话 i 参数当作 PID，也不绑定普通产品。"
+    }
+  },
+  {
+    "id": "vps.taxi:archive:sg-mini-isp-10-year",
+    "merchant": "vps.taxi",
+    "name": "SG Mini ISP",
+    "pid": "",
+    "kind": "historical",
+    "region": "SG",
+    "price": "",
+    "specs": "",
+    "traffic": "",
+    "url": "",
+    "source": "https://www.nodeseek.com/post-1017125-1",
+    "note": "历史独立优惠档案；仅依据精确身份匹配实际库存，旧活动价不代表当前报价。",
+    "promotion_offer": {
+      "published_price": "USD 10/year",
+      "conditions": "社区发布与购买记录支持独立限量年付；未确认购买 PID，不能绑定常规 SG Mini。"
+    }
   }
 ]

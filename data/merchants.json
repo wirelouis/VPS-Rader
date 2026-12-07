@@ -259,8 +259,14 @@
     "id": "flawlessnode",
     "name": "FlawlessNode",
     "aggregate": true,
-    "pages": [],
-    "hosts": [],
+    "pages": [
+      "https://www.flawlessnode.com/summer-special-2026/"
+    ],
+    "hosts": [
+      "www.flawlessnode.com",
+      "flawlessnode.com",
+      "panel.flawlessnode.com"
+    ],
     "adapter": "aggregate",
     "evidence": "reported_aggregate_list",
     "live_verified": false,
@@ -270,8 +276,13 @@
     ],
     "link_hosts": [
       "flawlessnode.com",
-      "panel.flawlessnode.com"
-    ]
+      "panel.flawlessnode.com",
+      "www.flawlessnode.com"
+    ],
+    "promotion_pages": [
+      "https://www.flawlessnode.com/summer-special-2026/"
+    ],
+    "note": "Official campaign page is catalogue only; aggregate remains inventory authority."
   },
   {
     "id": "gomami",

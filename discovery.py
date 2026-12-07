@@ -106,6 +106,12 @@ def category_url(url, label, hosts):
 def product_link(url, m, hosts):
     if not allowed_url(url,hosts):return None
     p=urllib.parse.urlsplit(url);q=dict(urllib.parse.parse_qsl(p.query));pid=q.get('pid','')
+    if m=='flawlessnode' and p.hostname=='panel.flawlessnode.com':
+        match=re.fullmatch(r'/products/([A-Za-z0-9_-]+)/([A-Za-z0-9_-]+)(?:/checkout)?/?',p.path)
+        if match:
+            group,slug=match.groups()
+            u='https://panel.flawlessnode.com/products/'+group+'/'+slug
+            return m+':official:'+group.lower()+':'+slug.lower(),'',u
     # WHMCS only. Never infer a product identity from a category, cart index, or order button.
     if pid.isdigit() and (p.path.endswith('/cart.php') and q.get('a')=='add' or p.path.endswith('/aff.php')):
         u=urllib.parse.urlunsplit(('https',p.netloc,p.path.rsplit('/',1)[0]+'/cart.php',urllib.parse.urlencode({'a':'add','pid':pid}),''))

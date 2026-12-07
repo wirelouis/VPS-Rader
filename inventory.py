@@ -1170,7 +1170,7 @@ class Engine:
             if key=='cubecloud':
                 self.invalidate_merchant('official',key);self.invalidate_merchant('detail',key)
                 continue
-            if (entry['adapter'] not in ('whmcs','links','table') and key!='vps') or not entry['pages']:continue
+            if (entry['adapter'] not in ('whmcs','links','table') and key!='vps' and not entry.get('promotion_pages')) or not entry['pages']:continue
             adapter=OfficialStore(self,key);self.adapters.append(adapter)
             if not env_bool('DISCOVERY_ENABLED',True) or key in self.config.get('disabled_merchants',[]):
                 self.health(adapter.health_name,'disabled','官方目录发现未启用');self.invalidate_merchant('official',key);self.invalidate_merchant('detail',key);continue
@@ -1421,6 +1421,88 @@ class Aggregate(Adapter):
         self.ready.set()
         return f'{count}/{len(good)} 套餐'+(f'，{skipped} 条身份冲突' if skipped else '')
 
+    def promotion_event_metadata(self,c,event,now):
+        """Recover explicit limited-offer identities; never replay stock or prices."""
+        if self.name!='stockping' or not isinstance(event,dict):return False
+        kind=str(pick(event,'type','event','kind','event_type') or '').lower().replace('-','_')
+        if kind not in ('restock','soldout','sold_out','out_of_stock'):return False
+        ts=stamp(event,'ts','timestamp','created_at','createdAt','occurred_at','occurredAt','event_time','time')
+        if ts is None or ts<=0 or ts>now+5:return False
+        product=event.get('product') or event.get('item') or event.get('data')
+        if not isinstance(product,dict):
+            product={k:v for k,v in event.items() if k not in ('id','event_id','eventId','type','event','kind','ts','timestamp')}
+            rid=pick(event,'product_id','productId','key','pid')
+            if rid is not None:product['id']=rid
+        else:product=dict(product)
+        if not pick(product,'merchant','merchant_id','merchantId','provider','vendor','store'):
+            product['merchant']=pick(event,'merchant','merchant_id','merchantId','provider','vendor')
+        n=self.normalize(product)
+        if not n:return False
+        item,upstream=n
+        if item['merchant'] not in REGISTRY or item['merchant'] in self.e.config.get('disabled_merchants',[]):return False
+        item['source']=self.base+'/events'
+        item=catalog_quality.classify_promotion(catalog_quality.normalize(item))
+        if not catalog_quality.is_special(item):return False
+        key=self.e.identity(c,self.name,item,upstream)
+        old=c.execute('SELECT payload FROM products WHERE id=?',(key,)).fetchone()
+        if old:
+            p=json.loads(old[0])
+            if p['merchant']!=item['merchant'] or (p.get('pid') and item.get('pid') and p['pid']!=item['pid']):return False
+            if ' '.join(p.get('name','').casefold().split())!=' '.join(item.get('name','').casefold().split()):return False
+            r1=catalog_quality.region_value(p.get('region'));r2=catalog_quality.region_value(item.get('region'))
+            if r1 and r2 and r1!=r2:return False
+            if catalog_quality.is_special(p):return False
+            updated=catalog_quality.classify_promotion(p,item)
+            if not catalog_quality.is_special(updated):return False
+            c.execute('UPDATE products SET payload=? WHERE id=?',(json.dumps(updated,ensure_ascii=False),key))
+            return True
+        # Existing DMIT special-monitoring identities are curated separately.
+        if item['merchant']=='dmit':return False
+        item['id']=key;item['kind']='historical'
+        price=item.pop('price','');specs=item.pop('specs','')
+        for field in ('spec_structured','traffic','status','upstream_delay_s'):item.pop(field,None)
+        item['promotion_offer']={'published_price':price,'published_specs':specs,'conditions':'StockPing 历史事件中的活动身份和历史信息；不是现价、现货或已验证库存。'}
+        item['note']='公开历史事件档案；不重放补货，不生成历史报价或库存观测。'
+        self.e.ingest(c,'catalog',item,key,'unknown',None,now,notify=False,record_quote=False)
+        return bool(c.execute('SELECT 1 FROM products WHERE id=?',(key,)).fetchone())
+
+    def safe_promotion_event(self,c,event,now):
+        c.execute('SAVEPOINT promotion_event')
+        try:
+            result=self.promotion_event_metadata(c,event,now)
+            c.execute('RELEASE promotion_event')
+            return result
+        except (ValueError,TypeError,KeyError,OverflowError):
+            c.execute('ROLLBACK TO promotion_event');c.execute('RELEASE promotion_event')
+            return False
+
+    def promotion_history_batch(self,max_pages=20):
+        """One bounded public history page, independent of the live notification cursor."""
+        if self.name!='stockping':return 0,0,'disabled'
+        prefix=self.name+'.promotion_history'
+        done=self.e.get_cursor(prefix+'.done')
+        if done:return 0,0,done
+        cursor=self.e.get_cursor(prefix+'.cursor') or '0'
+        pages=int(self.e.get_cursor(prefix+'.pages') or '0')
+        if pages>=max_pages:
+            with self.e.core.db(write=True) as c:self.e.cursor(c,prefix+'.done','limit')
+            return 0,0,'limit'
+        params=urllib.parse.urlencode({'since':cursor,'limit':200})
+        _,_,raw=self.e.probe_json(prefix,self.base+'/events?'+params,timeout=20)
+        if not isinstance(raw,dict):raise ValueError('promotion history response missing cursor')
+        wrapper=raw.get('data') if isinstance(raw.get('data'),dict) else raw
+        nxt=pick(wrapper,'next','next_cursor','nextCursor')
+        if nxt is None:raise ValueError('promotion history response missing next cursor')
+        rows=payload_rows(raw,('events','data','items','results'))
+        if len(rows)>200 or (rows and str(nxt)==str(cursor)) or (str(nxt).isdigit() and str(cursor).isdigit() and int(nxt)<int(cursor)):raise ValueError('invalid promotion history cursor')
+        now=int(time.time());pages+=1
+        with self.e.core.db(write=True) as c:
+            handled=sum(bool(self.safe_promotion_event(c,ev,now)) for ev in rows)
+            self.e.cursor(c,prefix+'.cursor',nxt);self.e.cursor(c,prefix+'.pages',pages)
+            done='complete' if not rows else 'limit' if pages>=max_pages else ''
+            if done:self.e.cursor(c,prefix+'.done',done)
+        return len(rows),handled,done
+
     def event_record(self, c, event, now, notify, sse_id=None, event_name=None):
         kind=str(pick(event,'type','event','kind','event_type') or event_name or '').lower().replace('-','_')
         if kind not in ('restock','soldout','sold_out','out_of_stock'):
@@ -1500,7 +1582,10 @@ class Aggregate(Adapter):
                 # Preserve recent semantic event fingerprints across reset.
             raise ValueError('upstream cursor reset; re-bootstrap without replay alerts')
         with self.e.core.db(write=True,priority=True) as c:
-            # Bootstrap only the cursor, never replay history into current state.
+            # History can establish catalogue identity, never stock or notifications.
+            if initial and self.name=='stockping':
+                for ev in rows:self.safe_promotion_event(c,ev,now)
+                if not rows:self.e.cursor(c,self.name+'.promotion_history.done','complete')
             if not initial:
                 for ev in rows:
                     handled+=self.safe_event_record(c,ev,now,True)
@@ -1594,8 +1679,15 @@ class Aggregate(Adapter):
             threading.Thread(target=self.stream_loop,daemon=True,name=self.name+'-stream').start()
         else:
             self.e.health(self.name+'.stream','disabled','SSE 未启用；使用长轮询')
-        delay=3
+        delay=3;next_history=0
         while not self.e.stop.is_set():
+            # Existing installations may already have completed the old cursor bootstrap.
+            # At most one metadata-only history page per minute; independent SSE stays live.
+            if self.name=='stockping' and self.e.get_cursor(self.name+'.bootstrapped')=='1' and not self.e.get_cursor(self.name+'.promotion_history.done') and time.monotonic()>=next_history:
+                next_history=time.monotonic()+60
+                try:self.promotion_history_batch()
+                except Exception as ex:
+                    next_history=time.monotonic()+max(300,getattr(ex,'retry',0));LOG.warning('promotion history unavailable: %s',type(ex).__name__)
             if self._is_standby():
                 self.e.health(self.name+'.events','standby','主源事件通道及备用商品覆盖正常；保留备用快照')
                 self.e.stop.wait(15);continue

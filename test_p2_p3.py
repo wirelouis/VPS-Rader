@@ -17,7 +17,7 @@ class Tests(unittest.TestCase):
   with app.db() as c:return features.add_rule(c,chat,features.parse_rule(text,app.merchant))
  def test_registry(self):
   self.assertEqual(len(registry.REGISTRY),50);self.assertNotIn('hostmaid',registry.REGISTRY);self.assertEqual(sum(r['aggregate'] for r in registry.REGISTRY.values()),39)
-  x=registry.coverage(self.e.products(),[],{});self.assertEqual(x['catalogued_merchants'],13);self.assertEqual(x['live_merchants'],0);self.assertEqual(len(x['merchants']),50)
+  x=registry.coverage(self.e.products(),[],{});self.assertEqual(x['catalogued_merchants'],18);self.assertEqual(x['live_merchants'],0);self.assertEqual(len(x['merchants']),50)
  def test_coverage_after_observation(self):
   p=app.normalize({'id':'buyvm:99999','merchant':'buyvm','name':'Fixture VPS','pid':'99999'})
   with app.db() as c:self.e.ingest(c,'official',p,p['id'],'in',self.now,self.now)
@@ -73,7 +73,7 @@ class Tests(unittest.TestCase):
   with patch.object(app,'send') as send:app.outbox_once();send.assert_called_once()
   self.assertEqual(app.delivery_status()['counts'].get('delivered'),1)
  def test_upgrade_idempotent(self):
-  app.add_sub(11,'dmit:186');self.add_rule('merchant=dmit',11);app.init();self.assertEqual(self.count('subs'),1);self.assertEqual(self.count('rules'),1);self.assertEqual(self.count('products'),140)
+  app.add_sub(11,'dmit:186');self.add_rule('merchant=dmit',11);app.init();self.assertEqual(self.count('subs'),1);self.assertEqual(self.count('rules'),1);self.assertEqual(self.count('products'),167)
  def test_http_new_apis(self):
   server=app.ThreadingHTTPServer(('127.0.0.1',0),app.Handler);t=threading.Thread(target=server.serve_forever,daemon=True);t.start()
   try:
