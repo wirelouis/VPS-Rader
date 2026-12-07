@@ -1,0 +1,62 @@
+name: CubeCloud public catalogue schema
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [.github/workflows/cube-contract.yml]
+permissions:
+  contents: read
+jobs:
+  contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Inspect inline catalogue JSON without executing it
+        run: |
+          python - <<'PY'
+          import urllib.request,re,json,collections
+          from html.parser import HTMLParser
+          class P(HTMLParser):
+              def __init__(self):super().__init__();self.target=False;self.blocks=[]
+              def handle_starttag(self,t,a):
+                  if t=='script' and dict(a).get('id')=='cc-deploy':self.target=True
+              def handle_endtag(self,t):
+                  if t=='script':self.target=False
+              def handle_data(self,s):
+                  if self.target:self.blocks.append(s)
+          url='https://www.cubecloud.net/store/lax-lite?language=chinese'
+          req=urllib.request.Request(url,headers={'User-Agent':'VPS-Radar/contract-probe','Accept':'text/html','Cache-Control':'no-cache'})
+          with urllib.request.urlopen(req,timeout=20) as r:h=r.read(4000000).decode(errors='replace')
+          p=P();p.feed(h);s=''.join(p.blocks)
+          print('script length',len(s))
+          print('first bytes',repr(s[:350]))
+          try:
+              raw=json.loads(s)
+          except ValueError:
+              print('script keys',re.findall(r'(?:var|let|const)\s+(\w+)\s*=',s)[:30])
+              for pattern in ('"plans"','"pid"','"stock"','"regions"','"prices"'):
+                  i=s.find(pattern)
+                  if i>=0:print('public field context',pattern,repr(s[max(0,i-100):i+350]))
+              raise SystemExit(0)
+          def describe(x,depth=0):
+              if depth>=5:return type(x).__name__
+              if isinstance(x,dict):return {k:describe(v,depth+1) for k,v in list(x.items())[:15] if re.match(r'^[a-zA-Z_][a-zA-Z0-9_]*$',k)}
+              if isinstance(x,list):return {'count':len(x),'first':describe(x[0],depth+1) if x else None}
+              return type(x).__name__
+          print('shape',json.dumps(describe(raw),ensure_ascii=False)[:6000])
+          counts=collections.Counter()
+          def walk(v,path=()):
+              if isinstance(v,dict):
+                  if 'pid' in v and 'stock' in v:
+                      counts[(type(v['stock']).__name__,str(v['stock']))]+=1
+                      if sum(counts.values())<=5:print('public plan',path,json.dumps({k:v[k] for k in ('pid','name','stock','prices','price','cpu','ram','disk','traffic','bandwidth') if k in v},ensure_ascii=False)[:1800])
+                  for k,w in v.items():
+                      if isinstance(w,(list,dict)):walk(w,path+(k,))
+              elif isinstance(v,list):
+                  for i,w in enumerate(v):walk(w,path+(i,))
+          walk(raw)
+          print('stock counts',list(counts.items())[:40])
+          PY
