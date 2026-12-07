@@ -1,0 +1,83 @@
+"""Conservative catalogue metadata normalization; never infer live stock."""
+import re
+import urllib.parse
+
+REGIONS={
+    'US-LAX':('LAX','Los Angeles','洛杉矶','洛杉磯'),
+    'US-SJC':('SJC','San Jose','圣何塞','聖荷西'),
+    'US-SEA':('SEA','Seattle','西雅图','西雅圖'),
+    'US-NYC':('NYC','New York','纽约','紐約'),
+    'US-LAS':('LAS','Las Vegas','拉斯维加斯'),
+    'HK':('HKG','Hong Kong','香港','中国香港','中國香港'),
+    'JP':('JPN','Japan','日本','TYO','NRT','KIX','Tokyo','Osaka','东京','東京','大阪'),
+    'SG':('SGP','SIN','Singapore','新加坡'),
+    'TW':('TPE','Taiwan','台湾','臺灣','台灣','中国台湾','中國台灣'),
+    'DE':('FRA','Germany','德国','德國','Frankfurt','法兰克福','法蘭克福','Duesseldorf','Düsseldorf'),
+    'KR':('ICN','Korea','South Korea','韩国','韓國','首尔','首爾'),
+    'UK':('GB','United Kingdom','英国','英國','London','伦敦','倫敦'),
+    'AU':('Australia','SYD','Sydney','澳大利亚','澳洲','悉尼'),
+    'NL':('AMS','Netherlands','荷兰','荷蘭','Amsterdam'),
+    'US':('USA','United States','美国','美國'),
+}
+ALIAS={v.casefold():k for k,values in REGIONS.items() for v in (k,*values)}
+# Match only named line technologies, not marketing words like Premium or Optimized.
+NETWORK=re.compile(r'CN2\s*[- ]?\s*GIA(?:[- ]?E)?|CN2\s*[- ]?\s*GT|\bCN2\b|\bCMIN2\b|\bCUII\b|\bAS?9929\b|\b9929\b|\bAS?4837\b|\b4837\b|\bAS?4809\b|\bCTGNET\b|\bAS?10099\b|\bIPLC\b|\bIEPL\b|\bBGP\b|\bNetlab\b|三网优化|三網優化|移动直连|聯通直連|联通直连|电信直连',re.I)
+CATEGORY_ID=re.compile(r'^(?:[pc]\d+|gd#\d+|stock|catalog)$',re.I)
+SPECIAL=re.compile(r'black[-_ ]?friday|cyber[-_ ]?monday|special[-_ ](?:promos?|vps[-_ ]plans|offers?)|limited[-_ ](?:edition|offer)|特价|特價|限量|限时优惠|限時優惠',re.I)
+
+def region_value(value):
+    s=str(value or '').strip()
+    return ALIAS.get(s.casefold(),s)
+
+def region_hint(name):
+    # Boundaries prevent product-name substrings (e.g. "pro") becoming a location.
+    text=str(name or '').replace('_',' ')
+    hits=set()
+    for key,values in REGIONS.items():
+        for v in (key,*values):
+            if len(v)<=2 and v.isascii():continue
+            pattern=re.escape(v)
+            if v.isascii():pattern=r'(?<![A-Za-z0-9])'+pattern+r'(?![A-Za-z0-9])'
+            if re.search(pattern,text,re.I):hits.add(key);break
+    if any(k.startswith('US-') for k in hits):hits.discard('US')
+    return next(iter(hits)) if len(hits)==1 else ''
+
+def group_from_url(url):
+    try:
+        p=urllib.parse.urlsplit(str(url or ''))
+        q=dict(urllib.parse.parse_qsl(p.query))
+        route=q.get('rp') or p.path
+        m=re.search(r'/store/([a-z0-9_-]+)(?:/|$)',route,re.I)
+        return m.group(1) if m else ''
+    except ValueError:return ''
+
+def non_vps(p):
+    # Confirmed pollution in the production export. Do not broadly delete
+    # names containing "free" or "software": legitimate VPS may contain these.
+    return p.get('merchant')=='buyvm' and (
+        str(p.get('pid') or '')=='1444' and str(p.get('name') or '').casefold().startswith('free software')
+        or str(p.get('name') or '').casefold().startswith('free software. powerful software'))
+    
+def normalize(p):
+    p=dict(p)
+    raw=str(p.get('region_raw') or p.get('region') or '').strip()
+    region=region_value(raw) or region_hint(p.get('name'))
+    if raw and raw!=region:p['region_raw']=raw
+    if not raw and region:p['region_inferred']=True
+    if region:p['region']=region
+    route=str(p.get('route_raw') or p.get('route') or '').strip()
+    group=group_from_url(p.get('url'))
+    if group and not p.get('category'):p['category']=group
+    if route and not NETWORK.search(route) and (CATEGORY_ID.fullmatch(route) or (group and route.casefold()==group.casefold())):
+        p['route_raw']=route;p.setdefault('category',route);p['route']=''
+    if not p.get('route'):
+        # Only the explicitly named technology is extracted. No guessing from the merchant.
+        found=list(dict.fromkeys(m.group(0).upper() for m in NETWORK.finditer(str(p.get('name') or ''))))
+        if found:p['route']=' / '.join(found)
+    if p.get('kind','unclassified')=='unclassified' and SPECIAL.search(str(p.get('name') or '')+' '+group):
+        p['kind']='special'
+    return p
+
+def region_matches(term,p):
+    needle=region_value(term).casefold()
+    return any(needle in str(p.get(k) or '').casefold() or str(term).casefold() in str(p.get(k) or '').casefold() for k in ('region','region_raw'))

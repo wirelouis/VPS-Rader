@@ -6,6 +6,7 @@ import hashlib
 import json
 import logging
 import os
+import socket
 import re
 import threading
 import time
@@ -16,6 +17,7 @@ from collections import defaultdict
 from html.parser import HTMLParser
 from pathlib import Path
 import features
+import catalog_quality
 from registry import REGISTRY, hosts_for
 
 LOG = logging.getLogger('radar.inventory')
@@ -223,6 +225,11 @@ class Engine:
               name TEXT PRIMARY KEY, status TEXT NOT NULL, updated INTEGER NOT NULL,
               last_success INTEGER DEFAULT 0, failures INTEGER DEFAULT 0, detail TEXT DEFAULT '');
             CREATE TABLE IF NOT EXISTS source_cursor(name TEXT PRIMARY KEY, value TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS source_transport(
+              name TEXT PRIMARY KEY, attempt_at INTEGER NOT NULL,
+              last_http_success INTEGER NOT NULL DEFAULT 0, payload TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS source_contract(
+              name TEXT PRIMARY KEY, updated INTEGER NOT NULL, payload TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS source_ids(source TEXT NOT NULL, upstream TEXT NOT NULL,
               product TEXT NOT NULL, PRIMARY KEY(source,upstream));
             CREATE TABLE IF NOT EXISTS product_aliases(old_id TEXT PRIMARY KEY, token TEXT UNIQUE NOT NULL, product TEXT NOT NULL);
@@ -316,6 +323,63 @@ class Engine:
         if status == 'error' and '.merchant.' not in name:
             LOG.warning('%s: %s', name, detail)
 
+    def record_contract(self, name, payload):
+        # Fixed adapter names, aggregate counts and epoch times only.
+        with self.core.db() as c:
+            c.execute('INSERT OR REPLACE INTO source_contract VALUES(?,?,?)',(name,int(time.time()),json.dumps(payload,ensure_ascii=False)))
+
+    def probe_json(self, name, url, headers=None, timeout=20):
+        """Capture bounded transport facts, not secrets, raw responses or URLs.
+        HTTP Date is only diagnostic evidence; it never replaces inventory time."""
+        start=time.monotonic();entry={'http_status':None,'http_date_delta_s':None,'http_age_s':None,'error_class':None}
+        try:
+            code,h,obj=self.client.json(url,headers,timeout)
+            entry['http_status']=code
+            try:
+                from email.utils import parsedate_to_datetime
+                if h.get('Date'):
+                    d=parsedate_to_datetime(h['Date'])
+                    if d.tzinfo:entry['http_date_delta_s']=int(time.time()-d.timestamp())
+            except (TypeError,ValueError,OverflowError):pass
+            try:
+                if h.get('Age') is not None:entry['http_age_s']=max(0,int(h['Age']))
+            except (TypeError,ValueError):pass
+            return code,h,obj
+        except Exception as ex:
+            if isinstance(ex,FetchError):
+                match=re.fullmatch(r'HTTP (\d{3})',str(ex))
+                entry['error_class']='http_error' if match else 'fetch_policy'
+                if match:entry['http_status']=int(match.group(1))
+                entry['retry_after_s']=ex.retry
+            elif isinstance(ex,urllib.error.URLError):
+                entry['error_class']='dns' if isinstance(ex.reason,socket.gaierror) else 'timeout' if isinstance(ex.reason,TimeoutError) else 'network_or_tls'
+            elif isinstance(ex,TimeoutError):entry['error_class']='timeout'
+            elif isinstance(ex,json.JSONDecodeError):entry['error_class']='json_decode'
+            elif isinstance(ex,ValueError):entry['error_class']='invalid_response'
+            else:entry['error_class']='unexpected_error'
+            raise
+        finally:
+            entry['elapsed_ms']=round((time.monotonic()-start)*1000)
+            now=int(time.time());success=now if entry['http_status'] in (200,304) and not entry['error_class'] else 0
+            try:
+                with self.core.db() as c:
+                    c.execute('''INSERT INTO source_transport VALUES(?,?,?,?)
+                        ON CONFLICT(name) DO UPDATE SET attempt_at=excluded.attempt_at,
+                        last_http_success=MAX(source_transport.last_http_success,excluded.last_http_success),
+                        payload=excluded.payload''',(name,now,success,json.dumps(entry)))
+            except Exception:
+                LOG.exception('Could not persist public source transport diagnostics')
+
+    def diagnostics(self):
+        with self.core.db() as c:
+            transport=[dict(json.loads(r['payload']),name=r['name'],attempt_at=r['attempt_at'],last_http_success=r['last_http_success']) for r in c.execute('SELECT * FROM source_transport ORDER BY name')]
+            contracts=[dict(json.loads(r['payload']),name=r['name'],updated=r['updated']) for r in c.execute('SELECT * FROM source_contract ORDER BY name')]
+        return {'transport':transport,'contracts':contracts,
+                'switches':{k:env_bool(k,default) for k,default in (
+                    ('STOCKPING_ENABLED',True),('KUNAI_ENABLED',True),('SSE_ENABLED',True),('PPFLIGHT_ENABLED',True),
+                    ('WHMCS_ENABLED',True),('VMRACK_ENABLED',False),('BUHUOLE_ENABLED',False),('DISCOVERY_ENABLED',True))},
+                'observation_ttl_s':self.ttl,'poll_interval_s':self.core.INTERVAL}
+
     def get_cursor(self, name):
         with self.core.db() as c:
             row = c.execute('SELECT value FROM source_cursor WHERE name=?', (name,)).fetchone()
@@ -354,11 +418,27 @@ class Engine:
                 old=json.loads(linked['payload'])
                 if old['merchant']==row['merchant'] and (old.get('pid') and old.get('pid')==row.get('pid') or (not old.get('pid') and not row.get('pid') and old.get('name','').strip().casefold()==row.get('name','').strip().casefold())):
                     return linked['id']
+        # A unique exact official product URL may bind a newly discovered
+        # slug to a known canonical PID. Never merge by a similar name, a
+        # group link, or a historical archive; never rewrite prior mappings.
+        if source in ('catalog','official') and not row.get('pid') and ':official:' in row['id'] and row.get('url'):
+            from discovery import product_link
+            merchant=row['merchant'];hosts=hosts_for(merchant)
+            link=product_link(row['url'],merchant,hosts)
+            if link and link[0]==row['id'] and not c.execute('SELECT 1 FROM products WHERE id=?',(row['id'],)).fetchone():
+                matches=[]
+                for candidate in c.execute("SELECT id,payload FROM products WHERE json_extract(payload,'$.merchant')=?",(merchant,)):
+                    p=json.loads(candidate['payload']);pid=str(p.get('pid') or '')
+                    if not pid.isdigit() or candidate['id']!=merchant+':'+pid or p.get('kind')=='historical' or not p.get('url'):continue
+                    other=product_link(p['url'],merchant,hosts)
+                    if other and other[0]==link[0]:matches.append(candidate['id'])
+                if len(matches)==1:return matches[0]
         return row['id']
 
-    def ingest(self, c, source, row, upstream, state, observed, now, ttl=None, notify=True, record_quote=False):
-        row = dict(row)
-        for k in ('status','observed','last_observed','inventory_source','inventory_source_label','inventory_state','sources','subscribe_url','quote','quotes','price_filter','reference_price_filter'):
+    def ingest(self, c, source, row, upstream, state, observed, now, ttl=None, notify=True, record_quote=False, snapshot_cutoff=None):
+        row = catalog_quality.normalize(row)
+        if catalog_quality.non_vps(row):return False
+        for k in ('status','observed','last_observed','last_checked','inventory_reason','inventory_source','inventory_source_label','inventory_state','sources','subscribe_url','quote','quotes','price_filter','reference_price_filter'):
             row.pop(k,None)
         ttl = self.ttl if ttl is None else ttl
         key = self.identity(c, source, row, upstream)
@@ -379,6 +459,7 @@ class Engine:
                 payload['upstream_delay_s']=row['upstream_delay_s']
         else:
             payload = row
+        payload=catalog_quality.normalize(payload)
         payload.pop('status', None)
         c.execute('INSERT INTO products(id,payload) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload', (key, json.dumps(payload, ensure_ascii=False)))
         c.execute('INSERT INTO source_ids VALUES(?,?,?) ON CONFLICT(source,upstream) DO UPDATE SET product=excluded.product', (source, upstream, key))
@@ -389,7 +470,7 @@ class Engine:
         if (state not in ('in','out') and not (source=='ppflight' and state=='unknown')) or not fresh(observed, now, ttl):
             # An explicit unknown invalidates this source, not all others. Old/stale messages
             # cannot clobber a newer valid observation.
-            if source!='catalog' and state == 'unknown' and (last or observed is not None) and (not last or observed is None or observed >= last['observed']):
+            if source!='catalog' and state == 'unknown' and (not last or observed is None or observed >= last['observed']) and (snapshot_cutoff is None or not last or last['observed']<=snapshot_cutoff):
                 watermark=max(observed if observed is not None else 0,last['observed'] if last else 0)
                 c.execute("INSERT OR REPLACE INTO observations VALUES(?,?,?,?,?,?)", (key,source,'unknown',watermark,now,ttl))
                 c.execute('DELETE FROM pending WHERE product=? AND source=?', (key, source))
@@ -422,10 +503,11 @@ class Engine:
                 return True
             msg=self.alert_message(c,payload,now,source)
             for chat in features.eligible_chats(c,payload,now,source):
-                c.execute('INSERT OR IGNORE INTO outbox(event,chat,message,url) VALUES(?,?,?,?)', (eid,chat,msg,payload.get('url','')))
+                c.execute('INSERT OR IGNORE INTO outbox(event,chat,message,url,queued_at_ms) VALUES(?,?,?,?,?)', (eid,chat,msg,payload.get('url',''),int(time.time()*1000)))
         return True
 
     def alert_message(self,c,payload,now,source):
+        payload=catalog_quality.normalize(payload)
         quote=features.alert_quote(c,payload['id'],now,source)
         price_line=('报价：'+quote['price']+' · '+LABELS.get(quote['source'],quote['source'])) if quote else ('历史参考价：'+payload['price']) if payload.get('price') else '暂无近期报价'
         delay=payload.get('upstream_delay_s') if source in ('stockping','kunai') else None
@@ -447,14 +529,17 @@ class Engine:
                 observations[o['product']].append(o)
         result=[]
         for r in rows:
-            p=json.loads(r['payload']); obs=observations[r['id']]
+            p=catalog_quality.normalize(json.loads(r['payload'])); obs=observations[r['id']]
+            if catalog_quality.non_vps(p):continue
             valid=[o for o in obs if (o['status'] in ('in','out') or (o['source']=='ppflight' and o['status']=='unknown')) and fresh(o['observed'],now,o['ttl'])]
             w=max(valid,key=lambda o:(PRIORITY.get(o['source'],0),o['observed']),default=None)
-            latest=max(obs,key=lambda o:o['observed'],default=None)
+            latest=max(obs,key=lambda o:(o['received'],o['observed']),default=None)
+            last_observed=max((o['observed'] for o in obs),default=0)
+            inventory_state=('fresh' if w['status']!='unknown' else 'unavailable') if w else ('check_failed' if latest and latest['status']=='unknown' else 'stale' if latest else 'unverified')
             p.update(id=r['id'], status=w['status'] if w else 'unknown', observed=w['observed'] if w else 0,
-                     last_observed=latest['observed'] if latest else 0,
+                     last_observed=last_observed,last_checked=latest['received'] if latest else 0,
                      inventory_source=w['source'] if w else '', inventory_source_label=LABELS.get(w['source'],w['source']) if w else '',
-                     inventory_state=('fresh' if w['status']!='unknown' else 'unavailable') if w else ('stale' if latest else 'unverified'),
+                     inventory_state=inventory_state,inventory_reason={'fresh':'verified','unavailable':'source_unavailable','check_failed':'no_valid_signal','stale':'expired','unverified':'catalog_only'}[inventory_state],
                      sources=[{'source':o['source'],'status':o['status'],'observed':o['observed'],'fresh':o['status'] in ('in','out') and fresh(o['observed'],now,o['ttl'])} for o in obs])
             result.append(p)
         with self.core.db() as c:features.attach_quotes(c,result,now)
@@ -475,6 +560,7 @@ class Engine:
             mappings=[dict(r) for r in c.execute('SELECT source,upstream,product FROM source_ids ORDER BY source,upstream')]
         rows=self.products(now) if rows is None else rows
         return {'sources':health,'coverage':counts,'total':len(rows),'fresh':sum(r['status']!='unknown' for r in rows),
+                'inventory_states':{s:sum(r.get('inventory_state')==s for r in rows) for s in ('fresh','unavailable','check_failed','stale','unverified')},
                 'unverified_archives':sum(':archive:' in r['id'] and r['status']=='unknown' for r in rows),
                 'mapping_count':len(mappings), 'last_success':max((h['last_success'] for h in health),default=0),
                 'sync_status':'OK: 有有效观测' if any(r['status']!='unknown' for r in rows) else '尚无有效实时库存'}
@@ -495,7 +581,7 @@ class Engine:
             Aggregate(self,'kunai',os.getenv('KUNAI_API','https://ai.ikunl.net/v1'),env_int('KUNAI_INTERVAL',60,30)),
             PPFlight(self), WHMCS(self), VMRack(self), OVH(self), Buhuole(self), Akile(self), CubeCloud(self)]
         for adapter in self.adapters:
-            enabled = env_bool(adapter.name.upper()+'_ENABLED', adapter.name not in ('whmcs','vmrack','buhuole')) and (adapter.name not in ('akile','cubecloud','ppflight','ovh','vmrack') or adapter.name not in self.config.get('disabled_merchants',[]))
+            enabled = env_bool(adapter.name.upper()+'_ENABLED', adapter.name not in ('vmrack','buhuole')) and (adapter.name not in ('akile','cubecloud','ppflight','ovh','vmrack') or adapter.name not in self.config.get('disabled_merchants',[]))
             if not enabled:
                 self.health(adapter.name+'.snapshot','disabled','配置中未启用')
                 if isinstance(adapter,Aggregate):
@@ -562,6 +648,7 @@ class Aggregate(Adapter):
         self.merchant_poll={}
         self.lock=threading.Lock()
         self.ready=threading.Event()
+        self._standby_cached=(0,False)
         self.ttl=max(engine.ttl,interval*3)
 
     def read_merchants(self, raw, now):
@@ -598,7 +685,7 @@ class Aggregate(Adapter):
 
     def normalize(self, r):
         item=self.e.core.normalize(r)
-        if not item:
+        if not item or catalog_quality.non_vps(item):
             return None
         item['source']=self.base+'/products'
         with self.lock:item['upstream_delay_s']=self.merchant_delay.get(item['merchant'])
@@ -651,9 +738,9 @@ class Aggregate(Adapter):
 
     def snapshot(self):
         requested=int(time.time())
-        _,_,merchants=self.e.client.json(self.base+'/merchants')
-        self.read_merchants(merchants,requested)
-        _,_,raw=self.e.client.json(self.base+'/products')
+        _,_,merchants=self.e.probe_json(self.name+'.merchants',self.base+'/merchants',{'Cache-Control':'no-cache'})
+        self.read_merchants(merchants,int(time.time()))
+        _,_,raw=self.e.probe_json(self.name+'.products',self.base+'/products',{'Cache-Control':'no-cache'})
         now=int(time.time())
         rows=payload_rows(raw,('products','data','items','results'))
         check_complete(raw,rows)
@@ -677,6 +764,14 @@ class Aggregate(Adapter):
                 m=item['merchant'];info=stats[m];ttl=self.merchant_ttl(m)
                 if ids[item['id']]>1 or upstreams[upstream]>1:
                     info['identity_conflict']+=1;skipped+=1;incomplete=True
+                    # Quarantine a disputed old identity without erasing newer SSE.
+                    mapped=c.execute('SELECT product FROM source_ids WHERE source=? AND upstream=?',(self.name,upstream)).fetchone()
+                    if mapped:
+                        key=mapped[0]
+                        changed=c.execute("UPDATE observations SET status='unknown',received=? WHERE product=? AND source=? AND observed<=?",(now,key,self.name,requested)).rowcount
+                        if changed:
+                            c.execute('DELETE FROM pending WHERE product=? AND source=? AND observed<=?',(key,self.name,requested))
+                            c.execute('DELETE FROM quotes WHERE product=? AND source=? AND last_seen<=?',(key,self.name,requested))
                     continue
                 ts,reason=self.observation_check(rawrow,item,now)
                 state=item['status']
@@ -688,8 +783,8 @@ class Aggregate(Adapter):
                 try:
                     key=self.e.identity(c,self.name,item,upstream)
                     if state=='unknown' or not features.price_fields(item.get('price')):
-                        c.execute('DELETE FROM quotes WHERE product=? AND source=? AND last_seen<=?',(key,self.name,ts if ts is not None else requested))
-                    self.e.ingest(c,self.name,item,upstream,state,ts,now,ttl=ttl,record_quote=(state!='unknown'))
+                        c.execute('DELETE FROM quotes WHERE product=? AND source=? AND last_seen<=?',(key,self.name,min(ts,requested) if ts is not None else requested))
+                    self.e.ingest(c,self.name,item,upstream,state,ts,now,ttl=ttl,record_quote=(state!='unknown'),snapshot_cutoff=requested)
                     c.execute('RELEASE aggregate_item')
                 except ValueError:
                     c.execute('ROLLBACK TO aggregate_item');c.execute('RELEASE aggregate_item')
@@ -707,6 +802,19 @@ class Aggregate(Adapter):
             info=stats[m];valid=info.get('ok',0);total=info.get('total',0)
             reasons=','.join(f'{k}={v}' for k,v in sorted(info.items()) if k not in ('ok','total') and v)
             self.e.health(self.name+'.merchant.'+m,'ok' if valid else 'error' if total else 'standby',f'{valid}/{total}'+(' '+reasons if reasons else ''))
+        # Persist reason counts even when every upstream product is invalid.
+        from collections import Counter
+        reason_totals=Counter()
+        for info in stats.values():
+            reason_totals.update({k:v for k,v in info.items() if k!='total'})
+        with self.lock:health_times=[ts for _,_,ts in self.merchants.values() if ts is not None]
+        self.e.record_contract(self.name,{
+            'received_products':len(rows),'recognized_products':len(good),'fresh_products':count,
+            'unrecognized_products':unrecognized,'reason_counts':dict(reason_totals),
+            'merchant_health_time_min':min(health_times,default=None),'merchant_health_time_max':max(health_times,default=None),
+            'merchants_with_health_time':len(health_times),'merchants_reported':len(self.merchants),
+            'merchant_results':{m:dict(info) for m,info in sorted(stats.items())}
+        })
         if count==0:
             raise ValueError(f'{len(good)} catalog records; no valid inventory (see merchant checks)')
         self.ready.set()
@@ -753,6 +861,21 @@ class Aggregate(Adapter):
         self.e.ingest(c,self.name,item,upstream,state,ts,now,ttl=ttl,notify=notify,record_quote=event_has_quote)
         return True
 
+    def safe_event_record(self,c,event,now,notify,sse_id=None,event_name=None):
+        # A bad binding or malformed product must not wedge a shared cursor or
+        # roll back legitimate later merchant events. Roll back all writes for
+        # only the invalid event, including its deduplication marker.
+        c.execute('SAVEPOINT live_event')
+        try:
+            result=self.event_record(c,event,now,notify,sse_id,event_name)
+            c.execute('RELEASE live_event')
+            return result
+        except (ValueError,TypeError,KeyError,OverflowError):
+            c.execute('ROLLBACK TO live_event')
+            c.execute('RELEASE live_event')
+            LOG.warning('%s: skipped one invalid inventory event',self.name)
+            return False
+
     def poll_events(self, wait=0):
         cursor=self.e.get_cursor(self.name+'.poll')
         # Cold boot: drain history without alerting; live observation comes from snapshot.
@@ -760,7 +883,7 @@ class Aggregate(Adapter):
         params={'since':cursor or '0','limit':200}
         if wait:
             params['wait']=wait
-        _,_,raw=self.e.client.json(self.base+'/events?'+urllib.parse.urlencode(params),timeout=max(20,wait+15))
+        _,_,raw=self.e.probe_json(self.name+'.events',self.base+'/events?'+urllib.parse.urlencode(params),timeout=max(20,wait+15))
         if not isinstance(raw,dict):
             raise ValueError('events response missing cursor')
         wrapper=raw.get('data') if isinstance(raw.get('data'),dict) else raw
@@ -780,7 +903,7 @@ class Aggregate(Adapter):
             # Bootstrap only the cursor, never replay history into current state.
             if not initial:
                 for ev in rows:
-                    handled+=self.event_record(c,ev,now,True)
+                    handled+=self.safe_event_record(c,ev,now,True)
             self.e.cursor(c,self.name+'.poll',nxt)
             if initial and not rows:
                 self.e.cursor(c,self.name+'.bootstrapped','1')
@@ -815,7 +938,7 @@ class Aggregate(Adapter):
                     if isinstance(event,dict):
                         with self.e.core.db() as c:
                             c.execute('BEGIN IMMEDIATE')
-                            handled=self.event_record(c,event,int(time.time()),True,frame.get('id'),frame.get('event'))
+                            handled=self.safe_event_record(c,event,int(time.time()),True,frame.get('id'),frame.get('event'))
                             if frame.get('id'):
                                 self.e.cursor(c,self.name+'.sse',frame['id'])
                     self.e.health(self.name+'.stream','ok' if isinstance(event,dict) and handled else 'standby','SSE 收到有效事件' if isinstance(event,dict) and handled else 'SSE 帧不是有效库存事件；等待快照校验')
@@ -826,16 +949,34 @@ class Aggregate(Adapter):
     def _is_standby(self):
         if self.name != 'kunai':
             return False
+        # A globally green snapshot is insufficient: the primary can be healthy
+        # for one merchant while its stream or another merchant is broken.
+        # Cache the SQL result briefly for high-frequency SSE frames.
+        tick=time.monotonic()
+        if tick-self._standby_cached[0]<5:return self._standby_cached[1]
+        now=int(time.time());standby=False
         with self.e.core.db() as c:
             primary=c.execute("SELECT * FROM source_health WHERE name='stockping.snapshot'").fetchone()
-        return bool(primary and primary['status']=='ok' and time.time()-primary['last_success']<self.e.ttl)
+            transport=c.execute("SELECT 1 FROM source_health WHERE name IN ('stockping.stream','stockping.events') AND status='ok' AND updated>=?",(now-180,)).fetchone()
+            if primary and primary['status']=='ok' and now-primary['last_success']<self.e.ttl and transport:
+                # Any live backup product lacking a fresh primary observation
+                # keeps its event transport active. Source-priority dedup still applies.
+                gap=c.execute("""SELECT 1 FROM observations b
+                    WHERE b.source='kunai' AND b.status IN ('in','out')
+                    AND b.observed<=? AND b.observed+b.ttl>=?
+                    AND NOT EXISTS(SELECT 1 FROM observations p WHERE p.product=b.product
+                    AND p.source='stockping' AND p.status IN ('in','out')
+                    AND p.observed<=? AND p.observed+p.ttl>=?) LIMIT 1""",(now+5,now,now+5,now)).fetchone()
+                standby=not bool(gap)
+        self._standby_cached=(tick,standby)
+        return standby
 
     def stream_loop(self):
         """Independent SSE worker: history backfill must not block new events."""
         delay=3
         while not self.e.stop.is_set():
             if self._is_standby():
-                self.e.health(self.name+'.stream','standby','StockPing 主源正常；保留备用快照')
+                self.e.health(self.name+'.stream','standby','主源事件通道及备用商品覆盖正常；保留备用快照')
                 self.e.stop.wait(15);continue
             try:
                 self.stream()
@@ -856,7 +997,7 @@ class Aggregate(Adapter):
         delay=3
         while not self.e.stop.is_set():
             if self._is_standby():
-                self.e.health(self.name+'.events','standby','主源正常；备用快照仍运行')
+                self.e.health(self.name+'.events','standby','主源事件通道及备用商品覆盖正常；保留备用快照')
                 self.e.stop.wait(15);continue
             try:
                 n,h,initial=self.poll_events(0 if self.e.get_cursor(self.name+'.bootstrapped')!='1' else 30)
@@ -909,7 +1050,7 @@ class PPFlight(Adapter):
     def snapshot(self):
         now=int(time.time())
         headers={'If-None-Match':self.etag} if self.etag and fresh(self.updated,now,self.e.ttl) else {}
-        code,h,raw=self.e.client.json(self.URL,headers)
+        code,h,raw=self.e.probe_json('ppflight.stock',self.URL,headers)
         now=int(time.time())
         if code==304:
             if not fresh(self.updated,now,self.e.ttl):
@@ -919,6 +1060,7 @@ class PPFlight(Adapter):
             raise ValueError('PPFlight schema mismatch')
         ts=unix(raw.get('updated_at'))
         if not fresh(ts,now,self.e.ttl):
+            self.e.record_contract('ppflight',{'updated_at':ts,'fresh_products':0,'reason_counts':{'missing_time' if ts is None else 'future' if ts>now+5 else 'stale':1}})
             raise ValueError('PPFlight snapshot timestamp missing or stale')
         rows=raw['data']; good=[]
         for r in rows:
@@ -942,7 +1084,9 @@ class PPFlight(Adapter):
                 self.e.ingest(c,self.name,item,pid,state,ts,now,record_quote=True)
             self.e.reconcile_snapshot(c,self.name,{self.e.identity(c,self.name,item,pid) for item,pid,_ in good},ts)
         self.etag=h.get('ETag');self.updated=ts
-        return f'{len(good)} 个公开 PID；{sum(s in ("in","out") for _,_,s in good)} 个明确库存状态'
+        count=sum(s in ('in','out') for _,_,s in good)
+        self.e.record_contract('ppflight',{'updated_at':ts,'received_products':len(good),'fresh_products':count,'sales_open':raw['sales_open'],'reason_counts':{'ok':count,'unknown_stock':len(good)-count}})
+        return f'{len(good)} 个公开 PID；{count} 个明确库存状态'
 
 
 class PageParser(HTMLParser):
@@ -1003,7 +1147,7 @@ class WHMCS(Adapter):
     def __init__(self,e):
         super().__init__(e,'whmcs',env_int('WHMCS_INTERVAL',180,60))
         self.gap=env_int('WHMCS_REQUEST_GAP',6,6)
-        self.next_due={}
+        self.next_due={};self.last_attempt={}
     def snapshot(self):
         rows=self.e.products(); merchants=set(self.e.config.get('whmcs_merchants',['bwh','dmit']))
         candidates=[];seen=set()
@@ -1023,9 +1167,17 @@ class WHMCS(Adapter):
         if not candidates:
             return '没有需要补测的已知官方 PID'
         count=0;attempted=0;errors=[]
-        queues=defaultdict(list)
-        for row in candidates:
-            queues[row[0]].append(row)
+        queues=defaultdict(list);stats=defaultdict(lambda:defaultdict(int))
+        for row in candidates:queues[row[0]].append(row)
+        # Bound the work per sweep; rotate least-recently tried identities and
+        # reserve one slot for an explicitly watched product. No catalogue-wide burst.
+        with self.e.core.db() as c:watched={r[0] for r in c.execute('SELECT DISTINCT product FROM subs')}
+        limit=env_int('WHMCS_MAX_PER_MERCHANT',4,1)
+        for m,items in list(queues.items()):
+            items.sort(key=lambda x:(self.last_attempt.get(x[2]['id'],0),x[2]['id']))
+            stats[m]['candidates']=len(items)
+            priority=next((x for x in items if x[2]['id'] in watched),None)
+            queues[m]=([priority]+[x for x in items if x!=priority][:limit-1]) if priority else items[:limit]
         # Round robin across merchants; a 429/503 skips that merchant for this sweep.
         while queues and not self.e.stop.is_set():
             eligible=[m for m in queues if time.monotonic()>=self.next_due.get(m,0)]
@@ -1037,7 +1189,7 @@ class WHMCS(Adapter):
                 _,pid,r,u=queues[m].pop(0)
                 if not queues[m]:del queues[m]
                 self.next_due[m]=time.monotonic()+self.gap
-                attempted+=1
+                attempted+=1;stats[m]['attempted']+=1;self.last_attempt[r['id']]=time.monotonic()
                 url=urllib.parse.urlunsplit(('https',u.netloc,u.path,urllib.parse.urlencode({'a':'add','pid':pid}),''))
                 try:
                     code,h,body,final=self.e.merchant_get(m,url,{'Accept':'text/html','Cache-Control':'no-cache'},timeout=15,allowed_hosts=HOSTS[m])
@@ -1049,11 +1201,13 @@ class WHMCS(Adapter):
                     with self.e.core.db() as c:
                         c.execute('BEGIN IMMEDIATE')
                         self.e.ingest(c,self.name,r,m+':'+pid,st,ts,now,ttl=ttl)
-                    count+=st!='unknown'
+                    count+=st!='unknown';stats[m]['valid']+=int(st!='unknown')
                 except Exception as ex:
-                    errors.append(str(ex));self.next_due[m]=time.monotonic()+max(self.gap,getattr(ex,'retry',60))
+                    stats[m]['errors']+=1;errors.append(str(ex));self.next_due[m]=time.monotonic()+max(self.gap,getattr(ex,'retry',60))
                     queues.pop(m,None)
 
+        for m,s in stats.items():
+            self.e.health('whmcs.merchant.'+m,'ok' if s['valid'] else 'error' if s['attempted'] else 'standby',f"{s['valid']}/{s['attempted']} 明确库存，{s['candidates']} 候选，{s['errors']} 请求失败")
         if attempted and not count:
             raise ValueError(f'{attempted} 个商品页未取得明确库存；'+('; '.join(errors)[:100] if errors else '页面规则待真实样本验证'))
         return f'{count}/{attempted} 个本轮有效商品页观测；{len(candidates)} 个待补测 PID'

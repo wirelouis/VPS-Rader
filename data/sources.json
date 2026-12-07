@@ -9,7 +9,7 @@
       "merchants": "https://stockping.meowvps.com/v1/merchants",
       "events": "https://stockping.meowvps.com/v1/events",
       "stream": "https://stockping.meowvps.com/v1/stream",
-      "role": "primary public API; live response schema not verified in this environment",
+      "role": "Primary public API; GitHub live diagnostics 2026-12-07T06:20Z recognized 1783/1784 current products across 39 merchants. Production CSV separately had no verified aggregate observations.",
       "merchant_count_reported": 39
     },
     {
@@ -23,8 +23,8 @@
       "name": "KunAI",
       "url": "https://ai.ikunl.net/v1",
       "reported_products": 1784,
-      "reported_merchants": 22,
-      "role": "Backup public API; current stock page advertises 22 merchants (2026-12-07); exact live merchant list and overlap not independently verified; affiliate links are not used as direct purchase URLs."
+      "reported_merchants": 39,
+      "role": "Backup public API, same public product identity set as StockPing in contract probe. GitHub live diagnostics 2026-12-07T06:20Z recognized 1783/1784 current products across 39 merchants; no independent upstream stock guarantee. Affiliate links excluded."
     },
     {
       "name": "Buhuole",

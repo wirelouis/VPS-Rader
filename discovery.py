@@ -3,6 +3,7 @@ Only configured HTTPS hosts, bounded traversal, no checkout / login / POST.
 An order link is catalogue evidence, not proof of stock.
 """
 import hashlib, json, re, time, urllib.parse
+import catalog_quality
 from collections import defaultdict, deque
 from email.utils import parsedate_to_datetime
 from html.parser import HTMLParser
@@ -61,7 +62,7 @@ def allowed_url(url,hosts):
 def category_url(url, label, hosts):
     if not allowed_url(url,hosts) or not label or EXCLUDE_GROUP.search(label) or not VPS_GROUP.search(label):return ''
     p=urllib.parse.urlsplit(url);q=dict(urllib.parse.parse_qsl(p.query));route=q.get('rp','') or p.path
-    if re.fullmatch(r'/store/[a-zA-Z0-9_/-]+/?',route):
+    if re.fullmatch(r'(?:/billing)?/store/[a-zA-Z0-9_/-]+/?',route):
         return urllib.parse.urlunsplit(('https',p.netloc,p.path,urllib.parse.urlencode({'rp':route}),'') ) if q.get('rp') else urllib.parse.urlunsplit(('https',p.netloc,route,'',''))
     if p.path.endswith('/cart.php') and q.get('gid','').isdigit() and 'pid' not in q and 'a' not in q:
         return urllib.parse.urlunsplit(('https',p.netloc,p.path,urllib.parse.urlencode({'gid':q['gid']}),''))
@@ -77,10 +78,10 @@ def product_link(url, m, hosts):
     # WHMCS SEO links are stable two-segment product routes, not category IDs.
     # Keep them source-local until a merchant-provided PID binding is verified.
     route=q.get('rp','') or p.path
-    if REGISTRY.get(m,{}).get('adapter')=='whmcs' and m!='digitalvirt' and re.fullmatch(r'/store/[a-zA-Z0-9_-]+/[a-zA-Z0-9_-]+/?',route):
+    if REGISTRY.get(m,{}).get('adapter')=='whmcs' and m!='digitalvirt' and re.fullmatch(r'(?:/billing)?/store/[a-zA-Z0-9_-]+/[a-zA-Z0-9_-]+/?',route):
         path=route.rstrip('/')
         if EXCLUDE_GROUP.search(path):return None
-        u=urllib.parse.urlunsplit(('https',p.netloc,path,'',''))
+        u=urllib.parse.urlunsplit(('https',p.netloc,p.path,urllib.parse.urlencode({'rp':path}),'') ) if q.get('rp') else urllib.parse.urlunsplit(('https',p.netloc,path,'',''))
         return m+':official:'+digest(path),'',u
     if m=='digitalvirt' and re.fullmatch(r'/store/[a-zA-Z0-9_-]+/[a-zA-Z0-9_-]+/?',p.path):
         # Official product slug, not a PID or group URL. Keep it distinct from historical PID archives.
@@ -159,6 +160,7 @@ def parse_catalog(html,base,merchant,hosts,allow_stock=True):
             spec=[x.text() for x in card.walk() if x.tag=='li' and 0<len(x.text())<180]
             specs=' / '.join(spec)[:800]
         item={'id':key,'merchant':merchant,'pid':pid,'name':name,'region':'','price':price,'specs':specs,'traffic':'','url':url,'source':base,'kind':'unclassified','note':'Official public catalogue; no cross-location availability inferred.'}
+        if catalog_quality.non_vps(item):continue
         old=links.get(key)
         if old:
             if old[1]!=st:st='unknown'
@@ -324,19 +326,26 @@ class ProductDetails(Adapter):
                 self.e.health(self.health_name,'error',f'{type(ex).__name__}: {ex}');delay=max(self.interval,min(delay*2,3600),getattr(ex,'retry',0))
             self.e.stop.wait(delay)
     def snapshot(self):
-        candidates=[]
+        by_link=defaultdict(list)
         for r in self.e.products():
-            if r['merchant']!=self.merchant or not r.get('url'):continue
+            if r['merchant']!=self.merchant or not r.get('url') or r.get('kind')=='historical':continue
             link=product_link(r['url'],self.merchant,self.hosts)
-            if link and link[0]==r['id']:candidates.append((r,link[2]))
-        if not candidates:return '等待可识别的官方商品地址'
+            if not link:continue
+            pid=str(r.get('pid') or '')
+            # A source-local slug is an exact public product identity. If the
+            # catalogue already knows its numeric PID, keep that local ID.
+            if link[0]==r['id'] or (not link[1] and pid.isdigit() and r['id']==self.merchant+':'+pid):
+                by_link[link[0]].append((r,link[2],link[0]))
+        candidates=[items[0] for items in by_link.values() if len(items)==1]
+        conflicts=sum(len(items)>1 for items in by_link.values())
+        if not candidates:return f'等待唯一官方商品地址；{conflicts} 个身份冲突'
         n=min(len(candidates),env_int('DETAIL_MAX_PRODUCTS',12,1));start=self.index%len(candidates);selected=(candidates+candidates)[start:start+n];self.index+=n;valid=0;attempted=0;errors=[]
-        for r,url in selected:
+        for r,url,expected_key in selected:
             if attempted and self.e.stop.wait(self.gap):break
             attempted+=1
             try:
                 code,h,body,final=self.e.merchant_get(self.merchant,url,{'Accept':'text/html','Cache-Control':'no-cache'},timeout=20,allowed_hosts=self.hosts)
-                st=detail_state(body.decode('utf-8',errors='replace'),final,self.merchant,r['id'],self.hosts) if code==200 else 'unknown'
+                st=detail_state(body.decode('utf-8',errors='replace'),final,self.merchant,expected_key,self.hosts) if code==200 else 'unknown'
                 now=int(time.time());ttl=max(self.e.ttl,self.interval*2);ts=direct_time(h,now,ttl)
                 with self.e.core.db() as c:
                     c.execute('BEGIN IMMEDIATE')
@@ -348,7 +357,7 @@ class ProductDetails(Adapter):
         if not valid:
             if errors and len(errors)==attempted:raise errors[-1]
             raise ValueError(f'{attempted} detail pages; no explicit product stock signal; {len(errors)} errors')
-        return f'{valid}/{attempted} 商品详情有明确库存；{len(candidates)} 个候选；{len(errors)} 页异常'
+        return f'{valid}/{attempted} 商品详情有明确库存；{len(candidates)} 个候选；{conflicts} 个身份冲突；{len(errors)} 页异常'
 
 
 def get_field(obj,path):
