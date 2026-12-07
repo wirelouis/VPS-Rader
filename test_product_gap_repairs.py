@@ -97,3 +97,26 @@ class GapRepairs(unittest.TestCase):
         self.assertEqual(product_specs(p)['traffic_gb'],1024)
         self.assertIsNone(product_specs(dict(p,specs='vps-2025-model3'))['traffic_gb'])
         self.assertIsNone(product_specs(dict(p,region='FR'))['traffic_gb'])
+
+
+    def test_exact_marketing_metadata_does_not_touch_stock(self):
+        html='<a href="https://vps.hosting/?action=add&amp;cmd=cart&amp;id=148">NRT Starter 2 CPU cores 1 GB memory 20 GB NVMe 1 TB transfer 1 Gbps port</a>'
+        rows=discovery.official_metadata_rows(html,'https://v.ps/locations/tokyo/','vps',{'v.ps','vps.hosting'})
+        self.assertEqual(rows,{'vps:148':dict(cpu=2,ram_mb=1024,disk_gb=20,port_mbps=1000,traffic_gb=1024)})
+        with tempfile.TemporaryDirectory() as d,patch.object(app,'DB',d+'/test.db'):
+            app.init();e=app.ENGINE;now=int(time.time())
+            row=dict(id='vps:148',merchant='vps',name='NRT Starter',kind='regular',pid='148',specs='2C1G20GB',traffic='1TB')
+            with app.db(write=True) as c:
+                e.ingest(c,'stockping',row,'test-vps-148','out',now-1,now)
+                self.assertEqual(discovery.apply_official_metadata(c,'vps',rows,'https://v.ps/locations/tokyo/',now),1)
+                self.assertEqual(discovery.apply_official_metadata(c,'vps',{'vps:999999':rows['vps:148']},'https://v.ps/locations/tokyo/',now),0)
+            p=next(p for p in app.products() if p['id']==row['id'])
+            self.assertEqual(catalog_display.product_specs(p)['bandwidth_mbps'],1000)
+            self.assertEqual(p['status'],'out')
+
+    def test_spartan_marketing_row_metadata(self):
+        html='<div><p>1024MB Memory / 25GB NVMe Disk Space / 2000GB Transfer @ 10Gb/s / 1 vCore Processor</p><a href="https://billing.spartanhost.net/cart.php?a=add&amp;pid=317">Dallas</a></div>'
+        rows=discovery.official_metadata_rows(html,'https://spartanhost.org/vps','spartanhost',{'spartanhost.org','billing.spartanhost.net'})
+        self.assertEqual(rows['spartanhost:317']['ram_mb'],1024)
+        self.assertEqual(rows['spartanhost:317']['traffic_gb'],2000)
+        self.assertEqual(rows['spartanhost:317']['port_mbps'],10000)

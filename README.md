@@ -188,3 +188,5 @@ DediOne 详情页：仅精确商品 slug 跳转到同一商家、完整套餐名
 
 #### 配置参考补全（2026-12-07）
 仅对 HostDare 官方商品路径/PID 与名称精确匹配的 22 款套餐，以及 OVH 2027 VPS-1 至 VPS-4 在 SG/AU/YNM 的全速月流量使用官方目录参考；参考值不代表库存，不覆盖已有冲突配置。OVH 旧款及历史套餐未作推断。解析结果附 `reference_url`。SpartanHost 的明确位置式配置和速率单位、DediOne 的 Unmetered Monthly Transfer 通过解析修复。
+
+V.PS 每小时读取官方地点页，仅按订单 ID 更新现有商品的缺失配置；SpartanHost 公开介绍页也按确切 PID/已验证别名补全。既不从介绍页读取库存，也不生成新商品。字段来源保存在 `spec_metadata`，已有配置不一致时跳过。

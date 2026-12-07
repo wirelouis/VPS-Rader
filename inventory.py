@@ -696,7 +696,7 @@ class Engine:
             if key=='cubecloud':
                 self.invalidate_merchant('official',key);self.invalidate_merchant('detail',key)
                 continue
-            if entry['adapter'] not in ('whmcs','links','table') or not entry['pages']:continue
+            if (entry['adapter'] not in ('whmcs','links','table') and key!='vps') or not entry['pages']:continue
             adapter=OfficialStore(self,key);self.adapters.append(adapter)
             if not env_bool('DISCOVERY_ENABLED',True) or key in self.config.get('disabled_merchants',[]):
                 self.health(adapter.health_name,'disabled','官方目录发现未启用');self.invalidate_merchant('official',key);self.invalidate_merchant('detail',key);continue

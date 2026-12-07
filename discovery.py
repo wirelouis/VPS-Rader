@@ -400,11 +400,72 @@ def matrix_rows(html,base):
     if len({x[0]['id'] for x in result})!=len(result):raise ValueError('ambiguous MatrixIDC rows')
     return result
 
+
+def official_metadata_rows(html,base,merchant,hosts):
+    from catalog_display import product_specs,structured_spec
+    tree=Tree(html)
+    found={};conflicts=set()
+    fields=('cpu','ram_mb','disk_gb','bandwidth_mbps','traffic_gb')
+    for a in tree.root.walk():
+        if a.tag!='a' or not a.attrs.get('href'):continue
+        url=urllib.parse.urljoin(base,a.attrs['href'])
+        if not allowed_url(url,hosts):continue
+        if merchant=='vps':
+            u=urllib.parse.urlsplit(url);q=dict(urllib.parse.parse_qsl(u.query))
+            if u.hostname!='vps.hosting' or u.path not in ('/','/index.php') or q.get('action')!='add' or q.get('cmd')!='cart' or not q.get('id','').isdigit():continue
+            key='vps:'+q['id']
+            raw=a.text()
+            if len(raw)>800 or not all(re.search(x,raw,re.I) for x in (r'\bCPU cores?\b',r'\bmemory\b',r'\btransfer\b',r'\bport\b')):continue
+            s=product_specs({'specs':raw})
+        elif merchant=='spartanhost':
+            link=product_link(url,merchant,hosts)
+            if not link:continue
+            key=link[0];s=None;node=a.parent
+            for _ in range(7):
+                if not node or node.tag in ('body','html',''):break
+                raw=node.text()
+                if len(raw)>1800:break
+                if all(re.search(x,raw,re.I) for x in (r'\b(?:RAM|Memory)\b',r'\b(?:Disk|HDD|SSD|NVMe)\b',r'\bTransfer\b',r'\bvCores?\b')):
+                    candidate=product_specs({'specs':raw})
+                    if all(candidate.get(k) is not None for k in fields):
+                        s=candidate;break
+                node=node.parent
+            if s is None:continue
+        else:continue
+        if any(s.get(k) is None for k in fields):continue
+        spec=structured_spec(dict(cpu=s['cpu'],ram_mb=s['ram_mb'],disk_gb=s['disk_gb'],port_mbps=s['bandwidth_mbps'],traffic_gb=s['traffic_gb']))
+        if key in found and found[key]!=spec:conflicts.add(key)
+        found[key]=spec
+    return {key:spec for key,spec in found.items() if key not in conflicts}
+
+def apply_official_metadata(c,merchant,rows,source,now):
+    from catalog_display import product_specs,structured_spec,specs_for
+    count=0
+    for key,fields in rows.items():
+        old=c.execute('SELECT payload FROM products WHERE id=?',(key,)).fetchone()
+        if not old:continue
+        p=json.loads(old[0])
+        if p.get('merchant')!=merchant or p.get('kind')=='historical' or ':archive:' in key:continue
+        typed=structured_spec(p.get('spec_structured'))
+        raw=specs_for(str(p.get('name') or ''),str(p.get('specs') or ''),str(p.get('traffic') or ''))
+        known=product_specs(p)
+        if known.get('traffic_unlimited') or raw.get('traffic_unlimited'):continue
+        if any(typed.get(k) not in (None,'',v) or raw.get('bandwidth_mbps' if k=='port_mbps' else k) not in (None,'',v) or known.get('bandwidth_mbps' if k=='port_mbps' else k) not in (None,'',v) for k,v in fields.items()):continue
+        updates={k:v for k,v in fields.items() if known.get('bandwidth_mbps' if k=='port_mbps' else k) in (None,'') and typed.get(k) in (None,'')}
+        if not updates:continue
+        p['spec_structured']={**(p.get('spec_structured') or {}),**updates}
+        meta=dict(p.get('spec_metadata') or {})
+        meta.update({k:{'source':source,'checked_at':now} for k in updates})
+        p['spec_metadata']=meta
+        c.execute('UPDATE products SET payload=? WHERE id=?',(json.dumps(p,ensure_ascii=False),key));count+=1
+    return count
+
 class OfficialStore(Adapter):
     """One independent worker per merchant. Catalogue and live coverage reported separately."""
     def __init__(self,e,merchant):
         super().__init__(e,'official',env_int('DISCOVERY_INTERVAL',300,180));self.merchant=merchant;self.entry=REGISTRY[merchant];self.hosts=hosts_for(merchant);self.gap=env_int('DISCOVERY_GAP',10,6);self.limit=max(env_int('DISCOVERY_MAX_PAGES',12,1),24 if merchant in ('lisahost','racknerd','rfchost','lightlayer','nosla') else 12);self.health_name='official.'+merchant
         self.category_queue=deque();self.category_seen=set();self.last_valid=0
+        if merchant=='vps':self.interval=max(self.interval,3600);self.limit=max(self.limit,len(self.entry['pages']))
     def loop(self):
         delay=self.interval
         while not self.e.stop.is_set():
@@ -434,6 +495,11 @@ class OfficialStore(Adapter):
                 if code!=200 or not allowed_url(final,self.hosts):raise ValueError('unexpected response or redirect')
                 if headers.get('Content-Type') and 'html' not in headers['Content-Type'].lower():raise ValueError('not HTML')
                 html=body.decode('utf-8',errors='replace')
+                if self.merchant=='vps' or (self.merchant=='spartanhost' and urllib.parse.urlsplit(final).hostname in ('spartanhost.org','www.spartanhost.org')):
+                    metadata=official_metadata_rows(html,final,self.merchant,self.hosts)
+                    with self.e.core.db(write=True) as c:
+                        apply_official_metadata(c,self.merchant,metadata,final,int(time.time()))
+                    total+=len(metadata);success+=1;continue
                 if self.entry['adapter']=='table':rows=matrix_rows(html,final);groups=[]
                 elif self.merchant=='evoxt':rows=evoxt_rows(html,final);groups=[]
                 elif self.merchant=='nosla':rows,groups=nosla_rows(html,final,self.hosts)

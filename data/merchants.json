@@ -385,8 +385,17 @@
     "name": "V.PS",
     "aggregate": true,
     "pages": [
-      "https://v.ps/products/cloud-kvm-vps/",
-      "https://v.ps/vps/"
+      "https://v.ps/locations/singapore/",
+      "https://v.ps/locations/tokyo/",
+      "https://v.ps/locations/osaka/",
+      "https://v.ps/locations/hong-kong/",
+      "https://v.ps/locations/sydney/",
+      "https://v.ps/locations/amsterdam/",
+      "https://v.ps/locations/frankfurt/",
+      "https://v.ps/locations/london/",
+      "https://v.ps/locations/duesseldorf/",
+      "https://v.ps/locations/tallinn/",
+      "https://v.ps/locations/san-jose/"
     ],
     "hosts": [
       "v.ps",
@@ -396,7 +405,7 @@
     "adapter": "aggregate",
     "evidence": "reported_aggregate_list",
     "live_verified": false,
-    "note": "Official plan catalogue and order links identified; no explicit stock field established. Aggregate remains runtime stock source."
+    "note": "Official location cards enrich only existing exact product IDs. Aggregate remains runtime stock source."
   },
   {
     "id": "vps.taxi",
@@ -530,7 +539,8 @@
     "pages": [
       "https://billing.spartanhost.net/store/cmin2-premium-kvm-vps-seattle",
       "https://billing.spartanhost.net/",
-      "https://spartanhost.org/vps"
+      "https://spartanhost.org/vps",
+      "https://billing.spartanhost.net/store/storage-kvm-vps-dallas"
     ],
     "hosts": [
       "billing.spartanhost.net",
