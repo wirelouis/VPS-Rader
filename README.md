@@ -141,3 +141,7 @@ docker compose exec -T radar cat /tmp/radar-live.json > radar-live.json
 公共 Bot 第一阶段：部署者仍只配置一个 `TG_BOT_TOKEN`；启动通过 getMe 自动识别用户名。`TG_MODE=legacy` 保留既有访问策略，显式 `TG_MODE=public` 开放访问（设置白名单仍会限制），`TG_MODE=private` 仅允许白名单。建议部署 HTTPS 并设置 `RADAR_PUBLIC_URL=https://你的域名`，公开网页连接使用独立的浏览器凭证、Telegram 确认和 HttpOnly 7 日 Cookie；传统配对码作为兼容入口。用户可在 Bot 内选择商家、管理订阅、测试消息，也可在网页使用配置下限和 AND/OR 关键词条件。库存判定和发送前复核仍保持原逻辑。未配置真实 Bot 时仅执行模拟回归，不发送真实通知。
 
 真实目录审计追加：ByteVirt [土耳其](https://bytevirt.com/store/vps-tr-kvm) / [日本](https://bytevirt.com/store/vps-jp-kvm) / [台湾 ISP](https://bytevirt.com/store/tw-isp-vps)、GreenCloud [BudgetKVMCA-2/3](https://greencloudvps.com/billing/store/budget-kvm-sale) 的 Toronto，V.PS Tallinn、HongKong、New-Jersey、机房商品 slug 等实际漏判样本。多地可选或没有可靠地区的套餐不虚构机房。订阅页面商家、地区和线路支持下拉选择及可移除多选标签；单品订阅仍需用户确认；连接请求可在同一浏览器标签页刷新恢复，Telegram 连接凭证不进入 URL。公开 HTTP 端点使用一次性双凭证、频率限制、7 天 HttpOnly 会话；公网部署必须启用 HTTPS。新增多用户与授权回归测试。
+
+### 1.1.0-rc.2 · 线路覆盖口径修订
+
+三网优化表示产品系列面向电信、联通、移动三个网络提供优化接入（可以共享优质回程，也可以各走不同线路），不等于三网各自优化或实际测速保证。三网直连仅描述路由方向，不自动算作三网优化。新增独立快捷筛选；已有三网优化订阅自动使用新口径。`network_profiles.py` 保留按商家、精确产品系列/机房、公开证据来源和证据类型的规则，避免泛化单一线路、普通 BGP 或营销词。证据截至 2026-12-07；第三方测评/目录是分类依据，不是本站实时测量。包括 BWH DC6/DC9/Box/东京/阿姆斯特丹、DMIT Pro 和 LAX EB、VMISS TRI/洛杉矶 9929/CMIN2/CN2、DataWave LAX Premium、VMRack L2/L3、Panstar 指定系列、Zgo LA Optimised、GoMami LAX/JPN Pulse。BWH 具体可选机房不因 E-Commerce 套餐名直接判为优化，未选机房的明确可迁移计划显示“可选三网优化”；已知普通机房排除。DataWave LAX Premium 只确认覆盖，不宣称当前所有节点都走完全相同的三条线路；DMIT HKG EB、DataWave JP Pro 等缺乏充分三网证据暂不扩大归类。库存真值、报价、产品 ID 和订阅数据库不改。实证审计逐商家比较并列出命中规则、未确认机房与各自优化数量。

@@ -13,14 +13,18 @@ def main():
         rows=app.products();baseline={}
         if len(sys.argv)>1:
             spec=importlib.util.spec_from_file_location('baseline_display',sys.argv[1]);old=importlib.util.module_from_spec(spec);spec.loader.exec_module(old)
-            before=[old.decorate(p)['display'] for p in rows];baseline={'tri':sum('三网优化' in x['route_labels'] for x in before),'missing':sum(not x['country'] for x in before)}
-        tri=collections.Counter();missing=collections.defaultdict(list);other=collections.Counter();labels=collections.Counter()
+            before=[old.decorate(p)['display'] for p in rows];baseline={'tri':sum('三网优化' in x['route_labels'] for x in before),'missing':sum(not x['country'] for x in before),'by_merchant':dict(collections.Counter(p['merchant'] for p,x in zip(rows,before) if '三网优化' in x['route_labels']))}
+        tri=collections.Counter();separate=collections.Counter();rules=collections.Counter();selectable=0;missing=collections.defaultdict(list);other=collections.Counter();labels=collections.Counter()
         for p in rows:
             d=p['display'];labels.update(d['route_labels'])
             if '三网优化' in d['route_labels']:tri[p['merchant']]+=1
+            if '三网各自优化' in d['route_labels']:separate[p['merchant']]+=1
+            if d.get('route_scope')=='selectable':selectable+=1
+            profile=catalog_display.route_profile(p)
+            if profile:rules[profile['id']]+=1
             if not d['country']:missing[p['merchant']].append({k:p.get(k) for k in ('name','region','region_raw','route','route_raw','category','url','specs')})
             elif d['region_group']=='OTHER':other[d['country']]+=1
-        print('CATALOG_AUDIT '+json.dumps({'total':len(rows),'baseline':baseline,'tri':dict(tri),'routes':dict(labels),'other':dict(other),'missing':{k:len(v) for k,v in missing.items()}},ensure_ascii=False),flush=True)
+        print('CATALOG_AUDIT '+json.dumps({'total':len(rows),'baseline':baseline,'tri':dict(tri),'separate':dict(separate),'selectable':selectable,'profiles':dict(rules),'routes':dict(labels),'other':dict(other),'missing':{k:len(v) for k,v in missing.items()}},ensure_ascii=False),flush=True)
         # Group by actual merchant category/route and keep the family names visible.
         groups=collections.defaultdict(list)
         for p in rows:

@@ -1,5 +1,6 @@
 """Presentation only: preserve original identity, stock, raw text and prices."""
 import re,unicodedata,urllib.parse
+import network_profiles
 from functools import lru_cache
 
 NUM=r'(\d+(?:\.\d+)?)'
@@ -68,12 +69,12 @@ def specs_for(name,specs,traffic):
 
 NETWORKS=[
  ('CN2 GIA',r'CN2[\s._-]*GIA(?:[- ]?E)?'),('CN2 GT',r'CN2[\s._-]*GT'),
- ('CMIN2',r'CMIN[\s._-]*2'),('9929',r'(?:AS[\s._-]*)?9929'),('4837',r'(?:AS[\s._-]*)?4837'),
+ ('CMIN2',r'CMI(?:N)?[\s._-]*2'),('9929',r'(?:AS[\s._-]*)?9929'),('4837',r'(?:AS[\s._-]*)?4837'),
  ('CUGVIP',r'CUGVIP'),('CUII',r'CUII'),('CTGNet',r'CTG[\s._-]*NET'),
  ('AS4809',r'AS[\s._-]*4809'),('AS10099',r'AS[\s._-]*10099'),('AS4134',r'AS[\s._-]*4134'),('AS58453',r'AS[\s._-]*58453'),('AS58807',r'AS[\s._-]*58807'),
- ('CMI',r'CMI(?!N)'),('IIJ',r'IIJ'),('SoftBank',r'SOFT[\s._-]*BANK'),('NTT',r'NTT'),('PCCW',r'PCCW'),('HGC',r'HGC'),('HKT',r'HKT'),('HKBN',r'HKBN'),
+ ('CMI',r'CMI(?!N|[\s._-]*2)'),('IIJ',r'IIJ'),('SoftBank',r'SOFT[\s._-]*BANK'),('NTT',r'NTT'),('PCCW',r'PCCW'),('HGC',r'HGC'),('HKT',r'HKT'),('HKBN',r'HKBN'),
  ('HiNet',r'HI[\s._-]*NET'),('APOL',r'APOL'),('GTT',r'GTT'),('Cogent',r'COGENT'),('NetLab',r'NET[\s._-]*LAB'),
- ('IPLC',r'IPLC'),('IEPL',r'IEPL'),('BGP',r'BGP'),('三网优化',r'三[网網]\s*(?:[优優]化|精品|直[连連]|高速|CN2)|电联移全优化|三大[运营營商]+\s*[优優]化|three[- ](?:carrier|network)[- ](?:optimized|optimization)'),
+ ('IPLC',r'IPLC'),('IEPL',r'IEPL'),('BGP',r'BGP'),('三网优化',r'三[网網]\s*(?:(?:各自|分别|分別|双[程向]|雙[程向]|回程|去程|直[连連])?\s*[优優]化|精品|(?:回程|统一|統一|同走|均走|全走)?\s*(?:CN2(?:[\s._-]*GIA)?|9929|CMIN?2|CMI|SoftBank|IIJ))|[电電][联聯]移\s*(?:全)?[优優]化|三大[运营營商]+\s*[优優]化|three[- ](?:carrier|network)[- ](?:optimized|optimization)'),('三网各自优化',r'三[网網]\s*(?:各自|分别|分別)\s*[优優]化'),('三网直连',r'三[网網]\s*直[连連]'),
  ('电信直连',r'电信直[连連]|電信直連'),('联通直连',r'[联聯]通直[连連]'),('移动直连',r'移动直[连連]|移動直連'),
  ('双ISP',r'[双雙]\s*ISP|DUAL[\s._-]*ISP'),('家宽',r'家[宽寬]|住宅\s*(?:IP|线路|線路)?|RESIDENTIAL'),
  ('国际线路',r'(?<![A-Za-z])(?:GLOBAL|INTL|INTERNATIONAL)(?![A-Za-z])|国际线路|國際線路'),('普通线路',r'普通[线線]路'),('CN2',r'CN2(?![\s._-]*(?:GIA|GT))')]
@@ -218,25 +219,19 @@ def product_group(p):
     except (TypeError,ValueError):slug=leaf=''
     return ' / '.join(str(x) for x in (p.get('category'),p.get('route_raw'),p.get('route'),slug,leaf) if x)
 
+def route_profile(p):
+    return network_profiles.resolve(str(p.get('merchant') or ''),clean(p.get('name')),product_group(p),str(p.get('url') or ''),str(p.get('region_raw') or p.get('region') or ''))
+
 def networks_for(p):
     labels=list(route_labels(str(p.get('name') or ''),str(p.get('route') or ''),str(p.get('route_raw') or '')))
     m=p.get('merchant');n=clean(p.get('name'));group=product_group(p)
-    # Scope all family aliases to the merchant. Never infer from "TRI" or "PRO" alone.
-    # VMISS: https://app.vmiss.com/store/jp-tokyo-tri?language=chinese
-    # https://app.vmiss.com/store/us-los-angeles-tri?language=chinese
-    if m=='vmiss' and (re.search(r'^(?:JP[. -](?:TKY|TYO)|US[. -]LA)[. -]TRI(?:[. -]|$)',n,re.I) or re.search(r'(?<![\w])(?:jp-tokyo|us-los-angeles)-tri(?:-dc2)?(?![\w])',group,re.I)):
-        labels.append('三网优化')
-    # PPFlight public status: LIFT, GLIDE and CN2 are the three-network
-    # families; GLOBAL is international. Do not apply to another provider.
-    if m=='ppflight':
-        if re.search(r'(?<![A-Za-z0-9])(?:LIFT|GLIDE)(?![A-Za-z0-9])',n,re.I) or re.search(r'^CN2(?:[ ._-]|$)',n,re.I):labels.append('三网优化')
-        elif re.search(r'(?<![A-Za-z0-9])GLOBAL(?![A-Za-z0-9])',n,re.I):labels.append('国际线路')
-    # DMIT official cloud instance tiers: Pro=Premium CN2 GIA;
-    # EB=Eyeball, T1=Tier 1, never classify EB/T1 as premium tri-network.
-    if m=='dmit':
-        if re.search(r'^(?:LAX|HKG|TYO)[.](?:(?:AN|AS)\d+[.])?Pro[.]',n,re.I):labels.append('CN2 GIA')
-        elif re.search(r'^(?:LAX|HKG|TYO)[.](?:(?:AN|AS)\d+[.])?T1[.]',n,re.I):labels.append('国际线路')
-    # Category-specific route names published by ByteVirt and VMISS.
+    # Include actual provider category descriptions without promoting bare IDs.
+    for x in route_labels('',str(p.get('category') or ''),''):
+        if x not in labels:labels.append(x)
+    if m=='ppflight' and re.search(r'(?<![A-Za-z0-9])GLOBAL(?![A-Za-z0-9])',n,re.I):
+        labels.append('国际线路')
+    if m=='dmit' and re.search(r'^(?:LAX|HKG|TYO)[.](?:(?:AN|AS)\d+[.])?T1[.]',n,re.I):
+        labels.append('国际线路')
     if m=='bytevirt':
         if re.search(r'\bla9929\b',group,re.I):labels.append('9929')
         if re.search(r'\bla4837\b',group,re.I):labels.append('4837')
@@ -246,19 +241,33 @@ def networks_for(p):
     if m=='saltyfish':
         category=str(p.get('category') or p.get('route_raw') or p.get('route') or '').casefold()
         mapped=SALTYFISH_ROUTES.get(category,())
-        # Avoid overriding inconsistent explicit directory labels.
         if not labels or all(x in mapped for x in labels):labels=list(dict.fromkeys([*labels,*mapped]))
-    # A declared AS number inside a full network description is meaningful,
-    # unlike a generic feature "BGP Sessions Available" in a sales description.
+    # Only extract explicit network claims from specs, not feature advertisements.
     s=clean(p.get('specs'))
-    if re.search(r'China\s+(?:Direct\s+)?Optimized|大陆优化|大陸優化|线路[:：]|線路[:：]',s,re.I):
+    if re.search(r'China\s+(?:Direct\s+)?Optimized|大陆优化|大陸優化|线路[:：]|線路[:：]|三[网網]',s,re.I):
         for v in route_labels('',s,''):
-            if v in ('CN2 GIA','CN2 GT','CMIN2','9929','4837','AS4809','AS10099','AS4134','AS58453','CUII','CUGVIP') and v not in labels:labels.append(v)
-    # Explicit three premium carrier families in one advertised route qualify.
-    # Bare CN2, BGP, CMI, 4837 or a single carrier do not imply tri-network.
-    labels=list(dict.fromkeys(labels))
-    if {'CN2 GIA','CN2 GT','AS4809','CTGNet','电信直连'} & set(labels) and {'9929','CUII','CUGVIP','AS10099','联通直连'} & set(labels) and {'CMIN2','AS58807','移动直连'} & set(labels):
-        labels.append('三网优化')
+            if v in ('CN2 GIA','CN2 GT','CMIN2','CMI','9929','4837','AS4809','AS10099','AS4134','AS58453','AS58807','CUII','CUGVIP','三网优化','三网各自优化','三网直连') and v not in labels:labels.append(v)
+    profile=route_profile(p)
+    if profile:
+        if profile['suppress_family_line']:
+            labels=[x for x in labels if x not in ('CN2','CN2 GIA','CN2 GT','三网优化','三网各自优化','三网直连')]
+        labels.extend(profile['labels'])
+    # A coverage claim and a carrier technology are different dimensions.
+    # Three distinct named premium backbones in ONE non-alternative route
+    # description can establish the stronger combination. Do not infer from
+    # three arbitrary AS numbers, CN2 GT, or a shared 9929/CMI route.
+    claim=' / '.join(map(clean,(p.get('route'),p.get('route_raw'),p.get('category'),n)))
+    for desc in (p.get('route'),p.get('route_raw'),p.get('category')):
+        text=clean(desc)
+        if re.search(r'\bor\b|可选|可選|任选|任選|或者|不[是含]|无[优優]化|無[优優]化',text,re.I):continue
+        direct=set(route_labels('',text,''))
+        if {'CN2 GIA','CTGNet'} & direct and {'9929','CUII','CUGVIP','AS10099'} & direct and {'CMIN2','AS58807'} & direct:
+            labels.extend(('三网优化','三网各自优化'));break
+    if '三网各自优化' in labels:labels.append('三网优化')
+    if re.search(r'(?:非|不保证|不保證|不支持|无|無)\s*三[网網](?:各自|回程|双程)?\s*[优優]化|三[网網]\s*(?:无|無|不)[优優]化',claim,re.I):
+        labels=[x for x in labels if x not in ('三网优化','三网各自优化')]
+    # Ordinary direct connectivity is not automatically a premium/optimized claim.
+    if 'CN2 GIA' in labels or 'CN2 GT' in labels:labels=[x for x in labels if x!='CN2']
     return list(dict.fromkeys(labels))
 
 def compact_name(p):
@@ -370,7 +379,7 @@ def decorate(row):
     p=dict(row);n,s,t=map(str,(p.get('name') or '',p.get('specs') or '',p.get('traffic') or ''))
     country,city,code=product_location(p)
     labels=networks_for(p)
-    p['display']={'name':compact_name(p),'specs':dict(specs_for(n,s,t)),'route_labels':list(labels),'country':country,'location':city,'location_code':code,'region_group':country_group(country)}
+    p['display']={'name':compact_name(p),'specs':dict(specs_for(n,s,t)),'route_labels':list(labels),'route_scope':(route_profile(p) or {}).get('scope','fixed'),'country':country,'location':city,'location_code':code,'region_group':country_group(country)}
     return p
 def route_match(term,p):
     q=clean(term).casefold()
@@ -379,7 +388,7 @@ def route_match(term,p):
     # Preserve legacy custom text conditions if not a canonical route.
     if q=='cn2':return any(x.startswith('CN2') for x in labels)
     known={k.casefold() for k,_ in NETWORKS}
-    aliases={'as9929':'9929','as4837':'4837','cn2-gia':'cn2 gia','cn2gia':'cn2 gia','cn2-gt':'cn2 gt','三網優化':'三网优化'}
+    aliases={'as9929':'9929','as4837':'4837','cn2-gia':'cn2 gia','cn2gia':'cn2 gia','cn2-gt':'cn2 gt','三網優化':'三网优化','三網各自優化':'三网各自优化','三網直連':'三网直连','cmi2':'cmin2','as58807':'as58807'}
     q=aliases.get(q,q)
     if q in known:return q in {x.casefold() for x in labels}
     return q in route_search(p)

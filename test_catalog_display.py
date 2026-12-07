@@ -33,7 +33,7 @@ class PresentationTests(unittest.TestCase):
         self.assertEqual(d.decorate({'merchant':'other','name':'Premium','route':'fra-premium'})['display']['route_labels'],[])
     def test_network_region(self):
         p=d.decorate({'merchant':'ppflight','name':'US.LAX02 LIFT S3','route':'CN2-GIA/CUGVIP/CMIN2','region':'US-LAX'})
-        self.assertEqual(p['display']['route_labels'],['CN2 GIA','CMIN2','CUGVIP','三网优化'])
+        self.assertEqual(p['display']['route_labels'],['CN2 GIA','CMIN2','CUGVIP','三网优化','三网各自优化'])
         self.assertEqual(p['display']['country'],'US')
         self.assertTrue(features.match({'route':['cn2 gia']},p))
         self.assertEqual(d.route_labels('Standard','premium-kvm-sale','gd#8'),())
@@ -68,7 +68,7 @@ class RouteAndLocationCoverageTests(unittest.TestCase):
         for p in ({'merchant':'vmiss','name':'JP.TKY.TRI.Basic'}, {'merchant':'vmiss','name':'US.LA.TRI.Core'}, {'merchant':'vmiss','name':'Basic','category':'us-los-angeles-tri-dc2'}, {'merchant':'ppflight','name':'LIFT S2'}, {'merchant':'ppflight','name':'GLIDE S Founder'}, {'merchant':'other','name':'Plan','route':'CN2-GIA / AS9929 / CMIN2'}, {'merchant':'other','name':'Plan','route':'三网精品'}):
             self.assertIn('三网优化',d.decorate(p)['display']['route_labels'],p)
             self.assertTrue(features.match({'route':['三网优化']},p),p)
-        for p in ({'merchant':'other','name':'TRI.Basic'}, {'merchant':'other','name':'LIFT S2'}, {'merchant':'vmiss','name':'US.LA.CMIN2.Basic'}, {'merchant':'ppflight','name':'GLOBAL S1'}, {'merchant':'other','name':'Plan','route':'CN2 GIA / 9929'}, {'merchant':'dmit','name':'LAX.AS3.T1.TINY'}):
+        for p in ({'merchant':'other','name':'TRI.Basic'}, {'merchant':'other','name':'LIFT S2'}, {'merchant':'ppflight','name':'GLOBAL S1'}, {'merchant':'other','name':'Plan','route':'CN2 GIA / 9929'}, {'merchant':'dmit','name':'LAX.AS3.T1.TINY'}):
             self.assertFalse(features.match({'route':['三网优化']},p),p)
         self.assertFalse(features.match({'route':['cmi']},{'merchant':'other','route':'CMIN2'}))
         self.assertTrue(features.match({'route':['cn2-gia']},{'merchant':'dmit','name':'LAX.Pro.WEE'}))
@@ -92,3 +92,77 @@ class RouteAndLocationCoverageTests(unittest.TestCase):
             ({'merchant':'666clouds','name':'美西原生IP双ISP /CU4837/G口'},'US')]
         for p,code in samples:self.assertEqual(d.decorate(p)['display']['location_code'],code,p)
         self.assertEqual(d.decorate({'merchant':'bwh','name':'THE PLAN'})['display']['location'],'')
+
+class CoverageProfileTests(unittest.TestCase):
+    def test_evidence_scoped_families(self):
+        examples=[
+          ('bwh','The DC9 Plan','',True),
+          ('bwh','The DC6 Plan','',False),
+          ('bwh','MEGABOX-PRO','',True),
+          ('bwh','MINIBOX','',False),
+          ('bwh','The Amsterdam Plan','',True),
+          ('bwh','The Tokyo Plan v2','',False),
+          ('bwh','SPECIAL 40G KVM PROMO V5 - CN2 GIA ECOMMERCE Los Angeles Coresite LA2','',True),
+          ('bwh','SPECIAL 40G KVM PROMO V5 - HONG KONG CN2 GIA Hong Kong Equinix HK2','',False),
+          ('dmit','LAX.AN5.Pro.MINI','',False),
+          ('dmit','LAX.EB.CORONA','',False),
+          ('dmit','HKG.AS3.Pro.STARTER','',False),
+          ('dmit','TYO.AS3.Pro.TINY','',False),
+          ('vmiss','US.LA.TRI.Basic','',True),
+          ('vmiss','US.LA.TRI.DC2.Basic','',False),
+          ('vmiss','US.LA.9929.Basic','',False),
+          ('vmiss','US.LA.CMIN2.Basic','',False),
+          ('vmiss','US.LA.CN2.Basic','',False),
+          ('datawave','美国 A1 LAX Premium 4T','c57',False),
+          ('vmrack','L3.VPS.2C2G.Base','',True),
+          ('vmrack','L2.VPS.2C4G.Base','',False),
+          ('panstar','DE Pro DEPro.LC Mini','p21',False),
+          ('panstar','LAX Premium DC2 LAXPre.DC2 Nano','p36',False),
+          ('zgovps','Los Angeles AMD Optimised VPS - Specials - Starter','special-offer',False),
+          ('gomami','LAX.Pulse.Nano','lax-pulse',False)]
+        for m,n,g,separate in examples:
+            p={'merchant':m,'name':n,'category':g}
+            labels=d.decorate(p)['display']['route_labels']
+            self.assertIn('三网优化',labels,p)
+            self.assertEqual('三网各自优化' in labels,separate,p)
+            self.assertTrue(features.match({'route':['三网优化']},p),p)
+            self.assertEqual(features.match({'route':['三网各自优化']},p),separate,p)
+            profile=d.route_profile(p)
+            self.assertTrue(profile and profile['sources'],p)
+    def test_shared_optimized_not_necessarily_separate(self):
+        for text in ('三网CN2 GIA','三网回程9929','三网CMIN2','三网回程优化','电联移优化'):
+            p={'merchant':'other','name':'Plan','route':text}
+            self.assertTrue(d.route_match('三网优化',p),text)
+            self.assertFalse(d.route_match('三网各自优化',p),text)
+        p={'merchant':'other','name':'Plan','route':'CN2 GIA / 9929 / CMI2'}
+        self.assertTrue(d.route_match('三网各自优化',p))
+        self.assertTrue(d.route_match('cmin2',p))
+        self.assertFalse(d.route_match('cmi',p))
+    def test_negative_and_migratable(self):
+        for p in [
+          {'merchant':'dmit','name':'LAX.AN5.T1.V2C2G'},
+          {'merchant':'dmit','name':'HKG.AS3.EB.STARTERv2'},
+          {'merchant':'datawave','name':'香港 A1 HK STD 1T'},
+          {'merchant':'other','name':'LAX Premium'},
+          {'merchant':'other','name':'MegaBox-Pro'},
+          {'merchant':'bwh','name':'MINICHICKEN'},
+          {'merchant':'bwh','name':'THE CHICKEN'},
+          {'merchant':'vmiss','name':'CN.HK.BGP.Basic'},
+          {'merchant':'vmiss','name':'JP.OSA.IIJ.Basic'},
+          {'merchant':'panstar','name':'LAX Lite LAXLite Mini','category':'p40'},
+          {'merchant':'vmrack','name':'L1.VPS.2C2G.Base'},
+          {'merchant':'other','name':'Plan','route':'CN2 GIA'},
+          {'merchant':'other','name':'Plan','route':'9929'},
+          {'merchant':'other','name':'Plan','route':'CN2 GT / 9929 / CMIN2'},
+          {'merchant':'other','name':'Plan','route':'CN2 GIA or 9929 or CMIN2'},
+          {'merchant':'other','name':'Plan','route':'不保证三网优化'},
+          {'merchant':'other','name':'Plan','route':'三网直连'},
+          {'merchant':'bwh','name':'SPECIAL 1280G KVM PROMO V5 - CN2 GIA ECOMMERCE HIBW 15T Dubai Equinix DX1','route':'CN2 GIA E','url':'https://bandwagonhost.com/cart.php?a=add&pid=160&configoption%5B17%5D=149'},
+          {'merchant':'bwh','name':'SPECIAL 40G KVM PROMO V5 - CN2 GIA ECOMMERCE New York Coresite NY1','route':'CN2 GIA E','url':'https://bandwagonhost.com/cart.php?a=add&pid=160&configoption%5B17%5D=145'}]:
+            self.assertFalse(d.route_match('三网优化',p),p)
+        p={'merchant':'bwh','name':'CN2 GIA-E 10G'}
+        self.assertTrue(d.route_match('三网优化',p))
+        self.assertEqual(d.decorate(p)['display']['route_scope'],'selectable')
+        p={'merchant':'other','route':'三网直连'}
+        self.assertTrue(d.route_match('三网直连',p))
+        self.assertFalse(d.route_match('三网优化',p))

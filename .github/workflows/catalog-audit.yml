@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [public-bot-catalog]
-    paths: ['catalog_display.py','tools/audit-catalog-live.py','.github/workflows/catalog-audit.yml']
+    paths: ['catalog_display.py','network_profiles.py','tools/audit-catalog-live.py','.github/workflows/catalog-audit.yml']
 permissions:
   contents: read
 jobs:
@@ -19,5 +19,5 @@ jobs:
         with:
           python-version: '3.12'
       - run: |
-          git show e31bb61c00ab425216ba6a75c20b0ee391addace:catalog_display.py > /tmp/baseline_display.py
+          git show 7b0fb66ab1547726b42f74c64346009255ec50e7:catalog_display.py > /tmp/baseline_display.py
           python tools/audit-catalog-live.py /tmp/baseline_display.py
