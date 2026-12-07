@@ -6,6 +6,7 @@ and fields; project normalized data without fabricating missing values.
 import unicodedata
 import functools
 from decimal import Decimal,InvalidOperation
+import math
 import radar_config as policy
 import radar_time as rt
 import registry
@@ -37,7 +38,7 @@ TIME_BASIS_LABELS={'product_observation':'商品级观测','merchant_observation
     'legacy_unspecified':'旧记录（未注明依据）'}
 
 def fold(value):
-    return unicodedata.normalize('NFKC',str(value or '')).casefold().strip()
+    return unicodedata.normalize('NFKC',str(value if value is not None else '')).casefold().strip()
 
 def resolve_alias(c,key):
     """Follow reviewed durable aliases only; never fabricate an identity."""
@@ -112,7 +113,7 @@ def region_dictionary():
 def region_matches(term,p):
     d=p.get('display') or {};q=fold(term);code=region_dictionary().get(q)
     if not q:return True
-    if code in ('EU','OTHER','UNKNOWN'):return d.get('region_group','UNKNOWN')==code
+    if code in ('EU','OTHER','UNKNOWN'):return (d.get('region_group') or 'UNKNOWN')==code
     if code:return code in (d.get('country'),d.get('location_code'))
     return q in d.get('region_search','')
 
@@ -186,7 +187,7 @@ def stated_quantity(patterns,text,legacy):
             try:
                 number=Decimal(amount);size=number*scale
                 if not number.is_finite() or number<=0 or size!=size.to_integral_value():continue
-            except (InvalidOperation,ValueError):continue
+            except (InvalidOperation,ValueError,OverflowError):continue
             values[int(size)]={'amount':format(number,'f'),'unit':unit,'standard_bytes':int(size)}
     return next(iter(values.values())) if len(values)==1 else None
 
