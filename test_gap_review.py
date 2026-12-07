@@ -93,5 +93,45 @@ class GapMigration(unittest.TestCase):
             self.assertFalse(c.execute("SELECT 1 FROM observations WHERE source='gap' AND product=?",(p['id'],)).fetchone())
         self.assertEqual(next(x for x in self.e.products() if x['id']==p['id'])['status'],'out')
 
+
+    def test_three_state_partition_and_fallback_is_not_observation(self):
+        p=self.item('99887')
+        with app.db(write=True) as c:
+            self.e.ingest(c,'catalog',p,p['id'],'unknown',None,self.now)
+        rows=self.e.products(now=self.now)
+        self.assertEqual(len(rows),sum(sum(r['status']==state for r in rows) for state in ('in','out','archived')))
+        row=next(r for r in rows if r['id']==p['id'])
+        self.assertEqual(row['status'],'out')
+        self.assertFalse(row['stock_verified'])
+        self.assertEqual(row['observed'],0)
+        with app.db(write=True) as c:
+            self.assertEqual(c.execute("SELECT COUNT(*) FROM events WHERE product=?",(p['id'],)).fetchone()[0],0)
+            self.e.ingest(c,'stockping',p,p['id'],'in',self.now,self.now,ttl=30)
+        row=next(r for r in self.e.products(now=self.now+31) if r['id']==p['id'])
+        self.assertEqual(row['status'],'out')
+        self.assertFalse(row['stock_verified'])
+        self.assertEqual(row['last_known_stock']['status'],'in')
+        with app.db(write=True) as c:
+            self.e.ingest(c,'stockping',p,p['id'],'in',self.now+32,self.now+32,ttl=30)
+            self.assertEqual(c.execute("SELECT COUNT(*) FROM events WHERE product=?",(p['id'],)).fetchone()[0],0)
+
+    def test_archive_survives_expiry_and_reopens_without_false_restock(self):
+        p=self.item('99887')
+        with app.db(write=True) as c:
+            self.e.ingest(c,'catalog',p,p['id'],'unknown',None,self.now)
+            self.e.archive_product(c,p['id'],'reviewed_unlisted',p['url'],self.now)
+            self.e.ingest(c,'stockping',p,p['id'],'out',self.now+1,self.now+1,ttl=30)
+        self.assertEqual(next(r for r in self.e.products(now=self.now+2) if r['id']==p['id'])['status'],'archived')
+        self.assertEqual(next(r for r in self.e.products(now=self.now+86401) if r['id']==p['id'])['status'],'archived')
+        with app.db(write=True) as c:
+            self.e.migrate_lifecycle(c,self.now+86401)
+            self.assertTrue(c.execute("SELECT 1 FROM product_lifecycle WHERE product=?",(p['id'],)).fetchone())
+            self.e.ingest(c,'stockping',p,p['id'],'in',self.now+86402,self.now+86402,ttl=30)
+            self.assertFalse(c.execute("SELECT 1 FROM product_lifecycle WHERE product=?",(p['id'],)).fetchone())
+            self.assertEqual(c.execute("SELECT COUNT(*) FROM events WHERE product=?",(p['id'],)).fetchone()[0],0)
+        row=next(r for r in self.e.products(now=self.now+86402) if r['id']==p['id'])
+        self.assertEqual(row['status'],'in')
+        self.assertTrue(row['stock_verified'])
+
 if __name__=='__main__':
     unittest.main()
