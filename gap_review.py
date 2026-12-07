@@ -6,6 +6,7 @@ low-frequency supplemental source. Products with fresh aggregate stock are never
 import json
 import logging
 import radar_time as rt
+import radar_config as policy
 import re
 import time
 import urllib.parse
@@ -18,9 +19,9 @@ from catalog_quality import region_value
 from features import price_fields
 
 LOG = logging.getLogger(__name__)
-INTERVAL = 300
-TTL = 3600
-BATCH = 6
+INTERVAL = policy.GAP_INTERVAL
+TTL = policy.GAP_TTL
+BATCH = policy.GAP_BATCH
 
 
 def name_key(row):
