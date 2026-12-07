@@ -2099,6 +2099,58 @@
       "source": "https://www.nodeseek.com/post-456033-1",
       "reviewed_on": "2026-12-07",
       "level": "community_reference"
+    },
+    "zouter:30": {
+      "name": "JP BGP Global - Standard",
+      "fields": {
+        "cpu": 1,
+        "ram_mb": 1024,
+        "disk_gb": 15,
+        "port_mbps": 1000,
+        "traffic_gb": 1024
+      },
+      "source": "https://www.nodeseek.com/post-1072684-1",
+      "reviewed_on": "2026-12-07",
+      "level": "community_reference"
+    },
+    "zouter:31": {
+      "name": "JP BGP Global - Storage",
+      "fields": {
+        "cpu": 1,
+        "ram_mb": 1024,
+        "port_mbps": 1000,
+        "traffic_gb": 1024
+      },
+      "source": "https://www.nodeseek.com/post-783008-1",
+      "reviewed_on": "2026-12-07",
+      "level": "community_reference"
+    },
+    "zouter:42": {
+      "name": "HK BGP Global - Lite",
+      "fields": {
+        "cpu": 1,
+        "ram_mb": 768,
+        "disk_gb": 10,
+        "port_mbps": 520,
+        "traffic_gb": 1024
+      },
+      "source": "https://www.nodeseek.com/post-729710-1",
+      "reviewed_on": "2026-12-07",
+      "level": "community_reference"
+    },
+    "zouter:46": {
+      "name": "Frankfurt BGP Global - Standard",
+      "fields": {
+        "cpu": 1,
+        "ram_mb": 1024,
+        "disk_gb": 15,
+        "disk_type": "SSD",
+        "port_mbps": 2500,
+        "traffic_gb": 4096
+      },
+      "source": "https://www.nodeseek.com/post-834031-1",
+      "reviewed_on": "2026-12-07",
+      "level": "merchant_reference"
     }
   }
 }
