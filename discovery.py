@@ -544,6 +544,23 @@ def detail_state(html,url,merchant,expected_key,hosts,requested_url=None,expecte
     if original and original[0]==expected_key and original[1] and (REGISTRY.get(merchant,{}).get('adapter')=='whmcs' or merchant=='digitalvirt') and urllib.parse.urlsplit(requested_url).path.endswith('/cart.php'):
         from inventory import whmcs_state
         return whmcs_state(html,url,original[1],hosts,requested_url,expected_name)
+    # DediOne's public product slug can redirect to a WHMCS configuration
+    # page. Require the exact requested identity, same host, configuration
+    # action, unique full product heading and explicit configuration UI.
+    if merchant=='dedione' and original and original[0]==expected_key and expected_name and not expected_name.startswith(('PID ','商品 ')):
+        u=urllib.parse.urlsplit(url);q=dict(urllib.parse.parse_qsl(u.query));start=urllib.parse.urlsplit(requested_url)
+        if u.hostname==start.hostname and u.path.endswith('/cart.php') and q.get('a')=='confproduct':
+            root=Tree(html);text=root.root.text()
+            if CHALLENGE.search(text[:6000]):return 'unknown'
+            from inventory import PageParser
+            p=PageParser();p.feed(html)
+            headings=[n.text() for n in root.root.walk() if n.tag in ('h1','h2','h3','h4','h5','h6')]
+            expected=' '.join(expected_name.split()).casefold()
+            exact=[v for v in headings if v.casefold()==expected or v.casefold().endswith(' - '+expected)]
+            if len(exact)==1:
+                if re.search(r'(?i)(?:this product|the product you (?:selected|have selected)).{0,140}(?:out of stock|sold out)|该产品已售罄|此产品已售罄',text):return 'out'
+                if any(v.casefold()=='configure server' for v in headings) and any(v.casefold()=='configuration summary' for v in headings) and any(re.search(r'configureproduct|confproduct',str(a.get('id',''))+' '+str(a.get('action','')),re.I) for a in p.forms):
+                    return 'in'
     if not link or link[0]!=expected_key:return 'unknown'
     text=Tree(html).root.text()
     if CHALLENGE.search(text[:6000]):return 'unknown'

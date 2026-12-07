@@ -4,6 +4,7 @@ No third-party catalogue is bundled with the software. Enable only for permitted
 """
 import hashlib
 import json
+import re
 import time
 import urllib.parse
 
@@ -60,6 +61,9 @@ def parse(catalog, snapshot, now, core, selected):
                 state=o['stock'];ts=observed
         url=core.clean_url(r.get('url'),merchant)
         if url and urllib.parse.urlsplit(url).hostname not in hosts_for(merchant):url=''
+        if url and merchant=='nosla':
+            u=urllib.parse.urlsplit(url)
+            url=urllib.parse.urlunsplit(('https',u.netloc,u.path,urllib.parse.urlencode([(k,v) for k,v in urllib.parse.parse_qsl(u.query) if k in ('group_id','package_id','pricing_id') and v.isdigit()]),''))
         item=dict(id=merchant+':buhuole:'+hashlib.sha256(key.encode()).hexdigest()[:24],merchant=merchant,pid='',name=name,region=read_text(r.get('city'),120) or read_text(r.get('region'),80),price=read_text(r.get('price'),200),specs=read_text(r.get('specs')),traffic=' / '.join(x for x in (read_text(r.get('bandwidth'),120),read_text(r.get('traffic'),160)) if x),route=read_text(r.get('route'),200),kind='unclassified',url=url,source=catalog_url(r.get('catalogUrl')),supplement_key=key,note='补货了 · 小时级快照；价格为收录资料，不是即时成交报价；不产生实时补货通知。')
         out.append((item,key,state,ts))
     if not out:raise ValueError('no selected supplemental products found')
@@ -73,9 +77,23 @@ def bind_exact_product_links(rows,c):
     from discovery import product_link
     from features import price_fields
     from catalog_quality import region_value
+    from discovery import digest
+    from catalog_display import product_specs
     candidates=[]
     for item,key,state,ts in rows:
         link=product_link(item['url'],item['merchant'],hosts_for(item['merchant'])) if item.get('url') else None
+        # NoSLA exposes unique package names within an exact published
+        # group. Reuse only a currently recorded exact group/name identity;
+        # never merge by a similar model, unknown opaque key, or billing term.
+        if not link and item['merchant']=='nosla' and item.get('url'):
+            u=urllib.parse.urlsplit(item['url']);q=dict(urllib.parse.parse_qsl(u.query))
+            if u.hostname=='ccp.nosla.cloud' and re.fullmatch(r'/order/main/packages/[A-Za-z0-9_-]+/?',u.path) and q.get('group_id','').isdigit():
+                local='nosla:official:'+digest(u.path.rstrip('/')+'|'+q['group_id']+'|'+item['name'])
+                old=c.execute('SELECT payload FROM products WHERE id=?',(local,)).fetchone()
+                if old:
+                    old=json.loads(old[0]);p=product_specs(old);s=product_specs(item)
+                    if old.get('name')==item['name'] and old.get('merchant')=='nosla' and all(p[k] is not None and s[k] is not None and p[k]==s[k] for k in ('cpu','ram_mb','disk_gb')):
+                        link=(local,'',old['url'])
         candidates.append(link)
     counts=Counter(link[0] for link in candidates if link)
     result=[]
@@ -117,7 +135,11 @@ class Buhuole(Adapter):
             rows=bind_exact_product_links(rows,c)
             for item,key,state,ts in rows:
                 canonical=self.e.identity(c,self.name,item,key);seen.add(canonical)
-                self.e.ingest(c,self.name,item,key,state,ts,now,ttl=TTL,notify=False,record_quote=False)
+                # Do not inflate pending inventory with supplemental-only unknown rows.
+                if state=='unknown' and not c.execute('SELECT 1 FROM products WHERE id=?',(canonical,)).fetchone():
+                    per[item['merchant']]['products']+=1
+                    continue
+                self.e.ingest(c,self.name,item,key,state,ts,now,ttl=TTL,notify=False,record_quote=False,check_reason='supplement_unverified' if state=='unknown' else 'ok')
                 valid+=int(state in ('in','out'))
                 per[item['merchant']]['products']+=1
                 per[item['merchant']]['verified']+=int(state in ('in','out'))

@@ -50,3 +50,12 @@ class GapRepairs(unittest.TestCase):
         self.assertEqual(item['spec_structured']['traffic_gb'],1000)
     def test_unlimited_monthly_transfer(self):
         self.assertTrue(catalog_display.product_specs({'specs':'Unlimited Monthly Transfer / 10Mbps Port Speed'})['traffic_unlimited'])
+
+    def test_dedione_exact_configuration_redirect(self):
+        u='https://dedione.com/store/special-vps-plans/20250927-kc-special-2099'
+        key=discovery.product_link(u,'dedione',{'dedione.com'})[0]
+        h='<h1>Configure</h1><h2>Special VPS Plans - 20250927-KC-Special-20.99</h2><h3>Configure Server</h3><h3>Configuration Summary</h3><form id="frmConfigureProduct"></form>'
+        dest='https://dedione.com/cart.php?a=confproduct&i=0'
+        self.assertEqual(discovery.detail_state(h,dest,'dedione',key,{'dedione.com'},u,'20250927-KC-Special-20.99'),'in')
+        self.assertEqual(discovery.detail_state(h,dest,'dedione',key,{'dedione.com'},u,'Other VPS'),'unknown')
+        self.assertEqual(discovery.detail_state(h.replace('<form id="frmConfigureProduct"></form>',''),dest,'dedione',key,{'dedione.com'},u,'20250927-KC-Special-20.99'),'unknown')

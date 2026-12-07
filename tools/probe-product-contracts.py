@@ -64,7 +64,7 @@ def details(m,url,expected_name,expected_key):
     labels=[n.text()[:180] for n in root.root.walk() if n.tag in ('h1','h2','h3','h4','h5','h6') and n.text()]
     text=root.root.text()
     signals=[x for x in ('out of stock','sold out','库存不足','售罄','configure product','product configuration','configure your','配置产品','配置您的','available in stock') if x.casefold() in text.casefold()]
-    return {'http':c,'final_path':u.path,'final_action':q.get('a'),'fields':fields,'headings':labels[:8],'signals':signals,'state':detail_state(s,final,m,expected_key,hosts_for(m),url,expected_name)}
+    return {'http':c,'final_path':u.path,'final_action':q.get('a'),'fields':fields,'headings':labels[:8],'signals':signals,'form_identifiers':[{'id':str(a.get('id') or '')[:100],'action_path':urllib.parse.urlsplit(a.get('action') or '').path[:100],'action_type':dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(a.get('action') or '').query)).get('a')} for a in p.forms[:10]],'state':detail_state(s,final,m,expected_key,hosts_for(m),url,expected_name)}
 def bhl():
     raw=js(supplement.CATALOG);stock=js(supplement.SNAPSHOT);rows=supplement.parse(raw,stock,int(time.time()),app,{'nosla','vmrack','spartanhost'})
     out={}
