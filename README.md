@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/assets/logo.png" alt="VPS Radar Logo" width="220">
+</p>
+
 # VPS Radar · VPS 雷达
 
 轻量自托管 VPS 套餐目录、库存监测和 Telegram 订阅服务。Python + SQLite，无需 Redis、Node.js 或运行时浏览器。VMRack 直接解析公开 Nuxt 结构化商品数据。
