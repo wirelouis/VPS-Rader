@@ -850,7 +850,7 @@ class CustomJSON(Adapter):
         if not valid:raise ValueError(f'{len(items)} catalogue rows; no validated stock timestamps or states')
         return f'{valid}/{len(items)} 个有效库存'
 ,re.I)
-OUT_MARKER=re.compile(r'(?:\b(?:out of stock|sold\s*out|not available|0\s+(?:available|in stock|orders?))\b|已售罄|暂时售罄|暫時售罄|库存不足|暂无库存|暫無庫存|名额已满|名額已滿|缺货|缺貨|已售完|无货|無貨|(?:库存|庫存|剩余|剩餘)\s*[:：]?\s*0(?:\s|$))',re.I)
+OUT_MARKER=re.compile(r'(?:\b(?:out of stock|sold\s*out|not available|0\s+(?:available|in stock|orders?))\b|已售罄|暂时售罄|暫時售罄|库存不足|暂无库存|暫無庫存|名额已满|名額已滿|缺货|缺貨|已售完|无货|無貨|(?:库存|庫存|剩余|剩餘)\s*(?:为|為|[:：])?\s*0(?:\s|$))',re.I)
 
 def enabled_order(n):
     a=n.attrs;classes=set((a.get('class') or '').casefold().split())
