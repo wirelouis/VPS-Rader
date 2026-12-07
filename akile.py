@@ -66,7 +66,7 @@ def parse_store(raw):
                 seen.add(key)
                 if len(seen)>10000:raise ValueError('too many Akile plans')
                 stock=plan.get('stock');pre=plan.get('is_pre_sale')
-                state=('in' if stock>0 else 'out') if type(stock) is int and stock>=0 and pre is False else 'unknown'
+                state='out' if pre is True else ('in' if stock>0 else 'out') if type(stock) is int and stock>=0 and pre is False else 'unknown'
                 specs,traffic=specs_and_traffic(plan)
                 item=dict(id=key,merchant='akile',pid='',name=name if name.casefold().startswith(group.casefold()) else group+' · '+name,region=region,route='',price=quote(plan),specs=specs,traffic=traffic,kind='unclassified',url='https://akile.ai/zh-cn/shop/server',source=DOC,note='Akile 官方商店；库存按地区、节点和套餐隔离；预售不推送；报价优先月付，其次年付。')
                 rows.append((item,uid,state))
