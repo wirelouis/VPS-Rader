@@ -46,7 +46,7 @@ class CubeCloudReleaseTests(unittest.TestCase):
         app.add_sub(123,key)
         snapshot([plan(92,'有货')],now+1)
         rows={p['id']:p for p in self.e.products(now+1)}
-        self.assertEqual(rows[key]['status'],'in');self.assertEqual(rows['cubecloud:93']['status'],'unknown')
+        self.assertEqual(rows[key]['status'],'in');self.assertEqual(rows['cubecloud:93']['status'],'out')
         self.assertEqual(rows[key]['inventory_source'],'cubecloud')
         with app.db() as c:self.assertEqual(c.execute('SELECT COUNT(*) FROM outbox').fetchone()[0],1)
         with self.assertRaises(ValueError):snapshot([plan(92,'已售罄')],now+2,{'Age':'99999'})
