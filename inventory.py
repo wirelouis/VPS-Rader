@@ -910,8 +910,9 @@ class Aggregate(Adapter):
             item['url']=''
             hosts=HOSTS.get(item['merchant'])
             if hosts and item.get('pid') and item['merchant'] in ('bwh','dmit','greencloud'):
-                host={'bwh':'bandwagonhost.com','dmit':'www.dmit.io','greencloud':'greencloudvps.com'}[item['merchant']]
-                item['url']='https://'+host+'/cart.php?a=add&pid='+item['pid']
+                host={'bwh':'bandwagonhost.com','dmit':'www.dmit.io','greencloud':'www.greencloudvps.com'}[item['merchant']]
+                path='/billing/cart.php' if item['merchant']=='greencloud' else '/cart.php'
+                item['url']='https://'+host+path+'?a=add&pid='+item['pid']
         return item,item['merchant']+':'+upstream
 
     def merchant_ttl(self, merchant):
@@ -1336,7 +1337,7 @@ def whmcs_state(html,url,pid,hosts,requested_url=None,expected_name=None):
         # Only a merchant-reviewed exact slug/PID alias may identify a
         # redirected WHMCS error page. Never accept a generic category redirect.
         from discovery import product_link
-        merchant=next((m for m in ('spartanhost','buyvm','bwh','dmit') if u.hostname in hosts_for(m)),None)
+        merchant=next((m for m in ('spartanhost','buyvm','bwh','dmit','greencloud') if u.hostname in hosts_for(m)),None)
         if not merchant or not requested_url:return 'unknown'
         link=product_link(url,merchant,hosts)
         start=product_link(requested_url,merchant,hosts)
@@ -1397,6 +1398,13 @@ class WHMCS(Adapter):
             m=r['merchant'];pid=r.get('pid');url=r.get('url')
             if m in self.e.config.get('disabled_merchants',[]) or m not in merchants or m not in HOSTS or not pid or not str(pid).isdigit() or not url:
                 continue
+            if m=='greencloud':
+                from discovery import product_link
+                link=product_link(url,m,HOSTS[m])
+                # Old aggregate root-cart URLs, official billing URLs and
+                # individually reviewed slug aliases all retain the same PID.
+                if not link or link[1]!=pid or link[0]!=r['id']:continue
+                url='https://www.greencloudvps.com/billing/cart.php?a=add&pid='+pid
             u=urllib.parse.urlsplit(url);q=dict(urllib.parse.parse_qsl(u.query))
             if u.scheme!='https' or u.hostname not in HOSTS[m] or not u.path.endswith('/cart.php') or q.get('pid')!=pid or q.get('a')!='add':
                 continue

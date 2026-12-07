@@ -94,7 +94,7 @@ def product_link(url, m, hosts):
         if EXCLUDE_GROUP.search(path):return None
         u=urllib.parse.urlunsplit(('https',p.netloc,p.path,urllib.parse.urlencode({'rp':path}),'') ) if q.get('rp') else urllib.parse.urlunsplit(('https',p.netloc,path,'',''))
         known=REGISTRY[m].get('product_aliases',{}).get(path)
-        if known and p.hostname=='billing.spartanhost.net':return m+':'+known,known,u
+        if known and ((m=='spartanhost' and p.hostname=='billing.spartanhost.net') or (m=='greencloud' and p.hostname in ('greencloudvps.com','www.greencloudvps.com','billing.greencloudvps.com'))):return m+':'+known,known,u
         return m+':official:'+digest(path),'',u
     if m=='nosla' and p.hostname=='ccp.nosla.cloud' and re.fullmatch(r'/order/main/packages/[A-Za-z0-9_-]+/?',p.path) and q.get('group_id','').isdigit() and q.get('package_id','').isdigit():
         pid=q['package_id'];u=urllib.parse.urlunsplit(('https',p.netloc,p.path,urllib.parse.urlencode({'group_id':q['group_id'],'package_id':pid}),''))
@@ -192,7 +192,7 @@ def parse_catalog(html,base,merchant,hosts,allow_stock=True):
                 if len(product_titles)>1:break
                 card=parent;name=h
                 if re.search(r'\b(?:CPU|vCPU|RAM|memory|storage|SSD|NVMe|HDD)\b|内存|硬盘',parent.text(),re.I) and len(parent.text())<3000 and merchant!='dedione':
-                    if merchant!='buyvm' or any(stock_value(x.text(),merchant)!='unknown' for x in children):break
+                    if merchant not in ('buyvm','greencloud') or any(stock_value(x.text(),merchant)!='unknown' for x in children) or re.search(r'\s+\d+\s+(?:available|in stock)\s*$',h,re.I):break
             parent=parent.parent
         # DigitalVirt's public Tokyo storefront uses custom div titles rather
         # than h2/h3. Identify the card by its one exact PID, title and fields.
@@ -361,6 +361,17 @@ def nosla_rows(html,base,hosts):
             card=card.parent
         if not selected:continue
         card,fields=selected
+        # A package's stock marker may be below the hardware-table wrapper.
+        # Only expand while the same single hardware table and package heading
+        # remain in scope; a neighbouring package's stock must never leak.
+        resource_tables={x for x in card.walk() if x.tag=='table'}
+        for _ in range(3):
+            parent=card.parent
+            if not parent or parent.tag in ('body','html','') or len(parent.text())>6500:break
+            descendants=list(parent.walk())
+            headings=[x for x in descendants if x.tag==n.tag and x.text()]
+            if headings!=[n] or {x for x in descendants if x.tag=='table'}!=resource_tables:break
+            card=parent
         package_ids=set()
         for x in card.walk():
             a=x.attrs
@@ -695,11 +706,16 @@ class ProductDetails(Adapter):
     def loop(self):
         delay=self.interval
         while not self.e.stop.is_set():
+            started=time.monotonic()
             try:
                 detail=self.snapshot();self.e.health(self.health_name,'ok' if self.last_valid else 'standby',detail);delay=self.interval
+                # DediOne's serial bounded batches must not add a full idle
+                # interval after every sweep when more exact identities await.
+                target=min(self.interval,self.gap) if self.merchant=='dedione' and getattr(self,'backlog',False) else self.interval
+                self.e.stop.wait(max(self.gap,target-(time.monotonic()-started)))
             except Exception as ex:
                 self.e.health(self.health_name,'error',f'{type(ex).__name__}: {ex}');delay=max(self.interval,min(delay*2,3600),getattr(ex,'retry',0))
-            self.e.stop.wait(delay)
+                self.e.stop.wait(delay)
     def snapshot(self):
         by_link=defaultdict(list)
         for r in self.e.products():
@@ -734,6 +750,7 @@ class ProductDetails(Adapter):
         # Only promote a watched product on a tie; never displace older work.
         candidates.sort(key=lambda x:(self.last_attempt.get(x[0]['id'],0),x[0]['id'] not in watched,x[0]['id']))
         selected=candidates[:n]
+        self.backlog=len(candidates)>n
         valid=0;attempted=0;errors=[]
         for r,url,expected_key in selected:
             if attempted and self.e.stop.wait(self.gap):break
