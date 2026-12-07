@@ -318,7 +318,9 @@ class Engine:
         with lock:
             blocked=self._merchant_blocked.get(merchant)
             if blocked and blocked[0]>time.monotonic():
-                raise FetchError(blocked[1],max(1,int(blocked[0]-time.monotonic())))
+                deferred=FetchError(blocked[1],max(1,int(blocked[0]-time.monotonic())))
+                deferred.deferred=True  # shared cooldown, no HTTP request was made
+                raise deferred
             if self.stop.wait(max(0, self._merchant_due.get(merchant,0)-time.monotonic())):
                 raise FetchError('monitor stopping')
             try:
@@ -1460,7 +1462,7 @@ def whmcs_state(html,url,pid,hosts,requested_url=None,expected_name=None):
         return 'unknown'
     # Explicit product-specific stock messages, not incidental footer text.
     if re.search(r'\bwe are currently out of stock on this (?:plan|item|product)\b',text):return 'out'
-    if re.search(r'(?:this (?:product|item)|the product you (?:selected|have selected|are trying to order)).{0,140}(?:out of stock|sold out|currently unavailable)|(?:out of stock|sold out).{0,90}(?:this product|try again later)|库存不足|此产品已售罄|该产品已售罄',text):
+    if re.search(r'(?:this (?:product|item)|the product you (?:selected|have selected|are trying to order)).{0,140}(?:out of stock|sold out|currently unavailable)|(?:out of stock|sold out).{0,90}(?:this product|try again later)|库存不足|此产品已售罄|该产品已售罄|目前该项目已暂时售罄',text):
         return 'out'
     # A product configuration page with matching PID and explicit configure action.
     query=dict(urllib.parse.parse_qsl(u.query))
@@ -1572,7 +1574,8 @@ class WHMCS(Adapter):
                     stats[m]['errors']+=1;errors.append(str(ex));self.next_due[m]=time.monotonic()+max(self.gap,getattr(ex,'retry',60))
                     match=re.fullmatch(r'HTTP (\d{3})',str(ex))
                     reason='http_'+match.group(1) if match else 'transport_error'
-                    with self.e.core.db(write=True) as c:self.e.check_product(c,r['id'],self.name,reason,int(time.time()))
+                    if not getattr(ex,'deferred',False):
+                        with self.e.core.db(write=True) as c:self.e.check_product(c,r['id'],self.name,reason,int(time.time()))
                     queues.pop(m,None)
                 finally:
                     self.e.release_stock_check(r['id'])
@@ -1585,16 +1588,30 @@ class WHMCS(Adapter):
         return f'{count}/{attempted} 个本轮有效商品页观测；{len(candidates)} 个待补测 PID'
 
 
+class VMRackEmptyCatalog(ValueError):
+    """The merchant explicitly published an empty VPS catalogue."""
+
+
 class VMRack(Adapter):
     URL='https://www.vmrack.net/zh-CN/pricing'
     PAGES=(URL,'https://www.vmrack.net/zh-CN/vps')
     def __init__(self,e):
         super().__init__(e,'vmrack',env_int('VMRACK_INTERVAL',120,60))
     def parse(self,html):
+        from discovery import Tree,CHALLENGE
+        root=Tree(html).root
+        if CHALLENGE.search(root.text()[:6000]):raise ValueError('VMRack challenge or maintenance page')
+        empty_vps=False
+        for table in root.walk():
+            if table.tag!='table':continue
+            headers=' '.join(n.text() for n in table.walk() if n.tag=='th')
+            if not (re.search(r'CPU|核心',headers,re.I) and re.search(r'RAM|memory|内存|記憶體',headers,re.I) and re.search(r'disk|storage|SSD|硬盘|硬碟',headers,re.I)):continue
+            for row in table.walk():
+                if row.tag=='tr' and re.fullmatch(r'暂无内容|暫無內容|No content yet',row.text(),re.I):empty_vps=True
         p=PageParser();p.feed(html);out=[]
         for row in p.rows:
             if len(row)<6:continue
-            match=re.search(r'\bL[123]\.VPS\.[A-Za-z0-9.]+\b',row[0],re.I)
+            match=re.search(r'\bL[123]\.B?VPS\d*\.[A-Za-z0-9.]+\b',row[0],re.I)
             if not match:continue
             name=match.group(0);region=row[1];price=row[7] if len(row)>=8 and re.search(r'\d',row[7]) else row[-2]
             if not re.search(r'\d',price):continue
@@ -1606,6 +1623,7 @@ class VMRack(Adapter):
             out.append(({'id':'vmrack:public:'+hashlib.sha256(key.encode()).hexdigest()[:24],'merchant':'vmrack','pid':'','name':name,'region':region,'price':price,'specs':' / '.join([row[2]+' vCPU' if re.fullmatch(r'\d+',row[2]) else row[2],row[3]+' RAM',row[4]+' disk',row[6]]) if len(row)>=8 else ' / '.join(row[2:-2]),'kind':'unclassified','source':self.URL,'url':self.URL,'note':'公开定价表；不同区域或账期不自动合并。'},key,st))
         if not out:
             out=self.parse_cards(html)
+        if not out and empty_vps:raise VMRackEmptyCatalog('VMRack 官方 VPS 定价表为空；没有可验证库存，不推断缺货')
         if not out:raise ValueError('VMRack public HTML contains no identified VPS table or card')
         return out
     def parse_cards(self,html):
@@ -1613,7 +1631,7 @@ class VMRack(Adapter):
         from catalog_display import specs_for
         tree=Tree(html);root=tree.root
         if CHALLENGE.search(root.text()[:6000]):raise ValueError('challenge or maintenance page')
-        names=re.compile(r'\bL[123]\.VPS\.[A-Za-z0-9.]+\b',re.I)
+        names=re.compile(r'\bL[123]\.B?VPS\d*\.[A-Za-z0-9.]+\b',re.I)
         out={};conflicts=set()
         for n in root.walk():
             name=n.text()
@@ -1660,6 +1678,8 @@ class VMRack(Adapter):
                 errors.append(ex)
                 if str(ex)=='HTTP 403' or getattr(ex,'retry',0):raise
         if not valid:
-            if not total and errors:raise errors[-1]
+            if not total and errors:
+                # The generic fallback marketing page must not mask an explicit empty catalogue.
+                raise next((x for x in errors if isinstance(x,VMRackEmptyCatalog)),errors[-1])
             raise ValueError(f'{total} VMRack products found, but no explicit stock signal')
         return f'{valid}/{total} 个公开套餐具备明确库存信号'
