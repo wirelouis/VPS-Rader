@@ -25,8 +25,8 @@ LOG = logging.getLogger('radar.inventory')
 from version import VERSION
 UA = f'VPS-Radar/{VERSION} (self-hosted public stock monitor)'
 MAX_BODY = 24 * 1024 * 1024
-PRIORITY = {'cubecloud': 400, 'akile': 400, 'ppflight': 400, 'vmrack': 400, 'stockping': 300, 'kunai': 200, 'whmcs': 100, 'official': 150, 'ovh': 400, 'custom': 340, 'detail': 160, 'buhuole': 50, 'spacevps': 45}
-LABELS = {'cubecloud': 'CubeCloud 官方配置页', 'akile': 'Akile 官方商店', 'ppflight': 'PPFlight 官方 API', 'vmrack': 'VMRack 官方定价页', 'stockping': 'StockPing', 'kunai': 'KunAI', 'whmcs': '商家商品页', 'official': '官方公开目录', 'ovh': 'OVH 官方 API', 'custom': '自定义公开接口', 'catalog': '商品发现', 'detail': '官方商品详情', 'buhuole': '补货了 · 小时快照', 'spacevps': '星空 VPS · 上游快照'}
+PRIORITY = {'cubecloud': 400, 'akile': 400, 'ppflight': 400, 'vmrack': 400, 'stockping': 300, 'kunai': 200, 'whmcs': 100, 'official': 150, 'ovh': 400, 'custom': 340, 'detail': 160, 'buhuole': 50, 'spacevps': 45, 'gap': 80}
+LABELS = {'cubecloud': 'CubeCloud 官方配置页', 'akile': 'Akile 官方商店', 'ppflight': 'PPFlight 官方 API', 'vmrack': 'VMRack 官方定价页', 'stockping': 'StockPing', 'kunai': 'KunAI', 'whmcs': '商家商品页', 'official': '官方公开目录', 'ovh': 'OVH 官方 API', 'custom': '自定义公开接口', 'catalog': '商品发现', 'detail': '官方商品详情', 'buhuole': '补货了 · 小时快照', 'spacevps': '星空 VPS · 上游快照', 'gap': '官方定向补测 · 低频'}
 HOSTS = {'bwh': {'bandwagonhost.com', 'www.bandwagonhost.com'}, 'dmit': {'dmit.io', 'www.dmit.io'}, 'greencloud': {'greencloudvps.com', 'www.greencloudvps.com', 'greencloudvps.com'}}
 
 
@@ -78,7 +78,7 @@ def reviewed_unavailable(row,observations,checks,now,alternatives):
     if review['kind']=='unlisted':
         # The same precise old PID can be rechecked continuously. The
         # resulting evidence expires; an HTTP error never renews it.
-        times=[c['attempted'] for c in checks if c['source']=='whmcs' and c['reason']=='confirmed_unlisted' and c['attempted']<=now+5]
+        times=[c['attempted'] for c in checks if c['source'] in ('whmcs','gap') and c['reason']=='confirmed_unlisted' and c['attempted']<=now+5]
         if times and not any(o['status']=='in' and o['observed']>=max(times) for o in observations):
             expiry=max(times)+86400
             if now<expiry:return 'confirmed_unlisted',expiry,review['catalog_url']
@@ -749,6 +749,11 @@ class Engine:
         payload.pop('status', None)
         c.execute('INSERT INTO products(id,payload) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload WHERE products.payload<>excluded.payload', (key, json.dumps(payload, ensure_ascii=False)))
         c.execute('INSERT INTO source_ids VALUES(?,?,?) ON CONFLICT(source,upstream) DO UPDATE SET product=excluded.product WHERE source_ids.product<>excluded.product', (source, upstream, key))
+        # The aggregate now has an exact mapping; a gap observation must never
+        # masquerade as ongoing coverage after the upstream takes ownership.
+        if source in ('stockping','kunai'):
+            for table in ('observations','pending','product_checks'):
+                c.execute('DELETE FROM '+table+' WHERE product=? AND source=?',(key,'gap'))
         if record_quote and row.get('price'):
             if source=='catalog':features.record_quote(c,key,source,row['price'],now)
             elif fresh(observed,now,ttl):features.record_quote(c,key,source,row['price'],observed)
@@ -894,7 +899,7 @@ class Engine:
         with self.core.db() as c:
             health=[dict(r) for r in c.execute('SELECT * FROM source_health ORDER BY name') if r['name'].rsplit('.',1)[-1] not in RETIRED and r['name'].split('.')[0] not in RETIRED]
             for h in health:
-                if h['status']=='ok' and '.merchant.' in h['name'] and now-h['updated']>max(self.ttl,env_int('BUHUOLE_INTERVAL',600,300)*3 if h['name'].startswith('buhuole.') else env_int('SPACEVPS_INTERVAL',300,120)*3 if h['name'].startswith('spacevps.') else env_int('KUNAI_INTERVAL',60,30)*3):
+                if h['status']=='ok' and '.merchant.' in h['name'] and now-h['updated']>max(self.ttl,env_int('BUHUOLE_INTERVAL',600,300)*3 if h['name'].startswith('buhuole.') else env_int('SPACEVPS_INTERVAL',300,120)*3 if h['name'].startswith('spacevps.') else 1200 if h['name'].startswith('gap.') else env_int('KUNAI_INTERVAL',60,30)*3):
                     h['status']='stale'
                 if h['status']=='ok' and h['name'].endswith(('.stream','.events')) and now-h['updated']>180:
                     h['status']='stale'
@@ -924,8 +929,9 @@ class Engine:
         from spacevps import SpaceVPS
         from akile import Akile
         from cubecloud import CubeCloud
+        from gap_review import GapReview
         with self.core.db(write=True) as c:
-            if not env_bool('DISCOVERY_ENABLED',True):c.execute("DELETE FROM observations WHERE source IN ('official','detail')");c.execute("DELETE FROM pending WHERE source IN ('official','detail')")
+            if not env_bool('DISCOVERY_ENABLED',True):c.execute("DELETE FROM observations WHERE source IN ('official','detail','gap')");c.execute("DELETE FROM pending WHERE source IN ('official','detail','gap')");c.execute("DELETE FROM source_health WHERE name LIKE 'gap.%'")
             # Custom mappings may change on restart: discard cached stock and establish a fresh baseline.
             c.execute("DELETE FROM observations WHERE source='custom'");c.execute("DELETE FROM pending WHERE source='custom'")
         self.clear_redundant_direct_stock()
@@ -975,6 +981,13 @@ class Engine:
             if entry.get('check_product_pages') and key not in AGGREGATE_STOCK_ONLY:
                 detail=ProductDetails(self,key);self.adapters.append(detail)
                 self.health(detail.health_name,'starting','等待已发现的具体商品');threading.Thread(target=detail.loop,daemon=True,name=detail.health_name).start()
+        # Only unbound, already catalogued exact product addresses can enter
+        # this low-frequency queue. No new full merchant discovery workers.
+        if env_bool('DISCOVERY_ENABLED',True):
+            for merchant in sorted(AGGREGATE_STOCK_ONLY-set(self.config.get('disabled_merchants',[]))):
+                if not hosts_for(merchant) or REGISTRY[merchant]['adapter'] not in ('whmcs','links'):continue
+                gap=GapReview(self,merchant);self.adapters.append(gap)
+                threading.Thread(target=gap.loop,daemon=True,name=gap.health_name).start()
         for config in self.config.get('custom_json',[]):
             if not isinstance(config,dict) or not config.get('enabled',False) or config.get('merchant') in RETIRED:continue
             try:
@@ -1014,6 +1027,7 @@ class Aggregate(Adapter):
         self.lock=threading.Lock()
         self.ready=threading.Event()
         self._standby_cached=(0,False)
+        self._last_gap_reconcile=-1e12
         self.ttl=max(engine.ttl,interval*3)
 
     def read_merchants(self, raw, now):
@@ -1161,7 +1175,12 @@ class Aggregate(Adapter):
                 if reason=='ok':count+=1
             # A malformed row must not cause unrelated archived identities to be
             # treated as disappeared. Their genuine observations expire normally.
-            if not incomplete:self.e.reconcile_snapshot(c,self.name,seen,requested)
+            if not incomplete:
+                self.e.reconcile_snapshot(c,self.name,seen,requested)
+                if count and time.monotonic()-self._last_gap_reconcile>=900:
+                    from gap_review import reconcile_aggregate
+                    reconcile_aggregate(self.e,c,self.name,good,seen,now)
+                    self._last_gap_reconcile=time.monotonic()
         # Report merchant-specific causes even if every record is unverified.
         # Use a separate namespace; ordinary health cards show only source totals.
         checks=[]
