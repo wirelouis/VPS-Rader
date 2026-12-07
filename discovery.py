@@ -4,6 +4,7 @@ An enabled, product-specific order control without a sold-out signal is purchase
 """
 import hashlib, json, re, time, urllib.parse
 import catalog_quality
+import radar_time as rt
 from collections import defaultdict, deque
 from email.utils import parsedate_to_datetime
 from html.parser import HTMLParser
@@ -153,14 +154,7 @@ def stock_value(v,merchant=None):
     if STOCK_IN.fullmatch(v) or re.fullmatch(r'[1-9]\d*\s+(?:in stock|可用|可訂購|可订购|available in stock)',v,re.I):return 'in'
     return 'unknown'
 
-def direct_time(headers,now,ttl):
-    """Direct GET receipt is not a merchant event timestamp. Respect explicit cache age/date."""
-    try:age=int(headers.get('Age','0'));ts=now-max(age,0)
-    except (ValueError,TypeError):return None
-    if headers.get('Date'):
-        try:ts=min(ts,int(parsedate_to_datetime(headers['Date']).timestamp()))
-        except (ValueError,TypeError,OverflowError):return None
-    return ts if fresh(ts,now,ttl) else None
+direct_time = rt.direct_observation
 
 def heading(node,merchant=None):
     for child in node.walk():
@@ -524,13 +518,13 @@ class OfficialStore(Adapter):
     def loop(self):
         delay=self.interval
         while not self.e.stop.is_set():
-            started=time.monotonic()
+            started=self.begin_cycle(self.health_name)
             try:
-                detail=self.snapshot();self.e.health(self.health_name,'ok' if self.last_valid else 'standby',detail);delay=self.interval
-                self.e.stop.wait(max(0,delay-(time.monotonic()-started)))
+                detail=self.snapshot();result='ok' if self.last_valid else 'standby';self.e.health(self.health_name,result,detail);delay=self.interval
+                self.finish_cycle(result,name=self.health_name)
             except Exception as ex:
                 self.e.health(self.health_name,'error',fetch_error_detail(ex));delay=max(self.interval,min(delay*2,3600),getattr(ex,'retry',0))
-                self.e.stop.wait(delay)
+                self.finish_cycle('error',delay,self.health_name)
     def snapshot(self):
         if self.merchant in AGGREGATE_STOCK_ONLY and self.merchant not in AGGREGATE_METADATA_ONLY:
             self.last_valid=0
@@ -740,19 +734,19 @@ class ProductDetails(Adapter):
     def loop(self):
         delay=self.interval
         while not self.e.stop.is_set():
-            started=time.monotonic()
+            started=self.begin_cycle(self.health_name)
             try:
-                detail=self.snapshot();self.e.health(self.health_name,'ok' if self.last_valid else 'standby',detail);delay=self.interval
+                detail=self.snapshot();result='ok' if self.last_valid else 'standby';self.e.health(self.health_name,result,detail);delay=self.interval
                 # Observe expiring upstream signals before they disappear; keep
                 # checking due queues while preserving the shared HTTP gate.
                 target=self.gap if self.backlog else min(20,self.interval)
-                self.e.stop.wait(max(self.gap,target-(time.monotonic()-started)))
+                self.finish_cycle(result,max(self.gap,target-(time.monotonic()-started)),self.health_name)
             except Exception as ex:
                 self.e.health(self.health_name,'error',fetch_error_detail(ex))
                 # The per-product retry window prevents repeated bad pages
                 # monopolizing the queue; explicit HTTP cooldown still wins.
                 delay=max(min(30,self.interval),getattr(ex,'retry',0))
-                self.e.stop.wait(delay)
+                self.finish_cycle('error',delay,self.health_name)
     def snapshot(self):
         if self.merchant in AGGREGATE_STOCK_ONLY:
             self.last_valid=0
@@ -843,9 +837,10 @@ class CustomJSON(Adapter):
     def loop(self):
         delay=self.interval
         while not self.e.stop.is_set():
-            try:self.e.health(self.health_name,'ok',self.snapshot());delay=self.interval
-            except Exception as ex:self.e.health(self.health_name,'error',fetch_error_detail(ex));delay=max(self.interval,min(delay*2,3600),getattr(ex,'retry',0))
-            self.e.stop.wait(delay)
+            self.begin_cycle(self.health_name)
+            try:self.e.health(self.health_name,'ok',self.snapshot());delay=self.interval;result='ok'
+            except Exception as ex:self.e.health(self.health_name,'error',fetch_error_detail(ex));delay=max(self.interval,min(delay*2,3600),getattr(ex,'retry',0));result='error'
+            self.finish_cycle(result,delay if result=='error' else None,self.health_name)
     def snapshot(self):
         code,h,body,final=self.e.merchant_get(self.merchant,self.url,{'Accept':'application/json','Cache-Control':'no-cache'},timeout=20,allowed_hosts=self.hosts)
         if code!=200 or not allowed_url(final,self.hosts):raise ValueError('unexpected JSON response')
@@ -869,7 +864,7 @@ class CustomJSON(Adapter):
             item=dict(id=key,merchant=self.merchant,pid='',name=name[:200],region=field('region'),price=field('price'),specs=field('specs'),traffic=field('traffic'),route=field('route'),kind='unclassified',source=self.url,url=url,note='Operator-reviewed public JSON mapping; separate source identity.')
             items.append((item,uid,st,ts))
         with self.e.core.db(write=True) as c:
-            for item,uid,st,ts in items:self.e.ingest(c,self.name,item,self.merchant+':'+uid,st,ts,now,ttl=ttl,record_quote=True)
+            for item,uid,st,ts in items:self.e.ingest(c,self.name,item,self.merchant+':'+uid,st,ts,now,ttl=ttl,record_quote=True,time_basis='product_observation' if self.cfg.get('timestamp_field') else 'direct_check')
         valid=sum(st!='unknown' for _,_,st,_ in items)
         if not valid:raise ValueError(f'{len(items)} catalogue rows; no validated stock timestamps or states')
         return f'{valid}/{len(items)} 个有效库存'
