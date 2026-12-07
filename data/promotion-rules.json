@@ -56,9 +56,17 @@
       "id": "greencloud-birthday-skus",
       "merchant": "greencloud",
       "decision": true,
-      "name_regex": "^(?:2222|6666|8888|9999|1010|1111|1212|1313)\\s+(?:[A-Za-z]{2,5}\\d?)(?:\\s|\\(|$)",
+      "name_regex": "^(?:2222|6666|8888|9999|1010|1111|1212)\\s+(?:JP|SG|HK|AU|UK|DE|NL|US|CA|VN|TH|MY|KR|TW|LA|LAX|SJC|SEA|NYC|CHI|DAL|ATL|PHX|MIA|BUF|SLC|FRA|AMS|SYD|TYO|OSA|HKG|SIN)(?:\\s|\\(|$)",
       "source": "https://blog.greencloudvps.com/celebrating-12-years-of-greencloud.php",
-      "note": "Provider-announced independent anniversary SKU series; 1313 added by 13th anniversary official announcement."
+      "note": "Provider-announced independent 12th anniversary and earlier SKU series."
+    },
+    {
+      "id": "greencloud-13th-birthday-skus",
+      "merchant": "greencloud",
+      "decision": true,
+      "name_regex": "^1313\\s+(?:JP|SG|HK|AU|UK|DE|NL|US|CA|VN|TH|MY|KR|TW|LA|LAX|SJC|SEA|NYC|CHI|DAL|ATL|PHX|MIA|BUF|SLC|FRA|AMS|SYD|TYO|OSA|HKG|SIN)(?:\\s|\\(|$)",
+      "source": "https://blog.greencloudvps.com/celebrating-13-years-of-greencloud.php",
+      "note": "Provider-announced 13th anniversary distinct SKU series."
     },
     {
       "id": "greencloud-windows-promo-sku",
@@ -73,7 +81,7 @@
       "id": "cloudcone-black-friday",
       "merchant": "cloudcone",
       "decision": true,
-      "name_regex": "^BF-\\d{2,4}\\s+(?:SSD|NVMe|KVM|VPS)\\b",
+      "name_regex": "^BF-\\d{2,4}[- ]+(?:SSD|NVMe|KVM|VPS|STOR)(?:[- ]|$)",
       "source": "https://app.cloudcone.com.cn/vps/547/create?token=bf-26-ssd-vps-6",
       "note": "Exact BF campaign SKU naming."
     },

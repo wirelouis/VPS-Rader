@@ -86,7 +86,7 @@ class MigrationTests(unittest.TestCase):
                 self.assertEqual(c.execute('PRAGMA user_version').fetchone()[0],0)
                 self.assertEqual(c.execute('SELECT count(*) FROM products').fetchone()[0],1)
                 self.assertFalse(c.execute("SELECT 1 FROM sqlite_master WHERE name='observations'").fetchone())
-            self.assertTrue(Path(app.DB+'.before-schema-4.bak').is_file())
+            self.assertTrue(Path(app.DB+'.before-schema-'+str(radar_db.SCHEMA_VERSION)+'.bak').is_file())
             app.init()
             with app.db() as c:
                 self.assertEqual(c.execute('PRAGMA user_version').fetchone()[0],radar_db.SCHEMA_VERSION)
