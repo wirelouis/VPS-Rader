@@ -53,6 +53,34 @@ class GapRecoveryTests(unittest.TestCase):
         s=product_specs(p)
         self.assertEqual((s['cpu'],s['ram_mb'],s['disk_gb'],s['traffic_gb'],s['bandwidth_mbps']),(2,4096,50,2000,1000))
 
+    def test_model_specific_spec_fields(self):
+        s=product_specs({'specs':'2x AMD Ryzen 3900X CPU Cores / 4 GB DDR4 RAM / 60 GB PURE SSD RAID-10 Storage / 10,000GB Monthly Premium Bandwidth / 1Gbps Public Network Port'})
+        self.assertEqual((s['cpu'],s['ram_mb'],s['disk_gb'],s['traffic_gb'],s['bandwidth_mbps']),(2,4096,60,10000,1000))
+        self.assertEqual(product_specs({'specs':'2 vCPU / 2GB 内存 / 20GB 系统盘'})['disk_gb'],20)
+
+    def test_hostbill_public_categories(self):
+        from discovery import category_url
+        u='https://account.lightlayer.net/index.php?%2Fcart%2Fsingapore%2F='
+        self.assertEqual(category_url(u,'SINGAPORE',{'account.lightlayer.net'}),u)
+        self.assertEqual(category_url('https://account.lightlayer.net/index.php?%2Fcart%2Fgpu%2F=','GPU SERVER',{'account.lightlayer.net'}),'')
+
+    def test_vmrack_public_card(self):
+        from inventory import VMRack
+        html='<article><h3>L3.VPS.2C2G.Base</h3><p>$13.99/月</p><p>洛杉矶</p><p>2 vCPU</p><p>2GB 内存</p><p>40GB 系统盘</p><p>500Mbps</p><p>1500GB/月</p><button>已售罄</button></article>'
+        worker=VMRack.__new__(VMRack)
+        rows=worker.parse(html)
+        self.assertEqual(len(rows),1)
+        self.assertEqual(rows[0][2],'out')
+        self.assertEqual(product_specs(rows[0][0])['disk_gb'],40)
+        self.assertEqual(worker.parse(html.replace('已售罄','立即购买'))[0][2],'unknown')
+
+    def test_racknerd_explicit_quantity_without_order_button(self):
+        html='<article><h3>1 GB KVM VPS 0 Available</h3><p>1 vCPU</p><p>1 GB RAM</p><p>20 GB SSD</p></article>'
+        rows,_=parse_catalog(html,'https://my.racknerd.com/index.php?rp=/store/black-friday-2026','racknerd',{'my.racknerd.com'})
+        self.assertEqual(len(rows),1)
+        self.assertEqual(rows[0][1],'out')
+        self.assertTrue(rows[0][0]['id'].startswith('racknerd:group:'))
+
     def test_snapshot_and_strict_diagnostics(self):
         cache=DashboardSnapshot()
         self.assertIsNone(cache.get())

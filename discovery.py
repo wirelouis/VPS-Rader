@@ -61,8 +61,13 @@ def allowed_url(url,hosts):
 
 def category_url(url, label, hosts):
     if not allowed_url(url,hosts) or not label or EXCLUDE_GROUP.search(label):return ''
-    if not VPS_GROUP.search(label) and not (urllib.parse.urlsplit(url).hostname in ('my.rfchost.com','www.rfchost.com','rfchost.com') and re.search(r'China Optimization Network|International Optimization Network',label,re.I)):return ''
-    p=urllib.parse.urlsplit(url);q=dict(urllib.parse.parse_qsl(p.query));route=q.get('rp','') or p.path
+    p=urllib.parse.urlsplit(url);q=dict(urllib.parse.parse_qsl(p.query,keep_blank_values=True));route=q.get('rp','') or p.path
+    # HostBill's SEO cart path is a query key with an empty value, not a
+    # conventional query parameter. Only public, named cloud categories.
+    if p.hostname=='account.lightlayer.net' and not q.get('action') and not q.get('id'):
+        paths=[k for k in q if re.fullmatch(r'/cart/(?:[0-9]+-)?(?:featured-picks|specialoffer|los-angeles|losangeles|san-jose|sanjose|hong-kong|hongkong|taiwan|singapore|tokyo|london|frankfurt|ashburn)/?',k,re.I)]
+        if len(paths)==1:return urllib.parse.urlunsplit(('https',p.netloc,'/index.php',urllib.parse.urlencode({paths[0]:''}),''))
+    if not VPS_GROUP.search(label) and not (p.hostname in ('my.rfchost.com','www.rfchost.com','rfchost.com') and re.search(r'China Optimization Network|International Optimization Network',label,re.I)):return ''
     if re.fullmatch(r'(?:/billing)?/store/[a-zA-Z0-9_/-]+/?',route):
         return urllib.parse.urlunsplit(('https',p.netloc,p.path,urllib.parse.urlencode({'rp':route}),'') ) if q.get('rp') else urllib.parse.urlunsplit(('https',p.netloc,route,'',''))
     if p.hostname=='ccp.nosla.cloud' and re.fullmatch(r'/order/main/(?:packages|index)/[A-Za-z0-9_-]+/?',p.path) and not q.get('package_id') and not q.get('pricing_id'):
@@ -117,6 +122,8 @@ def product_link(url, m, hosts):
 
 def stock_value(v):
     v=' '.join(str(v or '').split())
+    count=re.fullmatch(r'(\d+)\s+(?:available(?: in stock)?|in stock|可用|可訂購|可订购|disponible(?:s)?|tilgjengelig(?:e)?)',v,re.I)
+    if count:return 'in' if int(count.group(1)) else 'out'
     if STOCK_OUT.fullmatch(v) or re.fullmatch(r'0\s+(?:in stock|可用|可訂購|可订购|available in stock)',v,re.I):return 'out'
     if STOCK_IN.fullmatch(v) or re.fullmatch(r'[1-9]\d*\s+(?:in stock|可用|可訂購|可订购|available in stock)',v,re.I):return 'in'
     return 'unknown'
@@ -142,7 +149,17 @@ def parse_catalog(html,base,merchant,hosts,allow_stock=True):
     if CHALLENGE.search(text):raise ValueError('challenge or maintenance page')
     links={};groups=set();anchors={}
     for n in nodes:
-        href=n.attrs.get('href') if n.tag=='a' else n.attrs.get('data-href') if n.tag=='button' else ''
+        href=n.attrs.get('href') if n.tag=='a' else (n.attrs.get('data-href') or n.attrs.get('data-url')) if n.tag=='button' else n.attrs.get('action') if n.tag=='form' else ''
+        if n.tag=='form' and REGISTRY.get(merchant,{}).get('adapter')=='whmcs':
+            hidden={x.attrs.get('name'):x.attrs.get('value') for x in n.walk() if x.tag=='input' and x.attrs.get('type','').lower()=='hidden'}
+            target=urllib.parse.urlsplit(urllib.parse.urljoin(base,href or ''))
+            query=dict(urllib.parse.parse_qsl(target.query))
+            # A form may publish an explicit PID even if its order link is absent.
+            # Do not submit it, and do not infer PID from the ordinal DOM id.
+            pid=hidden.get('pid','')
+            if isinstance(pid,str) and pid.isdigit() and target.path.endswith('/cart.php') and (query.get('a') or hidden.get('a'))=='add' and not (query.get('pid') and query['pid']!=pid):
+                href=urllib.parse.urlunsplit((target.scheme,target.netloc,target.path,urllib.parse.urlencode({'a':'add','pid':pid}),''))
+
         # Some stores expose a literal URL on a button instead of an anchor.
         # Parse only a quoted navigation target; never execute JavaScript.
         if not href and n.tag in ('a','button'):
@@ -157,13 +174,21 @@ def parse_catalog(html,base,merchant,hosts,allow_stock=True):
     # Process only a product-specific card containing exactly one logical product.
     for n,link in anchors.items():
         key,pid,url=link;name=n.text() if not ORDER_LABEL.fullmatch(n.text()) else '';name=name if 1<len(name)<160 and stock_value(name)=='unknown' else ''
-        card=None;parent=n.parent
+        card=None;parent=n if n.tag=='form' else n.parent
         for _ in range(9):
             if not parent or parent.tag in ('body','html',''):break
-            ids={anchors[a][0] for a in parent.walk() if a in anchors}
+            children=list(parent.walk())
+            ids={anchors[a][0] for a in children if a in anchors}
             if len(ids)>1:break
             h=heading(parent)
-            if h:card=parent;name=h;break
+            if h:
+                if card and h!=name:break
+                # Do not stop at the title-only wrapper; quantity and resource
+                # description often live in sibling containers of the same card.
+                card=parent;name=h
+                product_titles={x.text() for x in children if re.search(r'product-name|product-title|plan-name|plan-title',x.attrs.get('class','') or '',re.I) or re.fullmatch(r'product\d+-name',x.attrs.get('id','') or '',re.I)}
+                if len(product_titles)>1:break
+                if re.search(r'\b(?:CPU|vCPU|RAM|memory|storage|SSD|NVMe|HDD)\b|内存|硬盘',parent.text(),re.I) and len(parent.text())<3000:break
             parent=parent.parent
         title_stock='unknown'
         # WHMCS can render quantity inline with the product title rather than
@@ -205,6 +230,34 @@ def parse_catalog(html,base,merchant,hosts,allow_stock=True):
             if old[1]!=st:st='unknown'
             if old[0]['name']!=name and not old[0]['name'].startswith('PID '):item=old[0]
         links[key]=(item,st)
+    # RackNerd's sold-out WHMCS products can have no actionable link.
+    # A group-local product title plus an explicit quantity is a valid identity
+    # only within the exact category, never a guessed PID or a cart index.
+    if merchant=='racknerd':
+        u=urllib.parse.urlsplit(base);q=dict(urllib.parse.parse_qsl(u.query));group=(q.get('rp') or u.path).rstrip('/')
+        if re.fullmatch(r'/store/[a-z0-9_-]+',group,re.I) and VPS_GROUP.search(group) and not EXCLUDE_GROUP.search(group):
+            known={re.sub(r'\s+',' ',x[0]['name']).strip().casefold() for x in links.values()}
+            found={};ambiguous=set()
+            for n in nodes:
+                if not (n.tag in ('h2','h3','h4','h5','h6') or re.fullmatch(r'product\d+-name',n.attrs.get('id','') or '',re.I) or re.search(r'product-name|product-title',n.attrs.get('class','') or '',re.I)):continue
+                hit=re.fullmatch(r'(.{3,160}?)\s+(\d+\s+(?:available(?: in stock)?|in stock|可用|disponibles?|tilgjengelige?))',n.text(),re.I)
+                if not hit:continue
+                name=hit.group(1).strip();norm=name.casefold()
+                if norm in known or not re.search(r'\b(?:VPS|KVM|Ryzen)\b',name,re.I) or EXCLUDE_GROUP.search(name):continue
+                card=n.parent
+                for _ in range(6):
+                    if not card or card.tag in ('body','html',''):break
+                    desc=card.text()
+                    from catalog_display import specs_for
+                    spec=specs_for(name,desc,'')
+                    if all(spec[k] is not None for k in ('cpu','ram_mb','disk_gb')) and len(desc)<2500:
+                        key='racknerd:group:'+digest(group.casefold()+'|'+norm)
+                        if key in found and found[key][0]['specs']!=desc:ambiguous.add(key)
+                        found[key]=({'id':key,'merchant':merchant,'pid':'','name':name,'region':'','price':'','specs':desc,'traffic':'','url':base,'source':base,'kind':'special' if 'special' in group or 'black-friday' in group else 'regular','category':group,'note':'Exact official category and product title; no PID inferred.'},stock_value(hit.group(2)))
+                        break
+                    card=card.parent
+            for key,item in found.items():
+                if key not in ambiguous:links.setdefault(key,item if allow_stock else (item[0],'unknown'))
     return list(links.values()),sorted(groups)
 
 def table_cells(table):
@@ -334,10 +387,10 @@ class OfficialStore(Adapter):
             p=self.category_queue.popleft();pages.append(p);self.category_queue.append(p)
         seen=set();total=0;valid=0;errors=[];last_error=None;last_request=False;success=0
         observed_keys=set()
-        pending_unknown={}
+        pending_unknown={};denied_hosts=set()
         while pages and len(seen)<self.limit and not self.e.stop.is_set():
             url=pages.popleft()
-            if url in seen or not allowed_url(url,self.hosts):continue
+            if url in seen or not allowed_url(url,self.hosts) or urllib.parse.urlsplit(url).hostname in denied_hosts:continue
             seen.add(url)
             if last_request and self.e.stop.wait(self.gap):break
             last_request=True
@@ -372,6 +425,7 @@ class OfficialStore(Adapter):
                 success+=1
             except Exception as ex:
                 errors.append(f'{type(ex).__name__}: {ex}');last_error=ex
+                if str(ex)=='HTTP 403':denied_hosts.add(urllib.parse.urlsplit(url).hostname)
                 if getattr(ex,'retry',0):raise
         if not success:
             if last_error is not None:raise last_error

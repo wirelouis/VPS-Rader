@@ -1282,6 +1282,7 @@ class WHMCS(Adapter):
 
 class VMRack(Adapter):
     URL='https://www.vmrack.net/zh-CN/pricing'
+    PAGES=(URL,'https://www.vmrack.net/zh-CN/vps')
     def __init__(self,e):
         super().__init__(e,'vmrack',env_int('VMRACK_INTERVAL',120,60))
     def parse(self,html):
@@ -1298,19 +1299,62 @@ class VMRack(Adapter):
             elif not re.search(r'unavailable|not available|无货|暂无库存|暂不可用|库存紧张',first) and re.search(r'\bin stock\b|\bavailable\b|有货|库存充足',first):st='in'
             key='|'.join([name,region,price])
             out.append(({'id':'vmrack:public:'+hashlib.sha256(key.encode()).hexdigest()[:24],'merchant':'vmrack','pid':'','name':name,'region':region,'price':price,'specs':' / '.join([row[2]+' vCPU' if re.fullmatch(r'\d+',row[2]) else row[2],row[3]+' RAM',row[4]+' disk',row[6]]) if len(row)>=8 else ' / '.join(row[2:-2]),'kind':'unclassified','source':self.URL,'url':self.URL,'note':'公开定价表；不同区域或账期不自动合并。'},key,st))
-        if not out:raise ValueError('VMRack price table not present in server HTML; JS/API samples required')
+        if not out:
+            out=self.parse_cards(html)
+        if not out:raise ValueError('VMRack public HTML contains no identified VPS table or card')
         return out
+    def parse_cards(self,html):
+        from discovery import Tree,Node,stock_value,CHALLENGE
+        from catalog_display import specs_for
+        tree=Tree(html);root=tree.root
+        if CHALLENGE.search(root.text()[:6000]):raise ValueError('challenge or maintenance page')
+        names=re.compile(r'\bL[123]\.VPS\.[A-Za-z0-9.]+\b',re.I)
+        out={};conflicts=set()
+        for n in root.walk():
+            name=n.text()
+            if not names.fullmatch(name) or any(isinstance(x,Node) for x in n.children):continue
+            parent=n.parent
+            for _ in range(8):
+                if not parent or parent.tag in ('html','body',''):break
+                t=parent.text();models=set(names.findall(t))
+                if models!={name} or len(t)>1800:break
+                prices=set(re.findall(r'\$\s*\d+(?:\.\d{1,2})?\s*/\s*(?:月|年|mo(?:nth)?|yr|year)',t,re.I))
+                location=re.search(r'洛杉矶|洛杉磯|Los Angeles',t,re.I)
+                spec=specs_for(name,t,'')
+                if len(prices)==1 and location and all(spec[k] is not None for k in ('cpu','ram_mb','disk_gb')):
+                    price=next(iter(prices));price=re.sub(r'\s+','',price)
+                    region=location.group(0);key='|'.join([name,region,price])
+                    signals={stock_value(x.text()) for x in parent.walk()};signals.discard('unknown')
+                    # Buy/Get Started buttons are not stock, even if enabled.
+                    st=next(iter(signals)) if len(signals)==1 else 'unknown'
+                    item=dict(id='vmrack:public:'+hashlib.sha256(key.encode()).hexdigest()[:24],merchant='vmrack',pid='',name=name,region=region,price=price,specs=t,kind='regular',source='https://www.vmrack.net/zh-CN/vps',url='https://www.vmrack.net/zh-CN/vps',note='Official VPS product card; no stock inferred from purchase buttons.')
+                    if key in out and out[key][2]!=st:conflicts.add(key)
+                    out[key]=(item,key,st);break
+                parent=parent.parent
+        return [v for k,v in out.items() if k not in conflicts]
     def snapshot(self):
-        code,h,body,final=self.e.merchant_get('vmrack',self.URL,{'Accept':'text/html','Cache-Control':'no-cache'},allowed_hosts={'www.vmrack.net','vmrack.net'})
-        if code!=200 or urllib.parse.urlsplit(final).hostname not in ('www.vmrack.net','vmrack.net'):
-            raise ValueError('unexpected VMRack response')
-        rows=self.parse(body.decode('utf-8',errors='replace'));now=int(time.time());valid=0
         from discovery import direct_time
-        ttl=max(self.e.ttl,self.interval*2);ts=direct_time(h,now,ttl)
-        with self.e.core.db(write=True) as c:
-            for item,key,state in rows:
-                if ts is None:state='unknown'
-                valid+=state!='unknown'
-                self.e.ingest(c,self.name,item,key,state,ts,now,ttl=ttl,record_quote=True)
-        if not valid:raise ValueError('VMRack rows imported but no explicit stock signals')
-        return f'{valid}/{len(rows)} 个定价表套餐具备明确库存信号（仅公开页面可见套餐）'
+        hosts={'www.vmrack.net','vmrack.net'}
+        ttl=max(self.e.ttl,self.interval*2);valid=total=0;errors=[];seen=set()
+        for url in self.PAGES:
+            try:
+                code,h,body,final=self.e.merchant_get('vmrack',url,{'Accept':'text/html','Cache-Control':'no-cache'},allowed_hosts=hosts)
+                if code!=200 or urllib.parse.urlsplit(final).hostname not in hosts:raise ValueError('unexpected VMRack response')
+                rows=self.parse(body.decode('utf-8',errors='replace'));now=int(time.time());ts=direct_time(h,now,ttl)
+                with self.e.core.db(write=True) as c:
+                    for item,key,state in rows:
+                        if ts is None:state='unknown'
+                        if key in seen and state=='unknown':continue
+                        total+=1
+                        if state!='unknown':valid+=1;seen.add(key)
+                        self.e.ingest(c,self.name,item,key,state,ts,now,ttl=ttl,record_quote=True)
+                # An alternate public product page is a fallback, not a way
+                # around a denial or an invitation to scrape every tab.
+                if valid:break
+            except Exception as ex:
+                errors.append(ex)
+                if str(ex)=='HTTP 403' or getattr(ex,'retry',0):raise
+        if not valid:
+            if not total and errors:raise errors[-1]
+            raise ValueError(f'{total} VMRack products found, but no explicit stock signal')
+        return f'{valid}/{total} 个公开套餐具备明确库存信号'

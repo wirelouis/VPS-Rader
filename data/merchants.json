@@ -453,7 +453,8 @@
     "name": "VMRack",
     "aggregate": false,
     "pages": [
-      "https://www.vmrack.net/zh-CN/pricing"
+      "https://www.vmrack.net/zh-CN/pricing",
+      "https://www.vmrack.net/zh-CN/vps"
     ],
     "hosts": [
       "vmrack.net",
@@ -462,19 +463,19 @@
     "adapter": "vmrack",
     "evidence": "official_page_reference",
     "live_verified": false,
-    "note": "Public pricing table has explicit sold-out labels. Generic buy buttons and unauthenticated compute groups are not stock. Enable direct table adapter for visible SKUs."
+    "note": "Public table or VPS product card, explicit stock badges only. Browser-rendered content may require optional local renderer."
   },
   {
     "id": "racknerd",
     "name": "RackNerd",
     "aggregate": false,
     "pages": [
-      "https://my.racknerd.com/index.php?rp=/store/black-friday-2026",
-      "https://racknerd.com/specials/",
-      "https://my.racknerd.com/index.php?rp=/store/kvm-vps",
-      "https://my.racknerd.com/index.php?rp=/store/special-promos",
+      "https://my.racknerd.com/index.php?language=english&rp=%2Fstore%2Fblack-friday-2026",
+      "https://my.racknerd.com/index.php?language=english&rp=%2Fstore%2Famd-ryzen-linux-kvm-vps",
+      "https://my.racknerd.com/index.php?language=english&rp=%2Fstore%2Fnew-year-specials",
+      "https://my.racknerd.com/index.php?language=english&rp=%2Fstore%2Fspecial-promos",
       "https://racknerd.com/BlackFriday/",
-      "https://my.racknerd.com/cart.php"
+      "https://racknerd.com/specials/"
     ],
     "hosts": [
       "my.racknerd.com",
@@ -485,7 +486,7 @@
     "evidence": "official_page_reference",
     "live_verified": false,
     "check_product_pages": true,
-    "note": "Official promotion landing pages and WHMCS catalogues; only exact stock labels or product-specific configuration evidence count."
+    "note": "English billing categories expose exact per-product quantities; linkless rows retain category-scoped identity; public marketing links are catalogue-only unless stock is explicit."
   },
   {
     "id": "cloudcone",
@@ -755,8 +756,9 @@
     "name": "LightLayer",
     "aggregate": false,
     "pages": [
-      "https://account.lightlayer.net/?cmd=cart",
-      "https://account.lightlayer.net/index.php?%2Fcart%2F=",
+      "https://account.lightlayer.net/index.php?%2Fcart%2F58-featured-picks%2F=",
+      "https://account.lightlayer.net/index.php?%2Fcart%2Fspecialoffer%2F=",
+      "https://account.lightlayer.net/index.php?%2Fcart%2Fsingapore%2F=",
       "https://account.lightlayer.net/",
       "https://www.lightlayer.net/"
     ],
@@ -769,7 +771,7 @@
     "evidence": "official_page_reference",
     "live_verified": false,
     "check_product_pages": true,
-    "note": "HostBill exact ?cmd=cart&action=add&id= SKU links; catalogue links are not stock."
+    "note": "HostBill public SEO category routes from official navigation. Product configuration may require login; do not interpret a login redirect as inventory."
   },
   {
     "id": "matrixidc",
