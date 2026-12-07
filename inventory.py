@@ -21,6 +21,8 @@ import features
 import radar_time as rt
 import radar_config as policy
 import radar_contract as contract
+import radar_db
+from contextlib import nullcontext
 from scheduler import Scheduler
 import catalog_quality
 from registry import REGISTRY, RETIRED, hosts_for, AGGREGATE_STOCK_ONLY, AGGREGATE_METADATA_ONLY, DIRECT_STOCK_SOURCES
@@ -392,9 +394,9 @@ class Engine:
         obj['whmcs_merchants']=[m for m in obj.get('whmcs_merchants',['buyvm','spartanhost','hostdare']) if m not in AGGREGATE_STOCK_ONLY]
         return obj
 
-    def init(self):
-        with self.core.db() as c:
-            c.executescript('''
+    def init(self,connection=None):
+        with (nullcontext(connection) if connection is not None else self.core.db(write=True)) as c:
+            radar_db.statements(c,'''
             CREATE TABLE IF NOT EXISTS observations(
               product TEXT NOT NULL, source TEXT NOT NULL, status TEXT NOT NULL,
               observed INTEGER NOT NULL, received INTEGER NOT NULL, ttl INTEGER NOT NULL,
