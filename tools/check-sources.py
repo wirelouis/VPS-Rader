@@ -7,7 +7,7 @@ sys.path.insert(0,str(pathlib.Path(__file__).resolve().parents[1]))
 import app
 import inventory as inv
 from discovery import OfficialStore, OVH, ProductDetails, CustomJSON
-from registry import REGISTRY, coverage
+from registry import REGISTRY, coverage, AGGREGATE_STOCK_ONLY
 from supplement import Buhuole
 from akile import Akile
 from cubecloud import CubeCloud
@@ -29,10 +29,11 @@ def main():
     p.add_argument('--telegram',action='store_true',help='Optionally check getMe with configured token; sends no messages')
     a=p.parse_args();names=a.sources or ['ppflight','stockping','kunai','ovh','akile','cubecloud']
     if a.all:
-        names=list(dict.fromkeys(names+['whmcs']+['official:'+k for k,v in REGISTRY.items() if v['adapter'] in ('whmcs','links','table') and v['pages']]+['details:'+k for k,v in REGISTRY.items() if v.get('check_product_pages')]))
+        names=list(dict.fromkeys(names+['whmcs']+['official:'+k for k,v in REGISTRY.items() if k not in AGGREGATE_STOCK_ONLY and v['adapter'] in ('whmcs','links','table') and v['pages']]+['details:'+k for k,v in REGISTRY.items() if k not in AGGREGATE_STOCK_ONLY and v.get('check_product_pages')]))
     for n in names:
         if n not in ('ppflight','stockping','kunai','vmrack','whmcs','ovh','buhuole','akile','cubecloud') and not (n.startswith(('official:','details:')) and n.split(':',1)[1] in REGISTRY):p.error('unknown source '+n)
     report={'version':2,'mode':'live_http','started_at':int(time.time()),'sources':[],'limitations':['One snapshot per adapter; no actual restock event or Telegram message required/claimed. Coverage is evaluated at report time, so early observations can expire during a long sweep.']}
+    if a.require_direct_merchant in AGGREGATE_STOCK_ONLY:p.error('merchant uses aggregate inventory; no redundant direct stock acceptance')
     if a.require_direct_merchant and any(n not in ('official:'+a.require_direct_merchant,'details:'+a.require_direct_merchant) for n in names):p.error('--require-direct-merchant requires only that merchant official/detail sources')
     failures=False
     with tempfile.TemporaryDirectory() as d:
