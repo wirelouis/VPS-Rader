@@ -23,3 +23,7 @@
 订阅条件：merchant、region、route、kind、keyword、keyword_all、min_cpu、min_ram、min_disk、min_traffic、min_bandwidth、currency、cycle、max_price。价格上限须同时提供币种和账期。订阅修改必须通过已授权会话；公开契约不包含私人订阅。
 
 商家 inventory_coverage = fresh / products（无商品时为 null），products = in_stock + out_of_stock；fallback_out 为缺少有效证据的缺货子集。operation_state 描述采集任务运行情况，和覆盖率分开统计。last_stock_checked_at 表示最近有效库存观测。
+
+### 私有账户接口
+
+`POST /api/subscriptions` 使用同源 HttpOnly Cookie；`session` 返回会话与通知健康，`touch` 记录实际使用，`devices` 列出当前账号设备，`revoke_device` 撤销指定设备，`logout` 与 `logout_all` 撤销会话但保留订阅；`favorite`、`unfavorite`、`merge_favorites` 修改当前账号收藏。`list` 返回规则、单品关注和收藏。配对使用 `/api/connect` 的 create/status/cancel 或 `/api/session` 的一次性配对码，长期/临时会话共用凭据。响应不得包含原始会话 Token；短时连接 proof 与会话凭据独立。有效旧 Bearer 凭据仅用于兼容迁移。

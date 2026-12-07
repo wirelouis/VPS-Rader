@@ -10,7 +10,7 @@ docker compose up -d --no-build
 docker compose logs --tail=100 radar
 ```
 
-升级前停止实例，使用 SQLite backup 命令或现有备份工具保存一致性数据库副本；不要在写入进行中只复制主数据库文件。首次升级旧 schema 时，新程序会在数据库同目录创建 radar.db.before-schema-2.bak（实际名称随数据库路径变化），并在单事务中迁移。该备份包含私有订阅和会话资料，禁止公开。保留额外的部署者备份，自动备份不能代替灾难恢复方案。
+升级前停止实例，使用 SQLite backup 命令或现有备份工具保存一致性数据库副本；不要在写入进行中只复制主数据库文件。首次升级旧 schema 时，新程序会在数据库同目录创建 radar.db.before-schema-3.bak（实际名称随数据库路径变化），并在单事务中迁移。该备份包含私有订阅和会话资料，禁止公开。保留额外的部署者备份，自动备份不能代替灾难恢复方案。
 
 ## 回滚
 
@@ -27,4 +27,10 @@ docker compose logs --tail=100 radar
 
 普通 PR 必须通过完整离线回归、性能基准、Docker 与浏览器测试。真实联网覆盖、生产迁移与实际 Telegram 投递需要部署者环境验证。检查失败则不发布正式镜像。
 
-2.1 起，VMRack 运行时依赖 Chromium；镜像体积和瞬时内存高于旧版。`VMRACK_RENDER_ENABLED=0` 只提供静态页有限读取，不能验收为完整覆盖。DMIT `DMITPID_ENABLED=1`、`DMIT_PID_INTERVAL=90` 为默认设置；遇访问拒绝按退避处理。上线前应核对实际 12 个 PID 的有效观测、VMRack 所有组合及现有数据卷迁移结果。
+2.1 起，VMRack 运行时依赖 Chromium；镜像体积和瞬时内存高于旧版。`VMRACK_RENDER_ENABLED=0` 只提供静态页有限读取，不能验收为完整覆盖。DMIT 官方库存请求停用。`DMITEA_ENABLED`、`DMITQIXI_ENABLED`、`DMITDING_ENABLED` 分别控制第三方补充源，默认目标 120、120、180 秒；保留来源限制、退避及有效时间。上线前核对全部 15 个特价档案的可观测性和生产数据卷迁移，不得将过期或无时间记录当作实时库存。
+
+### Telegram 会话与设备
+
+- 生产必须设置实际 HTTPS origin `RADAR_PUBLIC_URL`，不得公开 Cookie、配对码、请求 proof 或数据库备份。
+- 90 天滚动有效期仅由前台实际操作或授权操作续期；临时会话上限 24 小时。最多 10 个有效设备，达到上限须主动撤销旧设备，不静默踢出其他设备。
+- 机器人 `/devices` 与网页登录设备支持独立退出，`/webstop` 撤销全部网页会话，均保留补货订阅。升级须验证同一 Bot 更换 Token 不丢失会话、另一个 Bot ID 不向旧授权用户投递。
