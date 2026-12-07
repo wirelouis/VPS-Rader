@@ -19,6 +19,7 @@ from html.parser import HTMLParser
 from pathlib import Path
 import features
 import radar_time as rt
+import radar_config as policy
 from scheduler import Scheduler
 import catalog_quality
 from registry import REGISTRY, RETIRED, hosts_for, AGGREGATE_STOCK_ONLY, AGGREGATE_METADATA_ONLY, DIRECT_STOCK_SOURCES
@@ -27,13 +28,9 @@ LOG = logging.getLogger('radar.inventory')
 from version import VERSION
 UA = f'VPS-Radar/{VERSION} (self-hosted public stock monitor)'
 MAX_BODY = 24 * 1024 * 1024
-PRIORITY = {'cubecloud': 400, 'akile': 400, 'ppflight': 400, 'vmrack': 400, 'stockping': 300, 'kunai': 200, 'whmcs': 100, 'official': 150, 'ovh': 400, 'custom': 340, 'detail': 160, 'buhuole': 50, 'spacevps': 45, 'gap': 80}
-LABELS = {'cubecloud': 'CubeCloud 官方配置页', 'akile': 'Akile 官方商店', 'ppflight': 'PPFlight 官方 API', 'vmrack': 'VMRack 官方定价页', 'stockping': 'StockPing', 'kunai': 'KunAI', 'whmcs': '商家商品页', 'official': '官方公开目录', 'ovh': 'OVH 官方 API', 'custom': '自定义公开接口', 'catalog': '商品发现', 'detail': '官方商品详情', 'buhuole': '补货了 · 小时快照', 'spacevps': '星空 VPS · 上游快照', 'gap': '官方定向补测 · 低频'}
-HOSTS = {'bwh': {'bandwagonhost.com', 'www.bandwagonhost.com'}, 'dmit': {'dmit.io', 'www.dmit.io'}, 'greencloud': {'greencloudvps.com', 'www.greencloudvps.com', 'greencloudvps.com'}}
-
-
-for _key,_entry in REGISTRY.items():
-    if _entry['adapter']=='whmcs':HOSTS.setdefault(_key,set()).update(hosts_for(_key))
+PRIORITY=policy.PRIORITY
+LABELS=policy.LABELS
+HOSTS={k:hosts_for(k) for k,v in REGISTRY.items() if v['adapter']=='whmcs'}
 
 # Reviewed checkout evidence is a short-lived purchase-availability fallback,
 # never a synthetic inventory observation or an event. A healthy live source wins.
@@ -150,12 +147,8 @@ def stock_refresh_schedule(rows,now,mono,last_attempt,interval,gap,ttl,watched=(
     return [x[3] for x in sorted(due)]
 
 
-def env_bool(name, default=True):
-    return os.getenv(name, '1' if default else '0').strip().lower() in ('1', 'true', 'yes', 'on')
-
-
-def env_int(name, default, minimum):
-    return max(minimum, int(os.getenv(name, str(default))))
+env_bool=policy.env_bool
+env_int=policy.env_int
 
 
 unix = rt.parse_epoch
@@ -310,11 +303,11 @@ class Engine:
         self.stop = threading.Event()
         self.scheduler = Scheduler()
         self.risky = {core.merchant(x) for x in os.getenv('CONFIRM_MERCHANTS', 'panstar').split(',') if x.strip()}
-        self.confirm_gap = env_int('CONFIRM_GAP', 20, 3)
-        self.cooldown = env_int('RESTOCK_COOLDOWN', 20, 0)
+        self.confirm_gap = env_int('CONFIRM_GAP')
+        self.cooldown = env_int('RESTOCK_COOLDOWN')
         self.config = self.read_config()
         self.adapters = []
-        self.discovery_slots = threading.BoundedSemaphore(env_int('DISCOVERY_CONCURRENCY',4,1))
+        self.discovery_slots = threading.BoundedSemaphore(env_int('DISCOVERY_CONCURRENCY'))
         self._gate_lock = threading.Lock()
         self._merchant_locks = {}
         self._merchant_due = {}
@@ -328,7 +321,7 @@ class Engine:
         """A PID and a slug worker must not fetch the same stale plan twice."""
         with self._stock_check_lock:
             completed=self._stock_check_completed.get(key)
-            if key in self._stock_check_inflight or (completed is not None and (completed>=planned_at or time.monotonic()-completed<env_int('DISCOVERY_GAP',10,6))):
+            if key in self._stock_check_inflight or (completed is not None and (completed>=planned_at or time.monotonic()-completed<env_int('DISCOVERY_GAP'))):
                 return False
             self._stock_check_inflight.add(key)
             return True
@@ -348,7 +341,7 @@ class Engine:
                 raise FetchError(blocked[1],max(1,int(blocked[0]-time.monotonic())),blocked[2],deferred=True)
             if self.stop.wait(max(0, self._merchant_due.get(merchant,0)-time.monotonic())):
                 raise FetchError('monitor stopping')
-            gap=max(env_int('DISCOVERY_GAP',10,6),20 if merchant in SENSITIVE_STORES else 0)
+            gap=max(env_int('DISCOVERY_GAP'),20 if merchant in SENSITIVE_STORES else 0)
             request_headers=dict(headers or {})
             if merchant in SENSITIVE_STORES and 'text/html' in request_headers.get('Accept',''):
                 # Allow normal CDN caching. direct_time still enforces Age, Date and TTL.
@@ -1015,8 +1008,8 @@ class Engine:
         for merchant in self.config.get('disabled_merchants',[]):
             for source in PRIORITY:self.invalidate_merchant(source,merchant)
         self.adapters = [
-            Aggregate(self,'stockping',os.getenv('STOCKPING_API','https://stockping.meowvps.com/v1'),self.core.INTERVAL),
-            Aggregate(self,'kunai',os.getenv('KUNAI_API','https://ai.ikunl.net/v1'),env_int('KUNAI_INTERVAL',60,30)),
+            Aggregate(self,'stockping',policy.api_url('STOCKPING_API'),self.core.INTERVAL),
+            Aggregate(self,'kunai',policy.api_url('KUNAI_API'),env_int('KUNAI_INTERVAL')),
             PPFlight(self), WHMCS(self), VMRack(self), OVH(self), Buhuole(self), SpaceVPS(self), Akile(self), CubeCloud(self)]
         for adapter in self.adapters:
             enabled = env_bool(adapter.name.upper()+'_ENABLED', adapter.name not in ('buhuole','spacevps')) and (adapter.name not in ('akile','cubecloud','ppflight','ovh','vmrack') or adapter.name not in self.config.get('disabled_merchants',[]))
@@ -1512,7 +1505,7 @@ def sse_frames(stream):
 class PPFlight(Adapter):
     URL='https://www.ppflight.com/api/public/v1/stock'
     def __init__(self,e):
-        super().__init__(e,'ppflight',env_int('PPFLIGHT_INTERVAL',30,30))
+        super().__init__(e,'ppflight',env_int('PPFLIGHT_INTERVAL'))
         self.etag=None
         self.updated=None
 
@@ -1640,8 +1633,8 @@ def whmcs_state(html,url,pid,hosts,requested_url=None,expected_name=None):
 
 class WHMCS(Adapter):
     def __init__(self,e):
-        super().__init__(e,'whmcs',env_int('WHMCS_INTERVAL',180,60))
-        self.gap=env_int('WHMCS_REQUEST_GAP',6,6)
+        super().__init__(e,'whmcs',env_int('WHMCS_INTERVAL'))
+        self.gap=env_int('WHMCS_REQUEST_GAP')
         self.next_due={};self.last_attempt={};self.backlog={};self.waiting_since={}
     def loop(self):
         # Independent merchant queues eliminate cross-merchant head-of-line
@@ -1697,11 +1690,11 @@ class WHMCS(Adapter):
         # Bounded, deadline-aware batches. Keep the original request gap and
         # per-sweep cap; a backlog causes an earlier *next* sweep.
         with self.e.core.db() as c:watched={r[0] for r in c.execute('SELECT DISTINCT product FROM subs')}
-        limit=env_int('WHMCS_MAX_PER_MERCHANT',4,1)
+        limit=env_int('WHMCS_MAX_PER_MERCHANT')
         now=int(time.time());mono=time.monotonic()
         for m,items in list(queues.items()):
             indexed={x[2]['id']:x for x in items}
-            order=stock_refresh_schedule([x[2] for x in items],now,mono,self.last_attempt,self.interval,max(self.gap,env_int('DISCOVERY_GAP',10,6)),max(self.e.ttl,self.interval*3),watched,self.waiting_since)
+            order=stock_refresh_schedule([x[2] for x in items],now,mono,self.last_attempt,self.interval,max(self.gap,env_int('DISCOVERY_GAP')),max(self.e.ttl,self.interval*3),watched,self.waiting_since)
             self.backlog[m]=len(order)>limit
             stats[m]['candidates']=len(items)
             if self.next_due.get(m,0)-mono>self.gap:
@@ -1764,7 +1757,7 @@ class VMRack(Adapter):
     URL='https://www.vmrack.net/zh-CN/pricing'
     PAGES=(URL,'https://www.vmrack.net/zh-CN/vps')
     def __init__(self,e):
-        super().__init__(e,'vmrack',env_int('VMRACK_INTERVAL',120,60))
+        super().__init__(e,'vmrack',env_int('VMRACK_INTERVAL'))
     def parse(self,html):
         from discovery import Tree,CHALLENGE
         root=Tree(html).root
