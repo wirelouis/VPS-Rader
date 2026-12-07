@@ -98,20 +98,6 @@
     "note": "Official public reference; no live stock or current price asserted."
   },
   {
-    "id": "shlii:official:f7704206011f31b8a401fdbf",
-    "merchant": "shlii",
-    "name": "Package 680 / Plan 1147",
-    "pid": "",
-    "kind": "unclassified",
-    "region": "",
-    "price": "",
-    "specs": "",
-    "traffic": "",
-    "url": "https://shlii.io/instances/create?package=680&plan=1147&source=market",
-    "source": "https://shlii.io/instances/create?package=680&plan=1147&source=market",
-    "note": "Official public reference; no live stock or current price asserted."
-  },
-  {
     "id": "digitalvirt:34",
     "merchant": "digitalvirt",
     "name": "Z1-1C1G",

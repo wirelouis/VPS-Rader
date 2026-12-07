@@ -537,7 +537,8 @@
     ],
     "adapter": "whmcs",
     "evidence": "official_page_reference",
-    "live_verified": false
+    "live_verified": false,
+    "check_product_pages": true
   },
   {
     "id": "buyvm",
@@ -758,25 +759,6 @@
     "adapter": "table",
     "evidence": "official_page_reference",
     "live_verified": false
-  },
-  {
-    "id": "shlii",
-    "name": "SHLII",
-    "aggregate": false,
-    "pages": [
-      "https://shlii.io/",
-      "https://shlii.io/market?region=TW",
-      "https://shlii.io/market"
-    ],
-    "hosts": [
-      "shlii.io",
-      "www.shlii.io"
-    ],
-    "adapter": "links",
-    "evidence": "official_page_reference",
-    "live_verified": false,
-    "note": "Public market is client-rendered on some responses; no inventory inferred from a missing row.",
-    "check_product_pages": true
   },
   {
     "id": "ovh",

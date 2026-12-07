@@ -82,8 +82,7 @@ class Buhuole(Adapter):
         code,_,snapshot=self.e.client.json(SNAPSHOT)
         if code!=200:raise ValueError('supplemental snapshot unavailable')
         now=int(time.time());rows=parse(self.catalog,snapshot,now,self.e.core,self.selected);valid=0;seen=set()
-        with self.e.core.db() as c:
-            c.execute('BEGIN IMMEDIATE')
+        with self.e.core.db(write=True) as c:
             for item,key,state,ts in rows:
                 canonical=self.e.identity(c,self.name,item,key);seen.add(canonical)
                 self.e.ingest(c,self.name,item,key,state,ts,now,ttl=TTL,notify=False,record_quote=False)

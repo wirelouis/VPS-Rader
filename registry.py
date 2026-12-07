@@ -3,14 +3,16 @@ import json
 from collections import defaultdict
 from pathlib import Path
 ROOT=Path(__file__).resolve().parent
-REGISTRY={x['id']:x for x in json.loads((ROOT/'data/merchants.json').read_text())}
+RETIRED=frozenset({'shlii'})
+REGISTRY={x['id']:x for x in json.loads((ROOT/'data/merchants.json').read_text()) if x['id'] not in RETIRED}
 
 def hosts_for(key):
     return set(REGISTRY.get(key,{}).get('hosts',[]))
 
 def coverage(products, health, config):
     groups=defaultdict(list)
-    for p in products:groups[p['merchant']].append(p)
+    for p in products:
+        if p['merchant'] not in RETIRED:groups[p['merchant']].append(p)
     out=[]
     for key in sorted(set(REGISTRY)|set(groups)):
         entry=REGISTRY.get(key,{'id':key,'name':key,'adapter':'unregistered','aggregate':False,'pages':[]})

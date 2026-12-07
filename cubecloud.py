@@ -126,8 +126,7 @@ class CubeCloud(Adapter):
         if ts is None:
             raise ValueError('stale CubeCloud HTTP response')
         seen = set(); valid = 0
-        with self.e.core.db() as c:
-            c.execute('BEGIN IMMEDIATE')
+        with self.e.core.db(write=True) as c:
             for item, pid, state in rows:
                 key = self.e.identity(c, self.name, item, pid); seen.add(key)
                 if state == 'unknown' or not price_fields(item['price']):

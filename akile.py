@@ -81,8 +81,7 @@ class Akile(Adapter):
         code,h,body,final=self.e.merchant_get('akile',API,{'Accept':'application/json','Cache-Control':'no-cache'},timeout=20,allowed_hosts=HOSTS)
         if code!=200:raise ValueError('Akile store HTTP '+str(code))
         rows=parse_store(json.loads(body));now=int(time.time());ttl=max(self.e.ttl,self.interval*3);ts=direct_time(h,now,ttl);seen=set();valid=0
-        with self.e.core.db() as c:
-            c.execute('BEGIN IMMEDIATE')
+        with self.e.core.db(write=True) as c:
             for item,uid,state in rows:
                 key=self.e.identity(c,self.name,item,uid);seen.add(key)
                 if ts is not None and (state=='unknown' or not price_fields(item['price'])):

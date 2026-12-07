@@ -7,6 +7,7 @@ import shlex
 import time
 
 import features
+from registry import RETIRED
 
 PAIR_TTL = 300
 SESSION_TTL = 86400
@@ -46,7 +47,7 @@ def exchange(c, code, now=None):
     now = int(time.time()) if now is None else now
     if not valid(code):
         return None
-    c.execute('BEGIN IMMEDIATE')
+    if not c.in_transaction:c.execute('BEGIN IMMEDIATE')
     row = c.execute('SELECT chat FROM web_pairs WHERE hash=? AND expires>?', (digest(code), now)).fetchone()
     if not row:
         return None
@@ -76,7 +77,7 @@ def list_for(c, chat):
     items = []
     for r in c.execute('SELECT p.id,p.payload FROM subs s JOIN products p ON p.id=s.product WHERE s.chat=? ORDER BY p.id', (chat,)):
         p = json.loads(r['payload'])
-        items.append({'id': r['id'], 'name': p.get('name', r['id']), 'merchant': p.get('merchant', '')})
+        items.append({'id': r['id'], 'name': p.get('name', r['id']), 'merchant': p.get('merchant', ''), 'retired':p.get('merchant') in RETIRED})
     return {'rules': rules, 'items': items}
 
 
@@ -127,7 +128,7 @@ def preview(c, rows, rule, now=None):
 
 def reserve_test(c, chat, now=None):
     now = int(time.time()) if now is None else now
-    c.execute('BEGIN IMMEDIATE')
+    if not c.in_transaction:c.execute('BEGIN IMMEDIATE')
     row = c.execute('SELECT last_sent FROM web_test_cooldown WHERE chat=?', (chat,)).fetchone()
     if row and now-row[0]<60:
         return False

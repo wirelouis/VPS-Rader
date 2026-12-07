@@ -1,3 +1,4 @@
+import sqlite3
 """Read-only inventory adapters and source-isolated, fail-closed stock engine.
 No third-party packages. Public API contracts and provisional parsers are documented.
 """
@@ -18,7 +19,7 @@ from html.parser import HTMLParser
 from pathlib import Path
 import features
 import catalog_quality
-from registry import REGISTRY, hosts_for
+from registry import REGISTRY, RETIRED, hosts_for
 
 LOG = logging.getLogger('radar.inventory')
 from version import VERSION
@@ -314,7 +315,7 @@ class Engine:
     def health(self, name, status, detail='', now=None):
         now = int(time.time()) if now is None else now
         detail = str(detail)[:240]
-        with self.core.db() as c:
+        with self.core.db(write=True) as c:
             c.execute('''INSERT INTO source_health(name,status,updated,last_success,failures,detail)
                          VALUES(?,?,?,?,?,?) ON CONFLICT(name) DO UPDATE SET status=excluded.status,
                          updated=excluded.updated, last_success=CASE WHEN excluded.status='ok' THEN excluded.updated ELSE source_health.last_success END,
@@ -325,7 +326,7 @@ class Engine:
 
     def record_contract(self, name, payload):
         # Fixed adapter names, aggregate counts and epoch times only.
-        with self.core.db() as c:
+        with self.core.db(write=True) as c:
             c.execute('INSERT OR REPLACE INTO source_contract VALUES(?,?,?)',(name,int(time.time()),json.dumps(payload,ensure_ascii=False)))
 
     def probe_json(self, name, url, headers=None, timeout=20):
@@ -362,13 +363,28 @@ class Engine:
             entry['elapsed_ms']=round((time.monotonic()-start)*1000)
             now=int(time.time());success=now if entry['http_status'] in (200,304) and not entry['error_class'] else 0
             try:
-                with self.core.db() as c:
+                with self.core.db(write=True) as c:
                     c.execute('''INSERT INTO source_transport VALUES(?,?,?,?)
                         ON CONFLICT(name) DO UPDATE SET attempt_at=excluded.attempt_at,
                         last_http_success=MAX(source_transport.last_http_success,excluded.last_http_success),
                         payload=excluded.payload''',(name,now,success,json.dumps(entry)))
             except Exception:
                 LOG.exception('Could not persist public source transport diagnostics')
+
+    def clock_status(self,now=None):
+        now=int(time.time()) if now is None else now
+        with self.core.db() as c:
+            samples=[(r['name'].split('.')[0],json.loads(r['payload'])) for r in c.execute('SELECT * FROM source_transport WHERE attempt_at>=? AND attempt_at<=?',(now-300,now+5))]
+        offsets={}
+        for source,p in samples:
+            delta=p.get('http_date_delta_s')
+            if source in ('stockping','kunai','ppflight') and p.get('http_status') in (200,304) and isinstance(delta,int) and (p.get('http_age_s') or 0)<=5:
+                offsets.setdefault(source,[]).append(delta)
+        from statistics import median
+        values={k:round(median(v)) for k,v in offsets.items()}
+        skew=round(median(values.values())) if values else None
+        coherent=len(values)>=2 and max(values.values())-min(values.values())<=10
+        return {'offset_s':skew,'source_offsets_s':values,'suspected_skew':bool(coherent and abs(skew)>=10),'consistent_sources':coherent}
 
     def diagnostics(self):
         with self.core.db() as c:
@@ -437,7 +453,7 @@ class Engine:
 
     def ingest(self, c, source, row, upstream, state, observed, now, ttl=None, notify=True, record_quote=False, snapshot_cutoff=None):
         row = catalog_quality.normalize(row)
-        if catalog_quality.non_vps(row):return False
+        if row.get('merchant') in RETIRED or catalog_quality.non_vps(row):return False
         for k in ('status','observed','last_observed','last_checked','inventory_reason','inventory_source','inventory_source_label','inventory_state','sources','subscribe_url','quote','quotes','price_filter','reference_price_filter'):
             row.pop(k,None)
         ttl = self.ttl if ttl is None else ttl
@@ -461,8 +477,8 @@ class Engine:
             payload = row
         payload=catalog_quality.normalize(payload)
         payload.pop('status', None)
-        c.execute('INSERT INTO products(id,payload) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload', (key, json.dumps(payload, ensure_ascii=False)))
-        c.execute('INSERT INTO source_ids VALUES(?,?,?) ON CONFLICT(source,upstream) DO UPDATE SET product=excluded.product', (source, upstream, key))
+        c.execute('INSERT INTO products(id,payload) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload WHERE products.payload<>excluded.payload', (key, json.dumps(payload, ensure_ascii=False)))
+        c.execute('INSERT INTO source_ids VALUES(?,?,?) ON CONFLICT(source,upstream) DO UPDATE SET product=excluded.product WHERE source_ids.product<>excluded.product', (source, upstream, key))
         if record_quote and row.get('price'):
             if source=='catalog':features.record_quote(c,key,source,row['price'],now)
             elif fresh(observed,now,ttl):features.record_quote(c,key,source,row['price'],observed)
@@ -514,8 +530,7 @@ class Engine:
         return '\n'.join(x for x in ['补货提醒', REGISTRY.get(payload['merchant'],{}).get('name',payload['merchant'])+' · '+payload['name'],price_line,payload.get('region',''),payload.get('specs',''),payload.get('traffic',''),'来源：'+LABELS.get(source,source),f'上游声明缓存约 {delay} 秒' if delay else ''] if x)
 
     def invalidate_merchant(self, source, merchant):
-        with self.core.db() as c:
-            c.execute('BEGIN IMMEDIATE')
+        with self.core.db(write=True) as c:
             ids = [r['id'] for r in c.execute('SELECT id,payload FROM products') if json.loads(r['payload']).get('merchant') == merchant]
             c.executemany("UPDATE observations SET status='unknown',received=? WHERE product=? AND source=?", ((int(time.time()),x,source) for x in ids))
             c.executemany('DELETE FROM pending WHERE product=? AND source=?', ((x,source) for x in ids))
@@ -530,7 +545,7 @@ class Engine:
         result=[]
         for r in rows:
             p=catalog_quality.normalize(json.loads(r['payload'])); obs=observations[r['id']]
-            if catalog_quality.non_vps(p):continue
+            if p.get('merchant') in RETIRED or catalog_quality.non_vps(p):continue
             valid=[o for o in obs if (o['status'] in ('in','out') or (o['source']=='ppflight' and o['status']=='unknown')) and fresh(o['observed'],now,o['ttl'])]
             w=max(valid,key=lambda o:(PRIORITY.get(o['source'],0),o['observed']),default=None)
             latest=max(obs,key=lambda o:(o['received'],o['observed']),default=None)
@@ -548,7 +563,7 @@ class Engine:
     def status(self, rows=None):
         now=int(time.time())
         with self.core.db() as c:
-            health=[dict(r) for r in c.execute('SELECT * FROM source_health ORDER BY name')]
+            health=[dict(r) for r in c.execute('SELECT * FROM source_health ORDER BY name') if r['name'].rsplit('.',1)[-1] not in RETIRED and r['name'].split('.')[0] not in RETIRED]
             for h in health:
                 if h['status']=='ok' and '.merchant.' in h['name'] and now-h['updated']>max(self.ttl,env_int('KUNAI_INTERVAL',60,30)*3):
                     h['status']='stale'
@@ -557,12 +572,12 @@ class Engine:
                 if h['status']=='ok' and (h['name'].endswith('.snapshot') or h['name'].startswith(('official.','details.','custom-'))) and h['last_success'] and now-h['last_success']>max(self.ttl,env_int('DISCOVERY_INTERVAL',300,180)*3 if h['name'].startswith('official.') else env_int('DETAIL_INTERVAL',180,120)*3 if h['name'].startswith('details.') else 3600 if h['name'].startswith('custom-') else env_int('OVH_INTERVAL',300,120)*3 if h['name'].startswith('ovh.') else env_int('WHMCS_INTERVAL',180,60)*3 if h['name'].startswith('whmcs.') else env_int('VMRACK_INTERVAL',120,60)*2 if h['name'].startswith('vmrack.') else env_int('KUNAI_INTERVAL',60,30)*3 if h['name'].startswith('kunai.') else env_int('BUHUOLE_INTERVAL',600,300)*3 if h['name'].startswith('buhuole.') else env_int('AKILE_INTERVAL',60,30)*3 if h['name'].startswith('akile.') else env_int('CUBECLOUD_INTERVAL',180,120)*3 if h['name'].startswith('cubecloud.') else self.ttl):
                     h['status']='stale'
             counts={r['source']:r['n'] for r in c.execute("SELECT source,COUNT(*) n FROM observations WHERE observed+ttl>=? AND observed<=? AND status IN ('in','out') GROUP BY source",(now,now+5))}
-            mappings=[dict(r) for r in c.execute('SELECT source,upstream,product FROM source_ids ORDER BY source,upstream')]
+            mapping_count=c.execute('SELECT COUNT(*) FROM source_ids').fetchone()[0]
         rows=self.products(now) if rows is None else rows
         return {'sources':health,'coverage':counts,'total':len(rows),'fresh':sum(r['status']!='unknown' for r in rows),
                 'inventory_states':{s:sum(r.get('inventory_state')==s for r in rows) for s in ('fresh','unavailable','check_failed','stale','unverified')},
                 'unverified_archives':sum(':archive:' in r['id'] and r['status']=='unknown' for r in rows),
-                'mapping_count':len(mappings), 'last_success':max((h['last_success'] for h in health),default=0),
+                'mapping_count':mapping_count, 'last_success':max((h['last_success'] for h in health),default=0),
                 'sync_status':'OK: 有有效观测' if any(r['status']!='unknown' for r in rows) else '尚无有效实时库存'}
 
     def start(self):
@@ -570,10 +585,18 @@ class Engine:
         from supplement import Buhuole
         from akile import Akile
         from cubecloud import CubeCloud
-        with self.core.db() as c:
+        with self.core.db(write=True) as c:
             if not env_bool('DISCOVERY_ENABLED',True):c.execute("DELETE FROM observations WHERE source IN ('official','detail')");c.execute("DELETE FROM pending WHERE source IN ('official','detail')")
             # Custom mappings may change on restart: discard cached stock and establish a fresh baseline.
             c.execute("DELETE FROM observations WHERE source='custom'");c.execute("DELETE FROM pending WHERE source='custom'")
+        # Retain historical records and subscription identity; cancel retired monitoring.
+        with self.core.db(write=True) as c:
+            for m in RETIRED:
+                ids=[r[0] for r in c.execute("SELECT id FROM products WHERE json_extract(payload,'$.merchant')=?",(m,))]
+                for key in ids:
+                    c.execute('DELETE FROM observations WHERE product=?',(key,));c.execute('DELETE FROM pending WHERE product=?',(key,))
+                    c.execute("UPDATE outbox SET sent=1,delivery_state='cancelled',finished_at=? WHERE sent=0 AND event IN (SELECT id FROM events WHERE product=?)",(int(time.time()),key))
+                c.execute('DELETE FROM source_health WHERE name LIKE ? OR name=?',('%.'+m,m+'.snapshot'))
         for merchant in self.config.get('disabled_merchants',[]):
             for source in PRIORITY:self.invalidate_merchant(source,merchant)
         self.adapters = [
@@ -587,7 +610,7 @@ class Engine:
                 if isinstance(adapter,Aggregate):
                     self.health(adapter.name+'.stream','disabled','数据源未启用')
                     self.health(adapter.name+'.events','disabled','数据源未启用')
-                with self.core.db() as c:
+                with self.core.db(write=True) as c:
                     c.execute('DELETE FROM observations WHERE source=?',(adapter.name,))
                     c.execute('DELETE FROM pending WHERE source=?',(adapter.name,))
                 continue
@@ -633,7 +656,8 @@ class Adapter:
                 delay=self.interval
             except Exception as ex:
                 self.e.health(self.name+'.snapshot','error',f'{type(ex).__name__}: {ex}')
-                delay=max(self.interval,min(delay*2,120 if isinstance(self,Aggregate) else 900),getattr(ex,'retry',0))
+                locked=isinstance(ex,sqlite3.OperationalError) and ('locked' in str(ex).lower() or 'busy' in str(ex).lower())
+                delay=3 if locked else max(self.interval,min(delay*2,120 if isinstance(self,(Aggregate,PPFlight)) else 900),getattr(ex,'retry',0))
             self.e.stop.wait(delay)
 
 
@@ -758,8 +782,7 @@ class Aggregate(Adapter):
         ids=Counter(item['id'] for _,item,_ in good)
         upstreams=Counter(upstream for _,_,upstream in good)
         count=0;skipped=0;seen=set();incomplete=bool(unrecognized)
-        with self.e.core.db() as c:
-            c.execute('BEGIN IMMEDIATE')
+        with self.e.core.db(write=True) as c:
             for rawrow,item,upstream in good:
                 m=item['merchant'];info=stats[m];ttl=self.merchant_ttl(m)
                 if ids[item['id']]>1 or upstreams[upstream]>1:
@@ -894,12 +917,11 @@ class Aggregate(Adapter):
         now=int(time.time())
         handled=0
         if cursor is not None and str(cursor).isdigit() and str(nxt).isdigit() and int(nxt)<int(cursor):
-            with self.e.core.db() as c:
+            with self.e.core.db(write=True,priority=True) as c:
                 c.execute('DELETE FROM source_cursor WHERE name IN (?,?,?)',(self.name+'.poll',self.name+'.sse',self.name+'.bootstrapped'))
-                c.execute('DELETE FROM seen_events WHERE source=?',(self.name,))
+                # Preserve recent semantic event fingerprints across reset.
             raise ValueError('upstream cursor reset; re-bootstrap without replay alerts')
-        with self.e.core.db() as c:
-            c.execute('BEGIN IMMEDIATE')
+        with self.e.core.db(write=True,priority=True) as c:
             # Bootstrap only the cursor, never replay history into current state.
             if not initial:
                 for ev in rows:
@@ -936,8 +958,7 @@ class Aggregate(Adapter):
                         self.e.health(self.name+'.stream','error','无法识别 SSE JSON')
                         raise
                     if isinstance(event,dict):
-                        with self.e.core.db() as c:
-                            c.execute('BEGIN IMMEDIATE')
+                        with self.e.core.db(write=True,priority=True) as c:
                             handled=self.safe_event_record(c,event,int(time.time()),True,frame.get('id'),frame.get('event'))
                             if frame.get('id'):
                                 self.e.cursor(c,self.name+'.sse',frame['id'])
@@ -1049,17 +1070,21 @@ class PPFlight(Adapter):
 
     def snapshot(self):
         now=int(time.time())
-        headers={'If-None-Match':self.etag} if self.etag and fresh(self.updated,now,self.e.ttl) else {}
+        # Refresh before expiry without inventing a new stock timestamp from HTTP 304.
+        remaining=self.updated+self.e.ttl-now if self.updated is not None else 0
+        headers={'If-None-Match':self.etag} if self.etag and fresh(self.updated,now,self.e.ttl) and remaining>self.interval+5 else {'Cache-Control':'no-cache'}
         code,h,raw=self.e.probe_json('ppflight.stock',self.URL,headers)
         now=int(time.time())
         if code==304:
-            if not fresh(self.updated,now,self.e.ttl):
-                raise ValueError('304 but original snapshot is stale')
+            if not headers.get('If-None-Match') or not fresh(self.updated,now,self.e.ttl):
+                self.etag=None;self.updated=None
+                raise ValueError('304 without fresh conditional snapshot')
             return '304 未变化；保留原始快照时间'
         if not isinstance(raw,dict) or raw.get('schema')!='ppflight.public-stock.v1' or not isinstance(raw.get('sales_open'),bool) or not isinstance(raw.get('data'),list):
             raise ValueError('PPFlight schema mismatch')
         ts=unix(raw.get('updated_at'))
         if not fresh(ts,now,self.e.ttl):
+            self.etag=None;self.updated=None
             self.e.record_contract('ppflight',{'updated_at':ts,'fresh_products':0,'reason_counts':{'missing_time' if ts is None else 'future' if ts>now+5 else 'stale':1}})
             raise ValueError('PPFlight snapshot timestamp missing or stale')
         rows=raw['data']; good=[]
@@ -1078,8 +1103,7 @@ class PPFlight(Adapter):
             raise ValueError('PPFlight returned no public plans')
         if len({pid for _,pid,_ in good})!=len(good):
             raise ValueError('duplicate PPFlight PID')
-        with self.e.core.db() as c:
-            c.execute('BEGIN IMMEDIATE')
+        with self.e.core.db(write=True) as c:
             for item,pid,state in good:
                 self.e.ingest(c,self.name,item,pid,state,ts,now,record_quote=True)
             self.e.reconcile_snapshot(c,self.name,{self.e.identity(c,self.name,item,pid) for item,pid,_ in good},ts)
@@ -1198,8 +1222,7 @@ class WHMCS(Adapter):
                     from discovery import direct_time
                     ttl=max(self.e.ttl,self.interval*3);ts=direct_time(h,now,ttl)
                     if ts is None:st='unknown'
-                    with self.e.core.db() as c:
-                        c.execute('BEGIN IMMEDIATE')
+                    with self.e.core.db(write=True) as c:
                         self.e.ingest(c,self.name,r,m+':'+pid,st,ts,now,ttl=ttl)
                     count+=st!='unknown';stats[m]['valid']+=int(st!='unknown')
                 except Exception as ex:
@@ -1240,8 +1263,7 @@ class VMRack(Adapter):
         rows=self.parse(body.decode('utf-8',errors='replace'));now=int(time.time());valid=0
         from discovery import direct_time
         ttl=max(self.e.ttl,self.interval*2);ts=direct_time(h,now,ttl)
-        with self.e.core.db() as c:
-            c.execute('BEGIN IMMEDIATE')
+        with self.e.core.db(write=True) as c:
             for item,key,state in rows:
                 if ts is None:state='unknown'
                 valid+=state!='unknown'
