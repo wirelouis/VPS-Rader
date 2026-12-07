@@ -1,7 +1,5 @@
 name: V2.2 promotion catalogue evidence
 on:
-  push:
-    branches: [v22-special-catalog-telegram]
   pull_request:
     paths:
       - 'catalog_quality.py'
@@ -21,7 +19,19 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: [aggregate, direct, seed]
+        include:
+          - mode: aggregate
+            shard: 0
+          - mode: seed
+            shard: 0
+          - mode: direct
+            shard: 0
+          - mode: direct
+            shard: 1
+          - mode: direct
+            shard: 2
+          - mode: direct
+            shard: 3
     steps:
       - uses: actions/checkout@v4
         with:
@@ -32,11 +42,12 @@ jobs:
       - name: Audit public catalogues
         env:
           MODE: ${{ matrix.mode }}
+          SHARD: ${{ matrix.shard }}
           TG_BOT_TOKEN: ''
-        run: python tools/audit-promotions.py --mode "$MODE" --report "verification/promotion-$MODE.json"
+        run: python tools/audit-promotions.py --mode "$MODE" --shard "$SHARD" --report "verification/promotion-$MODE-$SHARD.json"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: promotion-${{ matrix.mode }}
-          path: verification/promotion-${{ matrix.mode }}.json
+          name: promotion-${{ matrix.mode }}-${{ matrix.shard }}
+          path: verification/promotion-${{ matrix.mode }}-${{ matrix.shard }}.json
           if-no-files-found: warn

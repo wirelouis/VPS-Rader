@@ -31,6 +31,7 @@ def main():
     ap=argparse.ArgumentParser(description=__doc__)
     ap.add_argument('--report',type=pathlib.Path,default=pathlib.Path('verification/promotion-audit.json'))
     ap.add_argument('--mode',choices=('aggregate','direct','seed'),default='aggregate')
+    ap.add_argument('--shard',type=int,choices=range(4),default=None,help='Optional direct audit shard')
     args=ap.parse_args(); app.TOKEN=''
     result={'mode':args.mode,'started_at':int(time.time()),'sources':[]}
     with tempfile.TemporaryDirectory() as d:
@@ -43,6 +44,7 @@ def main():
             adapters += [OfficialStore(e,k) for k,v in registry.REGISTRY.items()
                 if k!='dmit' and k!='cubecloud' and (k not in registry.AGGREGATE_STOCK_ONLY or k in registry.AGGREGATE_METADATA_ONLY)
                 and v['pages'] and (v['adapter'] in ('whmcs','links','table') or k=='vps')]
+            if args.shard is not None:adapters=adapters[args.shard::4]
         else:adapters=[]
         for a in adapters:
             name=getattr(a,'health_name',a.name)

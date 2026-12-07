@@ -29,7 +29,7 @@ CATEGORY_ID=re.compile(r'^(?:[pc]\d+|gd#\d+|stock|catalog)$',re.I)
 # Strong title evidence only. Marketing labels, ordinary low-cost plans and
 # coupon/renewal discounts alone are not distinct limited promotion SKUs.
 SPECIAL_NAME=re.compile(r'\b(?:black[-_ ]?friday|cyber[-_ ]?monday|anniversary[-_ ](?:special|sale|deal|edition|offer)|birthday[-_ ](?:special|sale|deal|edition)|flash[-_ ](?:sale|deals?)|limited[-_ ](?:edition|offer)|special[-_ ](?:promos?|vps[-_ ]plans|offers?))\b|特价|特價|限量(?:特惠|优惠|優惠|发售|發售|款|版|套餐)|限时优惠|限時優惠|周年庆(?:特惠|限定|专属)|週年慶(?:特惠|限定|專屬)|黑五(?:特惠|限定|专属|專屬|套餐|活动|活動)|(?:年|季|月)付特惠套餐',re.I)
-SPECIAL_GROUP=re.compile(r'^(?:(?:20\d{2}[-_ ]?)?(?:black[-_ ]?friday|cyber[-_ ]?monday)(?:[-_ ](?:20\d{2}|specials?|deals?|sale|offers?|vps))*|(?:\d{1,2}(?:st|nd|rd|th)[-_ ])?(?:birthday|anniversary)[-_ ](?:sale|specials?|deals?|offers?|flash[-_ ]sale)(?:[-_ ]20\d{2})?|limited[-_ ]edition(?:[-_ ]vps)?|flash[-_ ]deals?|flash[-_ ]sale|special[-_ ]offers?|special[-_ ]promos?|(?:黑五|周年庆|週年慶|限量)(?:特惠|限定|套餐|活动|活動|专属|專屬)),re.I)
+SPECIAL_GROUP=re.compile(r'^(?:(?:20\d{2}[-_ ]?)?(?:black[-_ ]?friday|cyber[-_ ]?monday)(?:[-_ ](?:20\d{2}|specials?|deals?|sale|offers?|vps))*|(?:\d{1,2}(?:st|nd|rd|th)[-_ ])?(?:birthday|anniversary)[-_ ](?:sale|specials?|deals?|offers?|flash[-_ ]sale)(?:[-_ ]20\d{2})?|limited[-_ ]edition(?:[-_ ]vps)?|flash[-_ ]deals?|flash[-_ ]sale|special[-_ ]offers?|special[-_ ]promos?|(?:黑五|周年庆|週年慶|限量)(?:特惠|限定|套餐|活动|活動|专属|專屬))$',re.I)
 COUPON_ONLY=re.compile(r'\bcoupon\b|\bpromo[-_ ]code\b|\bdiscount[-_ ]code\b|优惠码|優惠碼|折扣码|折扣碼|续费折扣|續費折扣',re.I)
 _RULE_FILE=Path(__file__).resolve().parent/'data'/'promotion-rules.json'
 _PROMOTION_RULES=tuple(json.loads(_RULE_FILE.read_text())['rules'])
