@@ -17,7 +17,11 @@ class SubscriptionWebTests(unittest.TestCase):
         req=urllib.request.Request(self.base+path,json.dumps(obj).encode(),h)
         try:r=urllib.request.urlopen(req,timeout=5)
         except urllib.error.HTTPError as e:r=e
-        with r:return r.code,json.load(r)
+        with r:
+            data=json.load(r)
+            if path=='/api/session' and r.code==200:
+                data['token']=r.headers['Set-Cookie'].split(';',1)[0].split('=',1)[1]
+            return r.code,data
     def pair(self,chat):
         with app.db() as c:code=subscriptions.create_pair(c,chat)
         status,data=self.post('/api/session',{'code':code});self.assertEqual(status,200)
@@ -35,7 +39,7 @@ class SubscriptionWebTests(unittest.TestCase):
         with app.db() as c:code=subscriptions.create_pair(c,1,int(time.time())-301)
         self.assertEqual(self.post('/api/session',{'code':code})[0],401)
         _,old=self.pair(1);_,new=self.pair(1)
-        self.assertEqual(self.action(old,'list')[0],401)
+        self.assertEqual(self.action(old,'list')[0],200)
         with app.db() as c:c.execute('UPDATE web_sessions SET expires=?',(int(time.time())-1,))
         self.assertEqual(self.action(new,'list')[0],401)
     def test_rule_privacy_edit_toggle_preview_and_follow(self):

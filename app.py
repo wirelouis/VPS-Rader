@@ -234,7 +234,25 @@ def chat_allowed(chat):
  # Legacy installations retain their previous policy. New installs can
  # explicitly opt into public or allowlist-only operation.
  if mode=='private':return str(chat) in ids
+ if mode not in ('legacy','public'):return False
  return not ids or str(chat) in ids
+
+def configured_bot_id():
+ m=re.match(r'^(\d+):',TOKEN)
+ return m.group(1) if m else ''
+
+def bot_identity_ready(c):
+ configured=configured_bot_id()
+ row=c.execute("SELECT value FROM meta WHERE key='telegram_bot_id'").fetchone()
+ return not configured or bool(row and row[0]==configured)
+
+def bot_service(c):
+ if not TOKEN:return 'disabled'
+ if not bot_identity_ready(c):return 'starting'
+ status=c.execute("SELECT value FROM meta WHERE key='tg_status'").fetchone()
+ last=c.execute("SELECT value FROM meta WHERE key='tg_last_ok'").fetchone()
+ if status and status[0]=='ok' and last and int(last[0])>=int(time.time())-120:return 'ok'
+ return 'starting' if not status else 'error'
 
 def bot_username():
  return BOT if TOKEN and re.fullmatch(r'[A-Za-z0-9_]{5,32}',BOT or '') else ''
@@ -255,6 +273,7 @@ def bot_menu(chat):
           [{'text':'当前库存','callback_data':'menu:stock'},{'text':'测试通知','callback_data':'menu:test'}]]
  if public_url():buttons.append([{'text':'打开库存网站','url':public_url()},{'text':'管理提醒','url':public_url()+'/subscriptions'}])
  else:buttons.append([{'text':'连接网页','callback_data':'menu:web'}])
+ buttons.append([{'text':'设备管理','callback_data':'menu:devices'},{'text':'连接新设备','callback_data':'menu:web'}])
  return send(chat,'VPS Radar\n找到想要的套餐，订阅后有货时自动提醒。\n\n已关注 '+str(n)+' 个套餐 · '+str(r)+' 组条件',buttons)
 
 def bot_pair(chat):
@@ -267,6 +286,9 @@ def discover_bot():
   me=tg('getMe',{})
   name=me.get('username','') if isinstance(me,dict) and me.get('is_bot') else ''
   if not re.fullmatch(r'[A-Za-z0-9_]{5,32}',name):raise ValueError('invalid bot identity')
+  bot_id=me.get('id')
+  if type(bot_id) is not int or bot_id<=0 or configured_bot_id() and str(bot_id)!=configured_bot_id():raise ValueError('invalid bot id')
+  with db(write=True) as c:subscriptions.verified_bot(c,bot_id)
   BOT=name
   meta('tg_identity_status','ok')
  except Exception:
@@ -275,6 +297,12 @@ def discover_bot():
 def bot_menu_action(cid,arg):
  if arg=='home':return bot_menu(cid)
  if arg=='web':return bot_pair(cid)
+ if arg=='devices':
+  with db() as c:rows=subscriptions.devices(c,cid)
+  buttons=[[{'text':'退出 '+r['label'],'callback_data':'device:'+r['id']}] for r in rows]
+  if rows:buttons.append([{'text':'退出全部网页设备','callback_data':'devices:all'}])
+  buttons.append([{'text':'返回','callback_data':'menu:home'}])
+  return send(cid,'已连接 '+str(len(rows))+' 个网页设备。退出设备不会取消订阅。',buttons)
  if arg=='subs':
   with db() as c:data=subscriptions.list_for(c,cid)
   buttons=[]
@@ -319,6 +347,13 @@ def handle(update):
   tg('answerCallbackQuery',{'callback_query_id':cb['id']})
   op,_,tok=data.partition(':')
   cid=chat['id']
+  with db(write=True) as c:c.execute('DELETE FROM telegram_reauth WHERE chat=?',(cid,))
+  if op=='device':
+   with db(write=True) as c:ok=subscriptions.revoke_device(c,cid,tok)
+   return send(cid,'设备已退出。' if ok else '设备不存在或已退出。')
+  if op=='devices' and tok=='all':
+   with db(write=True) as c:subscriptions.revoke(c,cid)
+   return send(cid,'所有网页设备已退出，订阅保留。')
   if op=='link':
    with db(write=True) as c:ok=bot_link.approve(c,tok,cid)
    return send(cid,'连接成功，返回原网页即可。' if ok else '连接已失效，请返回网页重试。')
@@ -351,6 +386,8 @@ def handle(update):
  msg=update.get('message',{});chat=msg.get('chat',{});text=msg.get('text','').strip()
  if chat.get('type')!='private' or not text or not chat_allowed(chat.get('id')):return
  cid=chat['id'];cmd,_,arg=text.partition(' ');cmd=cmd.split('@')[0];arg=arg.strip()
+ with db(write=True) as c:c.execute('DELETE FROM telegram_reauth WHERE chat=?',(cid,))
+ if cmd=='/devices':return bot_menu_action(cid,'devices')
  if cmd=='/web':return bot_pair(cid)
  if cmd=='/webstop':
   with db(write=True) as c:subscriptions.revoke(c,cid)
@@ -407,14 +444,17 @@ def bot_loop():
  with db() as c: row=c.execute("SELECT value FROM meta WHERE key='tg_offset'").fetchone();offset=int(row[0]) if row else 0
  while True:
   try:
-   if not bot_username():discover_bot()
+   with db() as c:ready=bot_identity_ready(c)
+   if not bot_username() or not ready:discover_bot()
+   with db() as c:ready=bot_identity_ready(c)
+   if not ready:time.sleep(5);continue
    for u in tg('getUpdates',{'offset':offset,'timeout':25,'allowed_updates':['message','callback_query']}):
     try:handle(u)
     except TelegramError as e:
      if e.code not in (400,403,404):raise
      meta('tg_status','HTTP '+str(e.code))
     offset=u['update_id']+1;meta('tg_offset',offset)
-   meta('tg_status','ok')
+   meta('tg_status','ok');meta('tg_last_ok',str(int(time.time())))
   except Exception as e:meta('tg_status',type(e).__name__);time.sleep(max(5,getattr(e,'retry',0)))
 
 def outbox_once():
@@ -425,9 +465,10 @@ def outbox_once():
  for r in rows:
   now=int(time.time())
   with db() as c:
+   if not bot_identity_ready(c):return
    payload_row=c.execute('SELECT payload FROM products WHERE id=?',(r['product'],)).fetchone()
    winner=ENGINE.winner(c,r['product'],now)
-   active=payload_row and chat_allowed(r['chat']) and r['chat'] in features.eligible_chats(c,json.loads(payload_row['payload']),now,winner['source'] if winner else None)
+   active=payload_row and chat_allowed(r['chat']) and subscriptions.notification_state(c,r['chat'])!='reauthorize' and r['chat'] in features.eligible_chats(c,json.loads(payload_row['payload']),now,winner['source'] if winner else None)
    newer=c.execute("SELECT 1 FROM events WHERE product=? AND id>? AND kind='soldout'",(r['product'],r['event'])).fetchone()
    pending=c.execute('SELECT 1 FROM outbox WHERE event=? AND chat=? AND sent=0',(r['event'],r['chat'])).fetchone()
    payload=json.loads(payload_row['payload']) if payload_row else {}
@@ -439,6 +480,7 @@ def outbox_once():
    try:
     send(r['chat'],message,[[{'text':'查看商品','url':url}]] if url else None)
     outcome='delivered';meta('tg_delivery_status','ok')
+    with db(write=True) as c:subscriptions.delivery(c,r['chat'],'ok')
    except Exception as e:
     error='HTTP '+str(e.code) if isinstance(e,TelegramError) else type(e).__name__
     meta('tg_delivery_status',error)
@@ -446,6 +488,7 @@ def outbox_once():
     delay=max(min(2**min(r['attempts']+1,6),60),getattr(e,'retry',0))
     with db(write=True,priority=True) as c:
      c.execute('UPDATE outbox SET attempts=attempts+1,next_try=?,sent=?,delivery_state=?,finished_at=?,last_error=? WHERE event=? AND chat=?',(now+delay,int(permanent),'permanent_error' if permanent else 'pending',now if permanent else 0,error,r['event'],r['chat']))
+     if permanent:subscriptions.delivery(c,r['chat'],'unreachable')
      if isinstance(e,TelegramError) and e.code==429:c.execute('UPDATE outbox SET next_try=MAX(next_try,?) WHERE sent=0',(now+delay,))
     if isinstance(e,TelegramError) and e.code==429:return
     continue
@@ -624,6 +667,20 @@ class Handler(BaseHTTPRequestHandler):
   except (BrokenPipeError,ConnectionResetError,socket.timeout):
    # Client cancellation does not indicate a source or database failure.
    self.close_connection=True
+ def session_token(self):
+  try:
+   jar=SimpleCookie(self.headers.get('Cookie',''))
+   if 'radar_session' in jar:return jar['radar_session'].value,False
+  except CookieError:pass
+  auth=self.headers.get('Authorization','')
+  return (auth[7:],True) if auth.startswith('Bearer ') else ('',False)
+ def secure_pairing(self):
+  if public_url():return True
+  try:host=urllib.parse.urlsplit('//'+self.headers.get('Host','')).hostname
+  except ValueError:return False
+  return host in ('localhost','127.0.0.1','::1') or os.getenv('RADAR_ALLOW_INSECURE_HTTP','0')=='1'
+ def session_cookie(self,token='',remember=True,expires=0,clear=False):
+  return 'radar_session='+token+'; Path=/; HttpOnly; SameSite=Lax'+('; Max-Age=0' if clear else '; Max-Age='+str(max(0,expires)) if remember else '')+('; Secure' if public_url() else '')
  def do_POST(self):
   path=urllib.parse.urlsplit(self.path).path
   if path not in ('/api/session','/api/subscriptions','/api/connect'):return self.send_error(404)
@@ -635,15 +692,24 @@ class Handler(BaseHTTPRequestHandler):
    self.connection.settimeout(10)
    obj=json.loads(self.rfile.read(length))
    if not isinstance(obj,dict):raise ValueError('请求格式无效。')
+   action=obj.get('action')
+   if path in ('/api/connect','/api/session') and not self.secure_pairing():return self.respond({'error':'请使用已配置 HTTPS 的网站地址连接 Telegram。'},status=403)
    if path=='/api/connect':
-    if not bot_username():return self.respond({'error':'Telegram 暂不可用，请稍后重试。'},status=503)
-    action=obj.get('action')
     if action=='create':
+     with db() as c:ready=bot_identity_ready(c)
+     if not bot_username() or not ready:return self.respond({'error':'Telegram 暂不可用，请稍后重试。'},status=503)
+     remember=obj.get('remember',True)
+     if type(remember) is not bool:raise ValueError('连接设置无效。')
+     token,_=self.session_token()
      # Socket peer only; never trust client-supplied forwarding headers.
      peer=hashlib.sha256(self.client_address[0].encode()).hexdigest()
-     with db(write=True) as c:result=bot_link.create(c,peer)
+     with db(write=True) as c:result=bot_link.create(c,peer,remember=remember,label=subscriptions.device_label(self.headers.get('User-Agent')),replace_hash=subscriptions.digest(token) if subscriptions.valid(token) else None)
      if not result:return self.respond({'error':'连接请求过多，请稍后重试。'},status=429)
      result['url']='https://t.me/'+bot_username()+'?start=link_'+result['request']
+     try:
+      import qrcode
+      qr=qrcode.QRCode(border=4);qr.add_data(result['url']);qr.make(fit=True);result['qr']=[[int(x) for x in row] for row in qr.get_matrix()]
+     except ImportError:pass
      return self.respond(result)
     if action=='cancel':
      with db(write=True) as c:bot_link.cancel(c,obj.get('request'),obj.get('proof'))
@@ -659,34 +725,71 @@ class Handler(BaseHTTPRequestHandler):
      with db(write=True,priority=True) as c:result=bot_link.claim(c,key,proof,chat_allowed)
      token=result.pop('token',None)
      cookie=None
-     if token:cookie='radar_session='+token+'; Path=/; HttpOnly; SameSite=Lax; Max-Age='+str(result['expires_in'])+('; Secure' if public_url() else '')
+     if token:cookie=self.session_cookie(token,result.pop('remember',True),result['expires_in'])
      return self.respond(result,cookie=cookie)
     return self.respond({'error':'未知操作。'},status=400)
    if path=='/api/session':
     if not TOKEN:return self.respond({'error':'Telegram 尚未配置。'},status=503)
-    with db(write=True) as c:result=subscriptions.exchange(c,obj.get('code'))
+    remember=obj.get('remember',True);proof=obj.get('proof')
+    if type(remember) is not bool:raise ValueError('连接设置无效。')
+    token,_=self.session_token()
+    with db(write=True) as c:
+     if not bot_identity_ready(c):return self.respond({'error':'正在验证机器人身份。'},status=503)
+     result=subscriptions.exchange(c,obj.get('code'),remember=remember,label=subscriptions.device_label(self.headers.get('User-Agent')),proof=proof,replace_hash=subscriptions.digest(token) if subscriptions.valid(token) else None,allowed=chat_allowed)
     if not result:return self.respond({'error':'配对码无效、已过期或已使用。'},status=401)
-    return self.respond(result)
-   if not TOKEN:return self.respond({'error':'Telegram 尚未配置。'},status=503)
-   auth=self.headers.get('Authorization','')
-   token=auth[7:] if auth.startswith('Bearer ') else ''
-   if not token:
-    try:
-     cookies=SimpleCookie(self.headers.get('Cookie',''));token=cookies['radar_session'].value if 'radar_session' in cookies else ''
-    except CookieError:token=''
-   with db() as c:chat=subscriptions.session_chat(c,token)
-   if chat is None or not chat_allowed(chat):return self.respond({'error':'请重新绑定 Telegram。'},status=401)
-   action=obj.get('action')
+    if result['state']=='limit':return self.respond({'error':'已达到设备上限，请在 Telegram 设备管理中退出一个设备。'},status=409)
+    token=result.pop('token')
+    return self.respond(result,cookie=self.session_cookie(token,result.pop('remember'),result['expires_in']))
+   token,legacy=self.session_token()
+   if legacy and not self.secure_pairing():return self.respond({'error':'请通过 HTTPS 恢复连接。'},status=403)
+   with db() as c:
+    info=subscriptions.session_info(c,token)
+    service=bot_service(c)
+    identity_ready=bot_identity_ready(c)
+   chat=info['chat'] if info else None
+   if info and not identity_ready and TOKEN:
+    return self.respond({'error':'正在核对机器人身份，连接暂时无法验证。'},status=503)
+   if chat is None or not chat_allowed(chat):
+    cookie=self.session_cookie(clear=True) if token else None
+    if action in ('session','touch'):return self.respond({'state':'expired' if token else 'disconnected','service':service,'enabled':bool(TOKEN)},cookie=cookie)
+    return self.respond({'error':'请重新绑定 Telegram。'},status=401,cookie=cookie)
+   renewal=None
+   if legacy or action not in ('list','session','devices'):
+    with db(write=True) as c:renewal=subscriptions.renew(c,token,force_cookie=legacy)
+   cookie=self.session_cookie(token,renewal['remember'],renewal['expires_in']) if renewal else None
+   if action in ('session','touch'):
+    with db() as c:
+     info=subscriptions.session_info(c,token)
+     if not info:return self.respond({'state':'expired','service':service},cookie=self.session_cookie(clear=True))
+     return self.respond({'state':'connected','service':service,'delivery':subscriptions.notification_state(c,chat),'remember':bool(info['remember']),'expires_at':info['expires'],'device':info['device'],'username':bot_username()},cookie=cookie)
    if action=='list':
-    with db() as c:return self.respond(subscriptions.list_for(c,chat))
+    with db() as c:return self.respond(subscriptions.list_for(c,chat),cookie=cookie)
+   if action=='devices':
+    with db() as c:return self.respond({'devices':subscriptions.devices(c,chat,info['hash'])},cookie=cookie)
+   if action=='revoke_device':
+    with db(write=True) as c:
+     current=obj.get('id')==info['device']
+     if not subscriptions.revoke_device(c,chat,obj.get('id')):raise ValueError('设备不存在或已退出。')
+     rows=subscriptions.devices(c,chat,info['hash'])
+    return self.respond({'devices':rows,'signed_out':current},cookie=self.session_cookie(clear=True) if current else cookie)
+   if action=='logout_all':
+    with db(write=True) as c:subscriptions.revoke(c,chat)
+    return self.respond({'ok':True},cookie=self.session_cookie(clear=True))
+   if action in ('favorite','unfavorite','merge_favorites'):
+    with db(write=True) as c:
+     subscriptions.set_favorites(c,chat,obj.get('items') if action=='merge_favorites' else [obj.get('product')],action=='unfavorite')
+     result={'favorites':subscriptions.favorites(c,chat)}
+    return self.respond(result,cookie=cookie)
    if action=='logout':
-    with db(write=True) as c:c.execute('DELETE FROM web_sessions WHERE hash=? AND chat=?',(subscriptions.digest(token),chat))
-    return self.respond({'ok':True},cookie='radar_session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0'+('; Secure' if public_url() else ''))
+    with db(write=True) as c:
+     c.execute('DELETE FROM web_sessions WHERE hash=? AND chat=?',(subscriptions.digest(token),chat))
+     c.execute('DELETE FROM web_session_meta WHERE hash=?',(subscriptions.digest(token),))
+    return self.respond({'ok':True},cookie=self.session_cookie(clear=True))
    if action in ('preview','save'):
     rule=subscriptions.parse_fields(obj.get('filters'),merchant)
     if action=='preview':
      rows=products()
-     with db() as c:return self.respond(subscriptions.preview(c,rows,rule))
+     with db() as c:return self.respond(subscriptions.preview(c,rows,rule),cookie=cookie)
     with db(write=True) as c:subscriptions.save_rule(c,chat,rule,obj)
    elif action in ('toggle','remove'):
     rid=subscriptions.rule_id(obj)
@@ -715,10 +818,14 @@ class Handler(BaseHTTPRequestHandler):
      started=time.monotonic();result=send(chat,'VPS Radar · 测试通知\n这是你主动发起的测试，不是实际补货。')
      if not isinstance(result,dict) or type(result.get('message_id')) is not int or result.get('chat',{}).get('id')!=chat:raise ValueError('unconfirmed Telegram response')
      latency_ms=round((time.monotonic()-started)*1000)
-    except Exception:return self.respond({'error':'Telegram 投递未确认，请检查机器人配置。'},status=502)
-    return self.respond({'ok':True,'transport_ms':latency_ms,'mode':'test_transport_only'})
+    except Exception as exc:
+     if isinstance(exc,TelegramError) and exc.code in (400,403,404):
+      with db(write=True) as c:subscriptions.delivery(c,chat,'unreachable')
+     return self.respond({'error':'Telegram 投递未确认，请检查机器人配置。'},status=502,cookie=cookie)
+    with db(write=True) as c:subscriptions.delivery(c,chat,'ok')
+    return self.respond({'ok':True,'transport_ms':latency_ms,'mode':'test_transport_only'},cookie=cookie)
    else:raise ValueError('未知操作。')
-   with db() as c:return self.respond(subscriptions.list_for(c,chat))
+   with db() as c:return self.respond(subscriptions.list_for(c,chat),cookie=cookie)
   except (ValueError,TypeError,UnicodeError) as e:return self.respond({'error':str(e)[:180]},status=400)
   except sqlite3.OperationalError as ex:
    if 'locked' in str(ex).lower() or 'busy' in str(ex).lower():return self.respond({'error':'数据库繁忙，请稍后重试。'},status=503)
@@ -732,6 +839,8 @@ class Handler(BaseHTTPRequestHandler):
    return self.respond((ROOT/'web'/'workspace.css').read_bytes(),'text/css; charset=utf-8')
   if path=='/assets/contract.js':
    return self.respond(('globalThis.RadarContract='+json.dumps(contract.public_contract(),ensure_ascii=True,separators=(',',':'))+';').encode(),'text/javascript; charset=utf-8')
+  if path=='/assets/auth.js':
+   return self.respond((ROOT/'web'/'auth.js').read_bytes(),'text/javascript; charset=utf-8')
   if path=='/assets/query.js':
    return self.respond((ROOT/'web'/'query.js').read_bytes(),'text/javascript; charset=utf-8')
   if path=='/assets/time.js':
@@ -745,7 +854,8 @@ class Handler(BaseHTTPRequestHandler):
    data=brand_assets.icon('brands' if path=='/assets/brand' else 'flags',key)
    if data is None:return self.send_error(404)
    return self.respond(data,'image/png',cache='public, max-age=86400')
-  if path=='/api/telegram':return self.respond({'enabled':bool(TOKEN),'connect':bool(bot_username()),'username':bot_username()})
+  if path=='/api/telegram':
+   with db() as c:return self.respond({'enabled':bool(TOKEN),'connect':bool(bot_username()) and bot_identity_ready(c) and self.secure_pairing(),'username':bot_username(),'service':bot_service(c),'secure':self.secure_pairing()})
   if path=='/api/product':
    key=urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).get('id',[''])[0]
    if not 0<len(key)<=500:return self.respond({'error':'套餐不存在。'},status=404)

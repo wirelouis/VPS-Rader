@@ -37,7 +37,7 @@ class PublicBotTests(unittest.TestCase):
             app.handle(self.callback(cid,'link:'+d['request']))
         status,result,h=self.status(c,d);self.assertEqual(status,200);self.assertEqual(result['state'],'connected')
         self.assertNotIn('token',result);self.assertIn('HttpOnly',h['Set-Cookie']);self.assertIn('SameSite=Lax',h['Set-Cookie'])
-        self.assertEqual(self.status(c,d)[1]['state'],'expired')
+        self.assertEqual(self.status(c,d)[1]['state'],'connected') # safe retry of same approved request
         return d
     def test_two_users_and_replay(self):
         a,b=self.client(),self.client()
