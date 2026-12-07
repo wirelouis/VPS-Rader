@@ -1,0 +1,79 @@
+name: Public fallback and featured plan contract
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [.github/workflows/fallback-contract.yml]
+permissions:
+  contents: read
+jobs:
+  fallback:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Inspect documented public catalogue and snapshot, not republish data
+        run: |
+          python - <<'PY'
+          import urllib.request,json,collections,time
+          def get(url):
+              with urllib.request.urlopen(urllib.request.Request(url,headers={'User-Agent':'VPS-Radar/contract-probe','Accept':'application/json'}),timeout=25) as r:
+                  return json.load(r)
+          c=get('https://www.buhuole.com/vps-catalog.json')
+          s=get('https://vps.buhuole.com/api/vps-stock')
+          print('catalog envelope',list(c),'stock envelope',list(s))
+          rows=c['products']; obs=s['products']; now=int(time.time()*1000)
+          print('catalog rows',len(rows),'stock rows',len(obs),'catalog row fields',list(rows[0]) if rows else [])
+          print('source ids',list(s.get('sources',{})))
+          print('snapshot age seconds',(now-s['snapshotAt'])//1000)
+          print('providers',collections.Counter(str(x.get('provider')) for x in rows))
+          print('provider source mappings',sorted({(str(x.get('provider')),str(x.get('sourceId'))) for x in rows}))
+          print('observation fields',collections.Counter(k for x in obs.values() if isinstance(x,dict) for k in x))
+          print('fresh per provider',collections.Counter(str(x.get('provider')) for x in rows if isinstance(obs.get(x['key']),dict) and obs[x['key']].get('stock') in ('in','out') and isinstance(obs[x['key']].get('observedAt'),int) and -300000<=now-obs[x['key']]['observedAt']<=5400000))
+          print('source health field sets',sorted({tuple(sorted(x)) for x in s.get('sources',{}).values() if isinstance(x,dict)}))
+          PY
+  vmrack:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install playwright && python -m playwright install --with-deps chromium
+      - name: Read public featured pricing view without login or purchases
+        run: |
+          python - <<'PY'
+          from playwright.sync_api import sync_playwright
+          from urllib.parse import urlsplit,parse_qsl
+          import json,re
+          with sync_playwright() as p:
+              browser=p.chromium.launch(headless=True)
+              context=browser.new_context()
+              context.route('**/*',lambda r:r.continue_() if r.request.method in ('GET','HEAD','OPTIONS') else r.abort())
+              page=context.new_page()
+              seen=set()
+              def capture(r):
+                  u=urlsplit(r.url)
+                  if u.hostname!='api.vmrack.net' or r.request.resource_type not in ('xhr','fetch') or r.request.method!='GET':return
+                  if u.path in seen:return
+                  seen.add(u.path)
+                  print('public GET',u.path,'query keys',[k for k,v in parse_qsl(u.query)],'status',r.status,flush=True)
+              page.on('response',capture)
+              page.goto('https://www.vmrack.net/zh-CN/pricing',wait_until='domcontentloaded',timeout=30000)
+              page.wait_for_timeout(3000)
+              tab=page.get_by_text('精选套餐',exact=True)
+              print('featured matches',tab.count(),flush=True)
+              if tab.count():
+                  tab.first.click(timeout=10000)
+                  page.wait_for_timeout(5000)
+              tables=page.locator('table').all()
+              print('table count',len(tables),flush=True)
+              for table in tables[:8]:
+                  rows=table.locator('tr').all_inner_texts()
+                  print('table row count',len(rows),'header',rows[:1],flush=True)
+                  print('explicit VPS rows',json.dumps([r[:400] for r in rows if re.search(r'L[123]\\.(?:B?VPS)|L[123]\\.VPS2',r,re.I)][:12],ensure_ascii=False),flush=True)
+              print('visible stock labels',json.dumps([r[:150] for r in page.locator('body').inner_text().splitlines() if re.search(r'已售罄|库存紧张|库存充足',r)][:20],ensure_ascii=False),flush=True)
+              browser.close()
+          PY
