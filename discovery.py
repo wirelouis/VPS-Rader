@@ -512,7 +512,7 @@ def bwh_catalog_metadata(raw):
 class OfficialStore(Adapter):
     """One independent worker per merchant. Catalogue and live coverage reported separately."""
     def __init__(self,e,merchant):
-        super().__init__(e,'official',env_int('DISCOVERY_INTERVAL',300,180));self.merchant=merchant;self.entry=REGISTRY[merchant];self.hosts=hosts_for(merchant);self.gap=env_int('DISCOVERY_GAP',10,6);self.limit=max(env_int('DISCOVERY_MAX_PAGES',12,1),24 if merchant in ('lisahost','racknerd','rfchost','lightlayer','nosla') else 12);self.health_name='official.'+merchant
+        super().__init__(e,'official',env_int('DISCOVERY_INTERVAL'));self.merchant=merchant;self.entry=REGISTRY[merchant];self.hosts=hosts_for(merchant);self.gap=env_int('DISCOVERY_GAP');self.limit=max(env_int('DISCOVERY_MAX_PAGES'),24 if merchant in ('lisahost','racknerd','rfchost','lightlayer','nosla') else 12);self.health_name='official.'+merchant
         self.category_queue=deque();self.category_seen=set();self.last_valid=0
         if merchant in AGGREGATE_METADATA_ONLY:self.interval=max(self.interval,3600);self.limit=max(self.limit,len(self.entry['pages']))
     def loop(self):
@@ -627,7 +627,7 @@ class OVH(Adapter):
     BASE='https://api.eu.ovhcloud.com/v1'
     DOC='https://developers.us.ovhcloud.com/reference/bare-metal-cloud/vps/catalog/'
     def __init__(self,e):
-        super().__init__(e,'ovh',env_int('OVH_INTERVAL',300,120));self.subsidiary='FR';self.base=self.BASE
+        super().__init__(e,'ovh',env_int('OVH_INTERVAL'));self.subsidiary='FR';self.base=self.BASE
     def snapshot(self):
         _,headers,catalog=self.e.client.json(self.base+'/order/catalog/public/vps?ovhSubsidiary='+self.subsidiary)
         if not isinstance(catalog,dict) or not isinstance(catalog.get('plans'),list):raise ValueError('invalid OVH catalog')
@@ -730,7 +730,7 @@ def detail_state(html,url,merchant,expected_key,hosts,requested_url=None,expecte
 class ProductDetails(Adapter):
     """Read public product configuration pages for providers with documented explicit messages."""
     def __init__(self,e,merchant):
-        super().__init__(e,'detail',env_int('DETAIL_INTERVAL',180,120));self.merchant=merchant;self.hosts=hosts_for(merchant);self.health_name='details.'+merchant;self.gap=env_int('DISCOVERY_GAP',10,6);self.index=0;self.last_valid=0;self.last_attempt={};self.backlog=False;self.waiting_since={}
+        super().__init__(e,'detail',env_int('DETAIL_INTERVAL'));self.merchant=merchant;self.hosts=hosts_for(merchant);self.health_name='details.'+merchant;self.gap=env_int('DISCOVERY_GAP');self.index=0;self.last_valid=0;self.last_attempt={};self.backlog=False;self.waiting_since={}
     def loop(self):
         delay=self.interval
         while not self.e.stop.is_set():
@@ -771,7 +771,7 @@ class ProductDetails(Adapter):
         indexed={x[0]['id']:x for x in candidates}
         mono=time.monotonic()
         order=stock_refresh_schedule([x[0] for x in candidates],int(time.time()),mono,self.last_attempt,self.interval,self.gap,max(self.e.ttl,self.interval*2),watched,self.waiting_since)
-        n=env_int('DETAIL_MAX_PRODUCTS',12,1)
+        n=env_int('DETAIL_MAX_PRODUCTS')
         selected=[indexed[k] for k in order[:n]]
         self.backlog=len(order)>n
         if not selected:
