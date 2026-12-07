@@ -9,7 +9,7 @@ NUM=r'(\d+(?:\.\d+)?)'
 SIZE=NUM+r'\s*(TiB|GiB|MiB|TB|GB|MB|T|G|M)'
 COMPACT=re.compile(r'(?<![A-Za-z0-9])(\d{1,3})\s*C\s*(?:[/,·]\s*)?'+SIZE+r'\s*(?:[/,·]\s*)?'+SIZE+r'(?![A-Za-z0-9])',re.I)
 SLASH=re.compile(r'(?<![\w.])(\d{1,3})\s*(?:vCPUs?(?:\s*cores?)?|CPU(?:\s*cores?)?|核)\s*/\s*'+SIZE+r'\s*/\s*'+SIZE+r'(?![A-Za-z0-9])',re.I)
-CPU=re.compile(r'(?<![\w.])(\d{1,3})\s*(?:vCPUs?(?:\s*(?:cores?|vcores?))?|CPU\s*(?:vcores?|cores?)|cores?|核(?:\s*CPU)?)(?![A-Za-z0-9])',re.I)
+CPU=re.compile(r'(?<![\w.])(\d{1,3})\s*(?:vCPUs?(?:\s*(?:cores?|vcores?))?|CPU\s*(?:vcores?|cores?)|vCores?|cores?|核(?:\s*CPU)?)(?![A-Za-z0-9])',re.I)
 PAIR=re.compile(r'(?<!\d)(\d{1,3})\s*(?:C|核)\s*(?:[/·]\s*)?(\d+(?:\.\d+)?)\s*(GiB|MiB|GB|MB|G|M)(?![A-Za-z0-9])',re.I)
 RAM=re.compile(SIZE+r'\s*(?:(?:DDR[345]|dedicated|ECC)\s*){0,3}(?:RAM|memory|内存|內存)(?![A-Za-z])',re.I)
 RAM_FIRST=re.compile(r'(?:RAM|memory|内存|內存)\s*[:：]\s*'+SIZE+r'(?![A-Za-z0-9])',re.I)
@@ -18,8 +18,8 @@ DISK_FIRST=re.compile(r'(?:disk|storage|硬盘|硬碟)\s*[:：]\s*'+SIZE+r'(?![A
 BW=re.compile(r'(?<![\d.])'+NUM+r'\s*(Gbps|Mbps|Gbp/s|Mbp/s|Gb/s|Mb/s|Gbit(?:/s)?|Mbit(?:/s)?)(?![A-Za-z])',re.I)
 TRAFFIC=re.compile(SIZE+r'\s*(?:/\s*(?:mo(?:nth)?|月)|每月|月流量|流量|(?:monthly\s+)?(?:data\s+)?transfer|(?:monthly\s+)?bandwidth)(?![A-Za-z])',re.I)
 TRAFFIC_FIRST=re.compile(r'(?:流量|transfer|monthly\s+traffic|monthly\s+bandwidth)\s*[:：]\s*'+SIZE+r'(?![A-Za-z0-9])',re.I)
-AFTER_AT=re.compile(r'@\s*'+SIZE+r'(?![A-Za-z0-9])',re.I)
-UNLIMITED=re.compile(r'不限\s*(?:月)?\s*流量|无限\s*流量|無限\s*流量|unmetered\s*(?:bandwidth|bw|transfer|traffic)|unlimited\s*(?:monthly\s+)?(?:bandwidth|bw|transfer|traffic)|(?:bandwidth|traffic|transfer)\s*[:：]?\s*(?:unmetered|unlimited)|@\s*不限',re.I)
+AFTER_AT=re.compile(r'@\s*'+SIZE+r'(?![A-Za-z0-9]|/\s*s\b)',re.I)
+UNLIMITED=re.compile(r'不限\s*(?:月)?\s*流量|无限\s*流量|無限\s*流量|unmetered\s*(?:monthly\s+)?(?:bandwidth|bw|transfer|traffic)|unlimited\s*(?:monthly\s+)?(?:bandwidth|bw|transfer|traffic)|(?:bandwidth|traffic|transfer)\s*[:：]?\s*(?:unmetered|unlimited)|@\s*不限',re.I)
 TYPE=re.compile(r'\b(?:NVMe|SSD|HDD)\b|固态|固態',re.I)
 
 def clean(x):return re.sub(r'(?<=\d),(?=\d{3}(?:\D|$))','',unicodedata.normalize('NFKC',str(x or ''))[:16000]).strip()
@@ -50,6 +50,7 @@ def specs_for(name,specs,traffic):
     cpus += [num(m.group(1),1024) for m in re.finditer(r'(?<![\w.])(\d{1,3})\s*[x×]\s*(?:(?:AMD|Intel)\s+[^/;\n]{1,70}?\s+)?(?:v?CPU\s+)?cores?\b',s,re.I)]
     cpus += [num(m.group(1),1024) for m in re.finditer(r'(?<![\w.])(\d{1,3})\s*x\s*vCore\s+CPU\b',s,re.I)]
     rams += sizes(RAM,s)+sizes(RAM_FIRST,s)
+    disks += sizes(re.compile(SIZE+r'\s+RAID[- ]?\s*(?:\d+\s*)?(?:(?:NVMe|SSD|HDD)\s*)*(?:storage|disk|drive|HDD|SSD)(?![A-Za-z])',re.I),s,1024)
     disks += sizes(DISK,s,1024)+sizes(DISK_FIRST,s,1024)
     disks += sizes(re.compile(SIZE+r'\s*(?:pure\s+)?(?:NVMe\s+)?(?:SSD|HDD|NVMe)\s*(?:RAID[- ]?\d+\s*)?(?:storage|disk|drive)?',re.I),s,1024)
     disks += sizes(re.compile(r'(?:^|[/;|·\n])\s*(?:System\s+Disk|系统盘|系統盤)\s*[:：]?\s*'+SIZE+r'(?![A-Za-z0-9])',re.I),s,1024)
@@ -67,7 +68,7 @@ def specs_for(name,specs,traffic):
     flow+=sizes(re.compile(r'(?:^|[/;|·\n])\s*(?:monthly\s+transfer|traffic|data\s+transfer|月流量|流量)\s*[:：]?\s*'+SIZE+r'(?![A-Za-z0-9])',re.I),s,1024)
     ft=sizes(TRAFFIC,t,1024)+sizes(TRAFFIC_FIRST,t,1024)+sizes(AFTER_AT,t,1024)
     if not ft:
-        for part in re.split(r'[·/|,，]',t):
+        for part in re.split(r'[·|,，]|\s+/\s+|/(?=\s*\d)',t):
             m=re.fullmatch(r'\s*'+SIZE+r'(?:\s*(?:双向|雙向|单向|單向|合计|合計|总计|總計|月).*)?\s*',part,re.I)
             if m and (v:=mb(*m.groups())) is not None:ft.append(v/1024)
     flow+=ft;combined=s+' / '+t
@@ -456,24 +457,162 @@ def structured_spec(raw):
     if raw.get('traffic_unlimited') is True:out['traffic_unlimited']=True
     return out
 
-def product_specs(p):
+
+# First-party catalogue references checked 2026-12-07. These are configuration
+# reference values, not stock observations. Never overwrite conflicting values.
+_HOSTDARE_REFERENCE={"HDD1":["los-angeles-kvm-vps",140,1,1024,50,500,1000],"HDD2":["los-angeles-kvm-vps",141,2,2048,100,500,2000],"HDD3":["los-angeles-kvm-vps",142,3,4096,200,500,3000],"HDD4":["los-angeles-kvm-vps",143,4,8192,400,500,5000],"HDD5":["los-angeles-kvm-vps",144,5,16384,800,500,10000],"HDD6":["los-angeles-kvm-vps",145,1,1024,200,500,2000],"HDD7":["los-angeles-kvm-vps",146,2,2048,400,500,4000],"HDD8":["los-angeles-kvm-vps",147,3,4096,900,500,8000],"CKVM1":["premium-china-optimized-kvm-vps",74,1,756,35,50,500],"CKVM2":["premium-china-optimized-kvm-vps",75,2,1536,75,60,1000],"CKVM3":["premium-china-optimized-kvm-vps",76,3,4096,150,80,1500],"CKVM4":["premium-china-optimized-kvm-vps",83,4,8192,300,100,2500],"CKVM5":["premium-china-optimized-kvm-vps",84,5,16384,600,100,3500],"CKVM6":["premium-china-optimized-kvm-vps",93,1,756,150,50,500],"CKVM7":["premium-china-optimized-kvm-vps",92,2,1536,300,60,1000],"CKVM8":["premium-china-optimized-kvm-vps",91,3,4096,450,80,1500],"CAMD1":["premium-china-optimized-amd-kvm-vps-usa",177,1,1024,25,50,500],"CAMD2":["premium-china-optimized-amd-kvm-vps-usa",178,2,2048,50,60,1000],"CAMD3":["premium-china-optimized-amd-kvm-vps-usa",179,3,4096,100,80,1500],"CAMD4":["premium-china-optimized-amd-kvm-vps-usa",180,4,8192,200,100,2500],"CAMD5":["premium-china-optimized-amd-kvm-vps-usa",181,5,16384,400,100,3500],"CAMD6":["premium-china-optimized-amd-kvm-vps-usa",182,6,32768,800,100,5500]}
+
+try:
+    RESEARCHED_SPECS=json.loads((Path(__file__).resolve().parent/'data'/'researched-specs.json').read_text())['records']
+except (OSError,ValueError,KeyError,TypeError):
+    RESEARCHED_SPECS={}
+
+def spec_reference(p):
+    merchant=p.get('merchant')
+    key=str(p.get('id') or '')
+    ref=RESEARCHED_SPECS.get(key)
+    if ref and key.split(':',1)[0]==merchant and clean(p.get('name')).casefold()==clean(ref.get('name')).casefold():
+        pid=str(p.get('pid') or '')
+        required=ref.get('required_url')
+        exact_url=not required or (clean_product_url(str(p.get('url') or p.get('product_url') or ''),merchant).rstrip('/')==required.rstrip('/'))
+        if exact_url and (not re.fullmatch(r'[^:]+:\d+',key) or pid in ('',key.split(':',1)[1])):
+            return structured_spec(ref.get('fields')),ref.get('source','')
+    if p.get('kind')=='historical' or ':archive:' in str(p.get('id') or ''):
+        return {},''
+    if merchant=='ovh' and str(p.get('id') or '').startswith('ovh:official:'):
+        match=re.fullmatch(r'vps-2027-model([1-4])',clean(p.get('specs')))
+        region=str(p.get('region') or '').upper()
+        if match and region in ('SG','AU','YNM'):
+            # Full-speed monthly quota (thereafter rate-limited), not a hard cap.
+            site={'SG':'en-sg','AU':'en-au','YNM':'en-in'}[region]
+            return {'traffic_gb':(500,1024,1024,3072)[int(match[1])-1]},f'https://www.ovhcloud.com/{site}/vps/'
+        # The retired six-model 2026 range has a different APAC fair-use
+        # allowance; match its exact catalogue code, never the current range.
+        legacy=re.fullmatch(r'vps-2025-model([1-6])',clean(p.get('specs')))
+        if legacy and region in ('SG','AU','YNM'):
+            return {'traffic_gb':(1024,1024,3072,3072,4096,4096)[int(legacy[1])-1]},'https://www.ovhcloud.com/asia/vps/unmetered-vps/'
+    if merchant!='hostdare':
+        return {},''
+    name=clean(p.get('name')).upper()
+    reference=_HOSTDARE_REFERENCE.get(name)
+    if not reference:
+        return {},''
+    from urllib.parse import urlsplit,parse_qs
+    u=urlsplit(str(p.get('url') or p.get('product_url') or ''))
+    group,pid,cpu,ram,disk,port,traffic=reference
+    q=parse_qs(u.query)
+    exact=(u.path.rstrip('/')==f'/store/{group}/{name.lower()}' or
+           (u.path=='/cart.php' and q.get('a')==['add'] and q.get('pid')==[str(pid)]))
+    if u.scheme!='https' or u.hostname!='bill.hostdare.com' or u.username or u.password or not exact:
+        return {},''
+    if p.get('pid') not in (None,'') and str(p['pid'])!=str(pid):
+        return {},''
+    return dict(cpu=cpu,ram_mb=ram,disk_gb=disk,port_mbps=port,traffic_gb=traffic),f'https://bill.hostdare.com/store/{group}'
+
+def product_specs(p, *, include_reference=True):
     result=dict(specs_for(str(p.get('name') or ''),str(p.get('specs') or ''),str(p.get('traffic') or '')))
     typed=structured_spec(p.get('spec_structured'))
+    # Exact, reviewed inconsistent upstream snapshots only. Keep original
+    # source text and typed payload intact; correct the presentation projection.
+    correction,correction_url={},''
+    if include_reference:
+        ref=RESEARCHED_SPECS.get(str(p.get('id') or ''),{})
+        signature=ref.get('repair_signature')
+        reference,source=spec_reference(p) if signature else ({},'')
+        if (reference and clean(p.get('specs'))==clean(signature.get('specs'))
+                and clean(p.get('traffic'))==clean(signature.get('traffic'))
+                and typed==signature.get('typed')):
+            correction={k:v for k,v in reference.items() if k in ('traffic_gb','port_mbps') and typed.get(k)!=v}
+            typed={**typed,**correction}
+            correction_url=source
+    # Existing Buhuole NoSLA / VMRack records use exactly three cells:
+    # "1 vCPU · 1.5 GB · 15 GB NVMe" (CPU / memory / disk).
+    # Restrict positional interpretation to that source and complete shape.
+    # Re-read legacy payloads as well as new imports; never infer missing sizes.
+    if (p.get('merchant') in ('nosla','vmrack') and (p.get('supplement_key') or ':buhuole:' in str(p.get('id') or ''))) or (p.get('merchant')=='spartanhost' and re.fullmatch(r'spartanhost:\d+',str(p.get('id') or ''))):
+        m=re.fullmatch(r'\s*(\d{1,3})\s*vCPU\s*·\s*'+SIZE+r'\s*·\s*'+SIZE+r'(?:\s+(?:RAID[- ]?\s*(?:\d+\s*)?)?(?:NVMe|SSD|HDD)(?:\s+SSD)?(?:\s+Storage)?)?\s*',clean(p.get('specs')),re.I)
+        if m:
+            c,r,ru,d,du=m.groups()
+            ram=mb(r,ru);disk=mb(d,du)
+            positional={'cpu':num(c,1024),'ram_mb':ram,'disk_gb':disk/1024 if disk is not None else None}
+            for k,v in positional.items():
+                if v is not None and result[k] is None and (k not in typed or typed[k]==v):
+                    result[k]=v
+
+    # SpartanHost cards include DDoS capacity and post-quota throttling.
+    # Select the explicitly advertised transfer port, not other speed tokens.
+    if p.get('merchant')=='spartanhost' and result['bandwidth_mbps'] is None:
+        primary=re.compile(SIZE+r'\s+(?:bandwidth|transfer)\s*@\s*'+BW.pattern,re.I)
+        rates=[]
+        for hit in primary.finditer(clean(p.get('specs'))):
+            rate=num(hit[3],1000000)
+            if rate is not None:rates.append(rate*(1000 if hit[4][0].lower()=='g' else 1))
+        port=unique(rates)
+        if port is not None:
+            result['bandwidth_mbps']=port
+
     for k in ('cpu','ram_mb','disk_gb','traffic_gb','disk_type','bandwidth_mbps'):
         v=typed.get('port_mbps' if k=='bandwidth_mbps' else k)
         if v is None:continue
         if result[k] is None or result[k]=='':result[k]=v
-        elif result[k]!=v:result[k]=None if k!='disk_type' else ''
+        elif result[k]!=v:
+            # DMIT AS3 legacy catalog represents whole TB as decimal GB,
+            # while the typed source uses binary GB. Only reconcile exact
+            # equivalent whole-TB values for the known AS3 product family.
+            if (k=='traffic_gb' and p.get('merchant')=='dmit'
+                and re.fullmatch(r'TYO\.AS3\.(?:T1|Pro)\.[A-Z]+',str(p.get('name') or ''),re.I)
+                and re.fullmatch(r'\d+\s*GB',clean(p.get('traffic')),re.I)
+                and result[k]%1000==0 and v==result[k]/1000*1024):
+                result[k]=v
+            else:result[k]=None if k!='disk_type' else ''
     if typed.get('traffic_unlimited') and not result['traffic_gb']:
         result['traffic_unlimited']=True
     elif typed.get('traffic_gb') and result['traffic_unlimited']:
         result['traffic_unlimited']=False;result['traffic_gb']=None
+    reference,reference_url=spec_reference(p) if include_reference else ({},'')
+    if reference:
+        raw=specs_for(str(p.get('name') or ''),str(p.get('specs') or ''),str(p.get('traffic') or ''))
+        # A null display may conceal a disagreement between typed and raw data.
+        # Check both representations before filling any field.
+        unlimited=reference.get('traffic_unlimited') is True
+        compatible=not (unlimited and any(x.get('traffic_gb') for x in (typed,raw,result))) and not (reference.get('traffic_gb') and result.get('traffic_unlimited'))
+        if compatible and all(typed.get(k) in (None,'',v) and raw.get('bandwidth_mbps' if k=='port_mbps' else k) in (None,'',v)
+               and result.get('bandwidth_mbps' if k=='port_mbps' else k) in (None,'',v)
+               for k,v in reference.items() if k!='traffic_unlimited'):
+            if unlimited and not result.get('traffic_unlimited'):
+                result['traffic_unlimited']=True
+                result['reference_url']=reference_url
+                result.setdefault('reference_fields',[]).append('traffic_gb')
+            for k,v in reference.items():
+                if k=='traffic_unlimited':continue
+                key='bandwidth_mbps' if k=='port_mbps' else k
+                if result.get(key) in (None,''):
+                    result[key]=v
+                    result['reference_url']=reference_url
+                    result.setdefault('reference_fields',[]).append(key)
+    if correction:
+        fields=['bandwidth_mbps' if k=='port_mbps' else k for k in correction]
+        confirmed=[k for k in fields if result.get(k)==correction.get('port_mbps' if k=='bandwidth_mbps' else k)]
+        if confirmed:
+            result['reference_url']=correction_url
+            result['reference_fields']=list(dict.fromkeys(result.get('reference_fields',[])+confirmed))
     # DataWave plan names explicitly encode the transfer allowance, e.g. 4T.
     # Do not extrapolate other hardware or infer a value from the BF code.
     if p.get('merchant')=='datawave' and result['traffic_gb'] is None and not result['traffic_unlimited'] and not p.get('traffic') and not typed.get('traffic_gb'):
         match=re.search(r'(?<![\w.])([0-9]+(?:\.[0-9]+)?)\s*(T|TB|G|GB)\s*$',clean(p.get('name')),re.I)
         if match:
             result['traffic_gb']=num(float(match.group(1))*(1024 if match.group(2).upper().startswith('T') else 1),1024**4)
+    # These named product families explicitly advertise Unlimited transfer.
+    # Do not interpret a generic Unlimited label for arbitrary merchants.
+    name=clean(p.get('name'))
+    explicit_unlimited=(p.get('merchant')=='backwaves' and re.fullmatch(r'(?:HKG|LAX|SG)\s*\|\s*(?:BGP|SIN)\s*\|\s*(?:Global|9929) Unlimited',name,re.I)) or (p.get('merchant')=='radonet' and name.casefold()=='ucom unlimited')
+    if explicit_unlimited and not result['traffic_gb'] and not typed.get('traffic_gb'):
+        # A conflict can produce a null display: only accept a pure port
+        # specification and no explicit transfer quota in the raw text.
+        raw_traffic=clean(p.get('traffic'))
+        raw_specs=clean(p.get('specs'))
+        if BW.fullmatch(raw_traffic) and not any(pattern.search(raw_specs) for pattern in (TRAFFIC,TRAFFIC_FIRST,AFTER_AT)):
+            result['traffic_unlimited']=True
     return result
 
 try:BRAND_DOMAINS=json.loads((Path(__file__).resolve().parent/'data'/'brand-domains.json').read_text())

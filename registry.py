@@ -44,7 +44,7 @@ def coverage(products, health, config):
         elif rows:status='catalogued'
         else:status='pending'
         out.append(dict(id=key,name=entry['name'],target=key in REGISTRY,aggregate_reported=entry['aggregate'],adapter=entry['adapter'],
-            official_pages=entry['pages'],products=len(rows),in_stock=sum(p['status']=='in' for p in rows),out_of_stock=sum(p['status']=='out' for p in rows),fresh=len(live),fast_fresh=len(fast),slow_fresh=len(slow),direct_fresh=len(direct),unknown=len(rows)-len(live),check_failed=sum(p.get('inventory_state')=='check_failed' for p in rows),stale=sum(p.get('inventory_state')=='stale' for p in rows),catalog_only=sum(p.get('inventory_state')=='unverified' for p in rows),
+            official_pages=entry['pages'],products=len(rows),in_stock=sum(p['status']=='in' for p in rows),out_of_stock=sum(p['status']=='out' for p in rows),fresh=len(live),fast_fresh=len(fast),slow_fresh=len(slow),direct_fresh=len(direct),unknown=sum(p['status']=='unknown' and p.get('availability_policy')!='assumed_out' for p in rows),assumed=sum(p['status']=='unknown' and p.get('availability_policy')=='assumed_out' for p in rows),check_failed=sum(p.get('inventory_state')=='check_failed' for p in rows),stale=sum(p.get('inventory_state')=='stale' for p in rows),catalog_only=sum(p.get('inventory_state')=='unverified' for p in rows),
             special=sum(p.get('kind') in ('special','historical') for p in rows),with_pid=sum(bool(p.get('pid')) for p in rows),
             sources=sorted(seen),state=status,monitor_state=monitor,checks=h))
     return {'target_merchants':len(REGISTRY),'catalogued_merchants':sum(bool(x['products']) for x in out if x['target']),

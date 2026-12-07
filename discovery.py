@@ -120,8 +120,10 @@ def product_link(url, m, hosts):
         return m+':official:'+digest(json.dumps(stable,sort_keys=True)),'',u
     return None
 
-def stock_value(v):
+def stock_value(v,merchant=None):
     v=' '.join(str(v or '').split())
+    # BuyVM's public WHMCS listing publishes negative quantities for sold-out plans.
+    if merchant=='buyvm' and re.fullmatch(r'-[1-9]\d*\s+available(?: in stock)?',v,re.I):return 'out'
     count=re.fullmatch(r'(\d+)\s+(?:available(?: in stock)?|in stock|可用|可訂購|可订购|disponible(?:s)?|tilgjengelig(?:e)?)',v,re.I)
     if count:return 'in' if int(count.group(1)) else 'out'
     if STOCK_OUT.fullmatch(v) or re.fullmatch(r'0\s+(?:in stock|可用|可訂購|可订购|available in stock)',v,re.I):return 'out'
@@ -137,11 +139,11 @@ def direct_time(headers,now,ttl):
         except (ValueError,TypeError,OverflowError):return None
     return ts if fresh(ts,now,ttl) else None
 
-def heading(node):
+def heading(node,merchant=None):
     for child in node.walk():
         if child.tag in ('h2','h3','h4','h5','h6') or re.search(r'product-name|product-title|plan-name|plan-title',child.attrs.get('class','') or '',re.I) or re.fullmatch(r'product\d+-name',child.attrs.get('id','') or '',re.I):
             text=child.text()
-            if 1<len(text)<180 and not ORDER_LABEL.fullmatch(text) and stock_value(text)=='unknown':return text
+            if 1<len(text)<180 and not ORDER_LABEL.fullmatch(text) and stock_value(text,merchant)=='unknown':return text
     return ''
 
 def parse_catalog(html,base,merchant,hosts,allow_stock=True):
@@ -180,7 +182,8 @@ def parse_catalog(html,base,merchant,hosts,allow_stock=True):
             children=list(parent.walk())
             ids={anchors[a][0] for a in children if a in anchors}
             if len(ids)>1:break
-            h=heading(parent)
+            if merchant=='dedione' and (len(parent.text())>3000 or len([x for x in children if x.tag in ('h2','h3','h4','h5','h6') and x.text() and stock_value(x.text())=='unknown'])>1):break
+            h=heading(parent,merchant)
             if h:
                 if card and h!=name:break
                 # Do not stop at the title-only wrapper; quantity and resource
@@ -188,7 +191,8 @@ def parse_catalog(html,base,merchant,hosts,allow_stock=True):
                 product_titles={x.text() for x in children if re.search(r'product-name|product-title|plan-name|plan-title',x.attrs.get('class','') or '',re.I) or re.fullmatch(r'product\d+-name',x.attrs.get('id','') or '',re.I)}
                 if len(product_titles)>1:break
                 card=parent;name=h
-                if re.search(r'\b(?:CPU|vCPU|RAM|memory|storage|SSD|NVMe|HDD)\b|内存|硬盘',parent.text(),re.I) and len(parent.text())<3000:break
+                if re.search(r'\b(?:CPU|vCPU|RAM|memory|storage|SSD|NVMe|HDD)\b|内存|硬盘',parent.text(),re.I) and len(parent.text())<3000 and merchant!='dedione':
+                    if merchant!='buyvm' or any(stock_value(x.text(),merchant)!='unknown' for x in children):break
             parent=parent.parent
         # DigitalVirt's public Tokyo storefront uses custom div titles rather
         # than h2/h3. Identify the card by its one exact PID, title and fields.
@@ -207,17 +211,17 @@ def parse_catalog(html,base,merchant,hosts,allow_stock=True):
         title_stock='unknown'
         # WHMCS can render quantity inline with the product title rather than
         # as a separate label. Match the explicit numeric suffix only.
-        hit=re.search(r'\s+(\d+\s+(?:available(?: in stock)?|in stock|可用|可訂購|可订购))\s*$',name,re.I)
+        hit=re.search(r'\s+(-?\d+\s+(?:available(?: in stock)?|in stock|可用|可訂購|可订购))\s*$',name,re.I)
         if hit:
-            title_stock=stock_value(hit.group(1))
-            name=name[:hit.start()].strip()
+            title_stock=stock_value(hit.group(1),merchant)
+            if title_stock!='unknown':name=name[:hit.start()].strip()
         if not name:name='PID '+pid if pid else '商品 '+key.rsplit(':',1)[-1][:8]
         # Mixed promotion pages also advertise non-VPS products. Do not index these as VPS.
         if re.match(r'^(?:DEDICATED|SHARED|RESELLER|COLOCATION|DOMAIN|LICENSE|MINECRAFT)\s*(?:[-:–]|$)',name,re.I):continue
         st='unknown';price='';specs=''
         if card:
             lines=[c.text() for c in card.walk() if c.tag not in ('script','style') and len(c.text())<240]
-            signals={stock_value(x) for x in lines if x.casefold()!='available'}
+            signals={stock_value(x,merchant) for x in lines if x.casefold()!='available'}
             signals.add(title_stock);signals.discard('unknown')
             # Exact stock labels only; generic order buttons and location availability are not signals.
             if allow_stock and len(signals)==1:st=next(iter(signals))
@@ -240,7 +244,7 @@ def parse_catalog(html,base,merchant,hosts,allow_stock=True):
                 # Actual HostDare theme places specs in a product description
                 # with nested markup. Match the bounded card, not the whole page.
                 desc=card.text()
-                resource_patterns=(r'\d+\s+vCPU\s+Cores?',r'\d+(?:\.\d+)?\s*(?:GB|TB)\s+(?:NVMe\s+)?(?:SSD|HDD)(?:\s+Storage)?',r'\d+(?:\.\d+)?\s*(?:GB|MB)\s+RAM',r'\d+(?:\.\d+)?\s*(?:GB|TB)\s+Bandwidth\s*/\s*month',r'\d+(?:\.\d+)?\s*(?:Mbps|Gbps)(?:\s+[^ ]+\s+Network)?')
+                resource_patterns=(r'\d+\s+v?CPU\s+Cores?',r'\d+(?:\.\d+)?\s*(?:GB|TB)\s+(?:NVMe\s+)?(?:SSD|HDD)(?:\s+Storage)?',r'\d+(?:\.\d+)?\s*(?:GB|TB)\s+RAID[- ]?\d+\s*(?:HDD\s+)?Storage',r'\d+(?:\.\d+)?\s*(?:GB|MB)\s+RAM',r'\d+(?:\.\d+)?\s*(?:GB|TB)\s+Bandwidth\s*/\s*month',r'\d+(?:\.\d+)?\s*(?:Mbps|Gbps)(?:\s+[^ ]+\s+Network)?')
                 for pat in resource_patterns:
                     spec.extend(m.group(0) for m in re.finditer(pat,desc,re.I))
             specs=' / '.join(dict.fromkeys(spec))[:1600]
@@ -400,11 +404,88 @@ def matrix_rows(html,base):
     if len({x[0]['id'] for x in result})!=len(result):raise ValueError('ambiguous MatrixIDC rows')
     return result
 
+
+def official_metadata_rows(html,base,merchant,hosts):
+    from catalog_display import product_specs,structured_spec
+    tree=Tree(html)
+    found={};conflicts=set()
+    fields=('cpu','ram_mb','disk_gb','bandwidth_mbps','traffic_gb')
+    for a in tree.root.walk():
+        if a.tag!='a' or not a.attrs.get('href'):continue
+        url=urllib.parse.urljoin(base,a.attrs['href'])
+        if not allowed_url(url,hosts):continue
+        if merchant=='vps':
+            u=urllib.parse.urlsplit(url);q=dict(urllib.parse.parse_qsl(u.query))
+            if u.hostname!='vps.hosting' or u.path not in ('/','/index.php') or q.get('action')!='add' or q.get('cmd')!='cart' or not q.get('id','').isdigit():continue
+            key='vps:'+q['id']
+            raw=a.text()
+            if len(raw)>800 or not all(re.search(x,raw,re.I) for x in (r'\bCPU cores?\b',r'\bmemory\b',r'\btransfer\b',r'\bport\b')):continue
+            s=product_specs({'specs':raw})
+        elif merchant=='spartanhost':
+            link=product_link(url,merchant,hosts)
+            if not link:continue
+            key=link[0];s=None;node=a.parent
+            for _ in range(7):
+                if not node or node.tag in ('body','html',''):break
+                raw=node.text()
+                if len(raw)>1800:break
+                if all(re.search(x,raw,re.I) for x in (r'\b(?:RAM|Memory)\b',r'\b(?:Disk|HDD|SSD|NVMe)\b',r'\bTransfer\b',r'\bvCores?\b')):
+                    candidate=product_specs({'specs':raw})
+                    if all(candidate.get(k) is not None for k in fields):
+                        s=candidate;break
+                node=node.parent
+            if s is None:continue
+        else:continue
+        if any(s.get(k) is None for k in fields):continue
+        spec=structured_spec(dict(cpu=s['cpu'],ram_mb=s['ram_mb'],disk_gb=s['disk_gb'],port_mbps=s['bandwidth_mbps'],traffic_gb=s['traffic_gb']))
+        if key in found and found[key]!=spec:conflicts.add(key)
+        found[key]=spec
+    return {key:spec for key,spec in found.items() if key not in conflicts}
+
+def apply_official_metadata(c,merchant,rows,source,now):
+    from catalog_display import product_specs,structured_spec,specs_for
+    count=0
+    for key,fields in rows.items():
+        old=c.execute('SELECT payload FROM products WHERE id=?',(key,)).fetchone()
+        if not old:continue
+        p=json.loads(old[0])
+        if p.get('merchant')!=merchant or p.get('kind')=='historical' or ':archive:' in key:continue
+        typed=structured_spec(p.get('spec_structured'))
+        raw=specs_for(str(p.get('name') or ''),str(p.get('specs') or ''),str(p.get('traffic') or ''))
+        known=product_specs(p,include_reference=False)
+        if known.get('traffic_unlimited') or raw.get('traffic_unlimited'):continue
+        if any(typed.get(k) not in (None,'',v) or raw.get('bandwidth_mbps' if k=='port_mbps' else k) not in (None,'',v) or known.get('bandwidth_mbps' if k=='port_mbps' else k) not in (None,'',v) for k,v in fields.items()):continue
+        updates={k:v for k,v in fields.items() if known.get('bandwidth_mbps' if k=='port_mbps' else k) in (None,'') and typed.get(k) in (None,'')}
+        if not updates:continue
+        p['spec_structured']={**(p.get('spec_structured') or {}),**updates}
+        meta=dict(p.get('spec_metadata') or {})
+        meta.update({k:{'source':source,'checked_at':now} for k in updates})
+        p['spec_metadata']=meta
+        c.execute('UPDATE products SET payload=? WHERE id=?',(json.dumps(p,ensure_ascii=False),key));count+=1
+    return count
+
+def bwh_catalog_metadata(raw):
+    from catalog_display import structured_spec
+    if not isinstance(raw,dict) or raw.get('schema_version')!=1 or not isinstance(raw.get('offers'),list):raise ValueError('unrecognized BWH catalog schema')
+    offers=raw['offers']
+    if not offers or len(offers)>10000:raise ValueError('invalid BWH offer count')
+    groups=defaultdict(list)
+    for row in offers:
+        if not isinstance(row,dict) or type(row.get('product_id')) is not int or row['product_id']<=0 or not isinstance(row.get('specifications'),dict):raise ValueError('invalid BWH offer identity')
+        s=row['specifications'];link=product_link(row.get('cart_url',''),'bwh',hosts_for('bwh'))
+        if not link or link[1]!=str(row['product_id']):raise ValueError('BWH cart PID disagreement')
+        spec=structured_spec({'cpu':s.get('vcpu_count'),'ram_mb':s.get('ram_mb'),'disk_gb':s.get('storage_gb'),'port_mbps':s.get('port_speed_mbps'),'traffic_gb':s.get('transfer_gb_per_month')})
+        if len(spec)==5:groups[link[0]].append(spec)
+    # Identical hardware across every observed offer for a product, never
+    # combine region-specific or term-specific inventory into a global claim.
+    return {key:rows[0] for key,rows in groups.items() if all(x==rows[0] for x in rows)}
+
 class OfficialStore(Adapter):
     """One independent worker per merchant. Catalogue and live coverage reported separately."""
     def __init__(self,e,merchant):
         super().__init__(e,'official',env_int('DISCOVERY_INTERVAL',300,180));self.merchant=merchant;self.entry=REGISTRY[merchant];self.hosts=hosts_for(merchant);self.gap=env_int('DISCOVERY_GAP',10,6);self.limit=max(env_int('DISCOVERY_MAX_PAGES',12,1),24 if merchant in ('lisahost','racknerd','rfchost','lightlayer','nosla') else 12);self.health_name='official.'+merchant
         self.category_queue=deque();self.category_seen=set();self.last_valid=0
+        if merchant=='vps':self.interval=max(self.interval,3600);self.limit=max(self.limit,len(self.entry['pages']))
     def loop(self):
         delay=self.interval
         while not self.e.stop.is_set():
@@ -416,6 +497,16 @@ class OfficialStore(Adapter):
                 self.e.health(self.health_name,'error',f'{type(ex).__name__}: {ex}');delay=max(self.interval,min(delay*2,3600),getattr(ex,'retry',0))
                 self.e.stop.wait(delay)
     def snapshot(self):
+        if self.merchant=='bwh':
+            url='https://bandwagonhost.com/order/catalog.json'
+            code,headers,body,final=self.e.merchant_get('bwh',url,{'Accept':'application/json','Cache-Control':'no-cache'},timeout=20,allowed_hosts=self.hosts)
+            if code!=200 or not allowed_url(final,self.hosts):raise ValueError('BWH catalog unavailable')
+            rows=bwh_catalog_metadata(json.loads(body))
+            if not rows:raise ValueError('BWH catalog has no unambiguous hardware')
+            with self.e.core.db(write=True) as c:
+                changed=apply_official_metadata(c,'bwh',rows,url,int(time.time()))
+            self.last_valid=0
+            return f'{len(rows)} 个官方目录 PID；{changed} 个配置补全；限量库存仍由精确商品页监控'
         seeds=list(self.entry['pages']);pages=deque(seeds)
         # Rotate discovered categories over sweeps instead of scanning hundreds of URLs at once.
         for _ in range(min(len(self.category_queue),max(0,self.limit-len(seeds)))):
@@ -434,6 +525,11 @@ class OfficialStore(Adapter):
                 if code!=200 or not allowed_url(final,self.hosts):raise ValueError('unexpected response or redirect')
                 if headers.get('Content-Type') and 'html' not in headers['Content-Type'].lower():raise ValueError('not HTML')
                 html=body.decode('utf-8',errors='replace')
+                if self.merchant=='vps' or (self.merchant=='spartanhost' and urllib.parse.urlsplit(final).hostname in ('spartanhost.org','www.spartanhost.org')):
+                    metadata=official_metadata_rows(html,final,self.merchant,self.hosts)
+                    with self.e.core.db(write=True) as c:
+                        apply_official_metadata(c,self.merchant,metadata,final,int(time.time()))
+                    total+=len(metadata);success+=1;continue
                 if self.entry['adapter']=='table':rows=matrix_rows(html,final);groups=[]
                 elif self.merchant=='evoxt':rows=evoxt_rows(html,final);groups=[]
                 elif self.merchant=='nosla':rows,groups=nosla_rows(html,final,self.hosts)
@@ -570,6 +666,7 @@ def detail_state(html,url,merchant,expected_key,hosts,requested_url=None,expecte
             return whmcs_state(html,url,link[1],hosts)
         # Exact slug identity was checked above. A product-specific sold-out
         # message is sufficient; absence of it never implies stock.
+        if re.search(r'\bwe are currently out of stock on this (?:plan|item|product)\b',text,re.I):return 'out'
         if re.search(r'\b(?:the (?:plan|product) you (?:selected|have selected)|this (?:product|plan)) (?:is|has been) (?:currently |temporarily )?(?:out of stock|sold out)\b|该产品已售罄|此产品已售罄',text,re.I):return 'out'
         return 'unknown'
     if merchant=='lightlayer':
@@ -594,7 +691,7 @@ def detail_state(html,url,merchant,expected_key,hosts,requested_url=None,expecte
 class ProductDetails(Adapter):
     """Read public product configuration pages for providers with documented explicit messages."""
     def __init__(self,e,merchant):
-        super().__init__(e,'detail',env_int('DETAIL_INTERVAL',180,120));self.merchant=merchant;self.hosts=hosts_for(merchant);self.health_name='details.'+merchant;self.gap=env_int('DISCOVERY_GAP',10,6);self.index=0;self.last_valid=0
+        super().__init__(e,'detail',env_int('DETAIL_INTERVAL',180,120));self.merchant=merchant;self.hosts=hosts_for(merchant);self.health_name='details.'+merchant;self.gap=env_int('DISCOVERY_GAP',10,6);self.index=0;self.last_valid=0;self.last_attempt={}
     def loop(self):
         delay=self.interval
         while not self.e.stop.is_set():
@@ -615,6 +712,9 @@ class ProductDetails(Adapter):
             if link[0]==r['id'] or (not link[1] and pid.isdigit() and r['id']==self.merchant+':'+pid):
                 by_link[link[0]].append((r,link[2],link[0]))
         candidates=[items[0] for items in by_link.values() if len(items)==1]
+        if self.merchant in ('dedione','digitalvirt','cloudcone'):
+            gaps=[x for x in candidates if x[0]['status']=='unknown' or x[0].get('inventory_source')=='detail']
+            if gaps:candidates=gaps
         conflicts=sum(len(items)>1 for items in by_link.values())
         if not candidates:
             self.last_valid=0
@@ -630,13 +730,14 @@ class ProductDetails(Adapter):
             unresolved=[x for x in candidates if x[0]['status']=='unknown' or x[0].get('inventory_source')=='detail']
             if unresolved:candidates=unresolved
             n=min(len(candidates),env_int('DETAIL_MAX_PRODUCTS',12,1))
-        start=self.index%len(candidates);selected=(candidates+candidates)[start:start+n];self.index+=n
-        preferred=next((x for x in (candidates+candidates)[start:start+len(candidates)] if x[0]['id'] in watched and x[0]['status']=='unknown'),None)
-        if preferred and preferred not in selected and n>1:selected=[preferred]+selected[:-1]
+        # Stable oldest-attempt scheduling survives changes in the candidate set.
+        # Only promote a watched product on a tie; never displace older work.
+        candidates.sort(key=lambda x:(self.last_attempt.get(x[0]['id'],0),x[0]['id'] not in watched,x[0]['id']))
+        selected=candidates[:n]
         valid=0;attempted=0;errors=[]
         for r,url,expected_key in selected:
             if attempted and self.e.stop.wait(self.gap):break
-            attempted+=1
+            attempted+=1;self.last_attempt[r['id']]=time.monotonic()
             try:
                 code,h,body,final=self.e.merchant_get(self.merchant,url,{'Accept':'text/html','Cache-Control':'no-cache'},timeout=20,allowed_hosts=self.hosts)
                 st=detail_state(body.decode('utf-8',errors='replace'),final,self.merchant,expected_key,self.hosts,url,r.get('name')) if code==200 else 'unknown'

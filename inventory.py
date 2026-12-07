@@ -33,6 +33,80 @@ HOSTS = {'bwh': {'bandwagonhost.com', 'www.bandwagonhost.com'}, 'dmit': {'dmit.i
 for _key,_entry in REGISTRY.items():
     if _entry['adapter']=='whmcs':HOSTS.setdefault(_key,set()).update(hosts_for(_key))
 
+# Reviewed checkout evidence is a short-lived purchase-availability fallback,
+# never a synthetic inventory observation or an event. A healthy live source wins.
+try:
+    REVIEWED_UNAVAILABLE=json.loads((Path(__file__).resolve().parent/'data'/'reviewed-unavailable.json').read_text(encoding='utf-8'))['records']
+except (OSError,ValueError,KeyError,TypeError):
+    REVIEWED_UNAVAILABLE={}
+
+def model_name(value):
+    return re.sub(r'[^a-z0-9\u4e00-\u9fff]+','',str(value or '').casefold())
+
+def matching_review(row):
+    review=REVIEWED_UNAVAILABLE.get(row.get('id'))
+    if not review or row.get('merchant')!=review.get('merchant') or str(row.get('pid') or '')!=review.get('pid'):return None
+    if model_name(row.get('name'))!=model_name(review.get('name')):return None
+    from discovery import product_link
+    hosts=hosts_for(row['merchant'])
+    link=product_link(row.get('url') or '',row['merchant'],hosts)
+    expected=product_link(review['url'],row['merchant'],hosts)
+    return review if link and expected and link[0]==expected[0] and link[0]==row['id'] else None
+
+def alternate_model(row,other,review=None):
+    if row.get('merchant')!=other.get('merchant') or row.get('id')==other.get('id'):return False
+    name=str(row.get('name') or '')
+    other_name=str(other.get('name') or '')
+    if row.get('merchant')=='ppflight':
+        name=re.sub(r'^US\.LAX02\s+','',name,flags=re.I)
+        other_name=re.sub(r'^US\.LAX02\s+','',other_name,flags=re.I)
+    names={model_name(name),*(model_name(n) for n in (review or {}).get('aliases',[]))}
+    # A separately known PID or a source-bound model can still be orderable.
+    # Do not treat a similarly named PRO/new generation as the same model.
+    return bool(model_name(other_name) and model_name(other_name) in names or str(other.get('pid') or '') in (review or {}).get('alternate_pids',[]))
+
+def reviewed_unavailable(row,observations,checks,now,alternatives):
+    review=matching_review(row)
+    if not review or alternatives:return '',0,''
+    try:
+        start=int(dt.datetime.fromisoformat(review['reviewed_on']).replace(tzinfo=dt.timezone.utc).timestamp())
+        end=int(dt.datetime.fromisoformat(review['expires_on']).replace(tzinfo=dt.timezone.utc).timestamp())
+    except (ValueError,KeyError,TypeError):return '',0,''
+    # A subsequent positive observation or successful product-page check
+    # invalidates a manual review, even after that observation expires.
+    if any(o['status']=='in' and o['observed']>=start for o in observations):return '',0,''
+    if review['kind']=='unlisted':
+        # The same precise old PID can be rechecked continuously. The
+        # resulting evidence expires; an HTTP error never renews it.
+        times=[c['attempted'] for c in checks if c['source']=='whmcs' and c['reason']=='confirmed_unlisted' and c['attempted']<=now+5]
+        if times and not any(o['status']=='in' and o['observed']>=max(times) for o in observations):
+            expiry=max(times)+86400
+            if now<expiry:return 'confirmed_unlisted',expiry,review['catalog_url']
+    if start<=now<end:
+        return ('reviewed_unlisted' if review['kind']=='unlisted' else 'reviewed_out'),end,review['url']
+    return '',0,''
+
+def reviewed_unlisted_checkout(row,html,final,requested):
+    review=matching_review(row)
+    if not review or review['kind']!='unlisted' or requested!=review['url']:return False
+    u=urllib.parse.urlsplit(final)
+    if u.scheme!='https' or u.hostname not in hosts_for('bwh') or u.path!='/cart.php' or u.query:return False
+    from discovery import Tree,CHALLENGE
+    root=Tree(html).root
+    text=root.text()
+    if CHALLENGE.search(text[:6000]) or not re.search(r'\bAll VPS Services\b',text,re.I):return False
+    # Require several genuine independent catalogue items, not an empty
+    # redirect, maintenance or login page. The reviewed exact aliases must
+    # be absent from the complete returned page (including forms/links).
+    if len(re.findall(r'\bTransfer\s*:',text,re.I))<3 or len(re.findall(r'\bRAM\s*:',text,re.I))<3:return False
+    aliases=[review['name'],*review.get('aliases',[])]
+    for name in aliases:
+        if re.search(r'(?<![\w-])'+re.escape(name)+r'(?![\w-])',text,re.I):return False
+    p=PageParser();p.feed(html)
+    if any(a.get('name','').lower()=='pid' and a.get('value')==review['pid'] for a in p.inputs):return False
+    if re.search(r'(?:[?&]|&amp;)pid='+re.escape(review['pid'])+r'(?!\d)',html,re.I):return False
+    return True
+
 def env_bool(name, default=True):
     return os.getenv(name, '1' if default else '0').strip().lower() in ('1', 'true', 'yes', 'on')
 
@@ -177,19 +251,30 @@ class Engine:
         self._gate_lock = threading.Lock()
         self._merchant_locks = {}
         self._merchant_due = {}
+        self._merchant_blocked = {}
 
     def merchant_get(self, merchant, url, headers=None, timeout=20, allowed_hosts=None):
         """Serialize public page requests per merchant across all workers; honor Retry-After."""
         with self._gate_lock:
             lock = self._merchant_locks.setdefault(merchant, threading.Lock())
         with lock:
+            blocked=self._merchant_blocked.get(merchant)
+            if blocked and blocked[0]>time.monotonic():
+                raise FetchError(blocked[1],max(1,int(blocked[0]-time.monotonic())))
             if self.stop.wait(max(0, self._merchant_due.get(merchant,0)-time.monotonic())):
                 raise FetchError('monitor stopping')
             try:
                 with self.discovery_slots:
                     return self.client.get(url, headers, timeout=timeout, allowed_hosts=allowed_hosts)
             except Exception as ex:
-                self._merchant_due[merchant] = time.monotonic()+max(env_int('DISCOVERY_GAP',10,6),getattr(ex,'retry',0))
+                retry=getattr(ex,'retry',0)
+                if str(ex)=='HTTP 403':retry=max(900,retry)
+                if str(ex) in ('HTTP 403','HTTP 429','HTTP 503') or retry>60:
+                    until=time.monotonic()+max(60,retry)
+                    self._merchant_due[merchant]=until
+                    self._merchant_blocked[merchant]=(until,str(ex))
+                    raise FetchError(str(ex),max(60,retry)) from ex
+                self._merchant_due[merchant] = time.monotonic()+max(env_int('DISCOVERY_GAP',10,6),retry)
                 raise
             finally:
                 self._merchant_due[merchant] = max(self._merchant_due.get(merchant,0),time.monotonic()+env_int('DISCOVERY_GAP',10,6))
@@ -476,14 +561,14 @@ class Engine:
         row = catalog_quality.normalize(row)
         if source in ('catalog','official','vmrack','detail','buhuole','cubecloud','ovh','stockping','kunai','ppflight','akile') and (row.get('specs') or row.get('traffic')):
             from catalog_display import product_specs
-            parsed=product_specs(row)
+            parsed=product_specs(row,include_reference=False)
             typed=dict(row.get('spec_structured') or {})
             for k in ('cpu','ram_mb','disk_gb','disk_type','traffic_gb','bandwidth_mbps','traffic_unlimited'):
                 v=parsed.get(k)
                 if v not in (None,'',False):typed.setdefault('port_mbps' if k=='bandwidth_mbps' else k,v)
             if typed:row['spec_structured']=typed
         if row.get('merchant') in RETIRED or catalog_quality.non_vps(row):return False
-        for k in ('status','observed','last_observed','last_checked','inventory_reason','inventory_source','inventory_source_label','inventory_state','sources','subscribe_url','quote','quotes','price_filter','reference_price_filter'):
+        for k in ('status','observed','last_observed','last_checked','inventory_reason','inventory_source','inventory_source_label','inventory_state','availability_policy','availability_reason','availability_reference','availability_expires_at','sources','subscribe_url','quote','quotes','price_filter','reference_price_filter'):
             row.pop(k,None)
         ttl = self.ttl if ttl is None else ttl
         key = self.identity(c, source, row, upstream)
@@ -608,18 +693,45 @@ class Engine:
         with self.core.db() as c:
             rows = c.execute('SELECT id,payload FROM products ORDER BY id').fetchall()
             observations = defaultdict(list)
+            bound={r[0] for r in c.execute("SELECT DISTINCT product FROM source_ids WHERE source<>'catalog'")}
+            checks=defaultdict(list)
+            for check in c.execute('SELECT * FROM product_checks'):
+                checks[check['product']].append(check)
             for o in c.execute('SELECT * FROM observations'):
                 observations[o['product']].append(o)
         result=[]
+        known=defaultdict(list)
         for r in rows:
-            p=catalog_quality.normalize(json.loads(r['payload'])); obs=observations[r['id']]
+            p=catalog_quality.normalize(json.loads(r['payload']));p['id']=r['id']
+            if p.get('pid') or r['id'] in bound:known[p.get('merchant')].append(p)
+        for r in rows:
+            p=catalog_quality.normalize(json.loads(r['payload']));p['id']=r['id']; obs=observations[r['id']]
             if p.get('merchant') in RETIRED or catalog_quality.non_vps(p):continue
             valid=[o for o in obs if (o['status'] in ('in','out') or (o['source']=='ppflight' and o['status']=='unknown')) and fresh(o['observed'],now,o['ttl'])]
             w=max(valid,key=lambda o:(PRIORITY.get(o['source'],0),o['observed']),default=None)
             latest=max(obs,key=lambda o:(o['received'],o['observed']),default=None)
             last_observed=max((o['observed'] for o in obs),default=0)
             inventory_state=('fresh' if w['status']!='unknown' else 'unavailable') if w else ('check_failed' if latest and latest['status']=='unknown' else 'stale' if latest else 'unverified')
-            p.update(id=r['id'], status=w['status'] if w else 'unknown', observed=w['observed'] if w else 0,
+            # No live identity: use the user's conservative purchase policy
+            # only for special/historical records, never for an HTTP failure.
+            archive=(':archive:' in r['id'] or p.get('kind')=='historical')
+            limited=archive or p.get('kind')=='special'
+            assumed_out=False;availability_reason='';availability_reference='';availability_expiry=0
+            review=matching_review(p) if not w else None
+            alternatives=any(alternate_model(p,q,review) for q in known[p.get('merchant')]) if not w and (limited or review or p.get('merchant')=='nosla') else False
+            if not w and not alternatives and limited and not p.get('pid') and r['id'] not in bound and not obs:
+                from discovery import product_link
+                url=p.get('url') or ''
+                assumed_out=not (url and product_link(url,p['merchant'],hosts_for(p['merchant'])))
+            if not w and not alternatives and p.get('merchant')=='nosla' and not p.get('pid') and re.search(r'黑五|特惠',str(p.get('name') or '')) and not any(o['status'] in ('in','out') for o in obs):
+                u=urllib.parse.urlsplit(p.get('url') or '');q=dict(urllib.parse.parse_qsl(u.query))
+                retired={'/order/main/packages/bf-lax':'57','/order/main/packages/bf-fra':'58','/order/main/packages/bf-sjc':'59','/order/main/packages/bf-tyo':'60','/order/main/packages/lax-promo':'61'}
+                if u.hostname=='ccp.nosla.cloud' and retired.get(u.path.rstrip('/'))==q.get('group_id') and q.get('group_id') and not q.get('package_id') and not q.get('pricing_id'):assumed_out=True
+            if assumed_out:availability_reason='withdrawn_group' if p.get('merchant')=='nosla' else 'unlisted_archive'
+            if not w and not alternatives and p.get('merchant') not in self.config.get('disabled_merchants',[]):
+                reason,expiry,reference=reviewed_unavailable(p,obs,checks[r['id']],now,alternatives)
+                if reason:assumed_out=True;availability_reason=reason;availability_expiry=expiry;availability_reference=reference
+            p.update(id=r['id'], availability_policy='assumed_out' if assumed_out else '',availability_reason=availability_reason,availability_reference=availability_reference,availability_expires_at=availability_expiry,status=w['status'] if w else 'unknown', observed=w['observed'] if w else 0,
                      last_observed=last_observed,last_checked=latest['received'] if latest else 0,
                      stock_expires_at=w['observed']+w['ttl']+1 if w else 0,
                      inventory_source=w['source'] if w else '', inventory_source_label=LABELS.get(w['source'],w['source']) if w else '',
@@ -696,7 +808,7 @@ class Engine:
             if key=='cubecloud':
                 self.invalidate_merchant('official',key);self.invalidate_merchant('detail',key)
                 continue
-            if entry['adapter'] not in ('whmcs','links','table') or not entry['pages']:continue
+            if (entry['adapter'] not in ('whmcs','links','table') and key!='vps') or not entry['pages']:continue
             adapter=OfficialStore(self,key);self.adapters.append(adapter)
             if not env_bool('DISCOVERY_ENABLED',True) or key in self.config.get('disabled_merchants',[]):
                 self.health(adapter.health_name,'disabled','官方目录发现未启用');self.invalidate_merchant('official',key);self.invalidate_merchant('detail',key);continue
@@ -1219,7 +1331,20 @@ class PageParser(HTMLParser):
 
 def whmcs_state(html,url,pid,hosts,requested_url=None,expected_name=None):
     u=urllib.parse.urlsplit(url)
-    if u.scheme!='https' or u.hostname not in hosts or not u.path.endswith('/cart.php'):
+    if u.scheme!='https' or u.hostname not in hosts:return 'unknown'
+    if not u.path.endswith('/cart.php'):
+        # Only a merchant-reviewed exact slug/PID alias may identify a
+        # redirected WHMCS error page. Never accept a generic category redirect.
+        from discovery import product_link
+        merchant=next((m for m in ('spartanhost','buyvm','bwh','dmit') if u.hostname in hosts_for(m)),None)
+        if not merchant or not requested_url:return 'unknown'
+        link=product_link(url,merchant,hosts)
+        start=product_link(requested_url,merchant,hosts)
+        if not link or not start or link[1]!=pid or start[1]!=pid or link[0]!=start[0]:return 'unknown'
+        parser=PageParser();parser.feed(html)
+        text=' '.join(' '.join(parser.text).split()).lower()
+        if re.search(r'captcha|verify you are human|checking your browser|just a moment|access denied|cloudflare ray id|invalid product|product not found|no such product',text):return 'unknown'
+        if re.search(r"\bwe are currently out of stock on this (?:plan|item|product)\b",text):return 'out'
         return 'unknown'
     p=PageParser();p.feed(html)
     query=dict(urllib.parse.parse_qsl(u.query))
@@ -1238,6 +1363,7 @@ def whmcs_state(html,url,pid,hosts,requested_url=None,expected_name=None):
     if re.search(r'captcha|verify you are human|checking your browser|just a moment|access denied|cloudflare ray id|temporarily unavailable|maintenance mode|invalid product|product not found|no such product',text):
         return 'unknown'
     # Explicit product-specific stock messages, not incidental footer text.
+    if re.search(r'\bwe are currently out of stock on this (?:plan|item|product)\b',text):return 'out'
     if re.search(r'(?:this (?:product|item)|the product you (?:selected|have selected|are trying to order)).{0,140}(?:out of stock|sold out|currently unavailable)|(?:out of stock|sold out).{0,90}(?:this product|try again later)|库存不足|此产品已售罄|该产品已售罄',text):
         return 'out'
     # A product configuration page with matching PID and explicit configure action.
@@ -1254,6 +1380,16 @@ class WHMCS(Adapter):
         super().__init__(e,'whmcs',env_int('WHMCS_INTERVAL',180,60))
         self.gap=env_int('WHMCS_REQUEST_GAP',6,6)
         self.next_due={};self.last_attempt={}
+    def loop(self):
+        # Per-merchant cooldowns are already enforced inside snapshot. A failed
+        # batch must not apply an exponential delay to every other merchant.
+        while not self.e.stop.is_set():
+            started=time.monotonic()
+            try:
+                detail=self.snapshot();self.e.health(self.name+'.snapshot','ok',detail)
+            except Exception as ex:
+                self.e.health(self.name+'.snapshot','error',f'{type(ex).__name__}: {ex}')
+            self.e.stop.wait(max(self.gap,self.interval-(time.monotonic()-started)))
     def snapshot(self):
         rows=self.e.products(); merchants=set(self.e.config.get('whmcs_merchants',['bwh','dmit']))
         candidates=[];seen=set()
@@ -1280,10 +1416,12 @@ class WHMCS(Adapter):
         with self.e.core.db() as c:watched={r[0] for r in c.execute('SELECT DISTINCT product FROM subs')}
         limit=env_int('WHMCS_MAX_PER_MERCHANT',4,1)
         for m,items in list(queues.items()):
-            items.sort(key=lambda x:(self.last_attempt.get(x[2]['id'],0),x[2]['id']))
+            items.sort(key=lambda x:(self.last_attempt.get(x[2]['id'],0),x[2]['id'] not in watched,x[2]['id']))
             stats[m]['candidates']=len(items)
-            priority=next((x for x in items if x[2]['id'] in watched),None)
-            queues[m]=([priority]+[x for x in items if x!=priority][:limit-1]) if priority else items[:limit]
+            if self.next_due.get(m,0)-time.monotonic()>self.gap:
+                queues.pop(m,None);stats[m]['cooldown']=1;continue
+            # A watched product may win a tie, but cannot monopolize a bounded sweep.
+            queues[m]=items[:limit]
         # Round robin across merchants; a 429/503 skips that merchant for this sweep.
         while queues and not self.e.stop.is_set():
             eligible=[m for m in queues if time.monotonic()>=self.next_due.get(m,0)]
@@ -1299,19 +1437,25 @@ class WHMCS(Adapter):
                 url=urllib.parse.urlunsplit(('https',u.netloc,u.path,urllib.parse.urlencode({'a':'add','pid':pid}),''))
                 try:
                     code,h,body,final=self.e.merchant_get(m,url,{'Accept':'text/html','Cache-Control':'no-cache'},timeout=15,allowed_hosts=HOSTS[m])
-                    st=whmcs_state(body.decode('utf-8',errors='replace'),final,pid,HOSTS[m],url,r.get('name')) if code==200 else 'unknown'
+                    html=body.decode('utf-8',errors='replace')
+                    st=whmcs_state(html,final,pid,HOSTS[m],url,r.get('name')) if code==200 else 'unknown'
+                    unlisted=code==200 and st=='unknown' and m=='bwh' and reviewed_unlisted_checkout(r,html,final,url)
                     now=int(time.time())
                     from discovery import direct_time
                     ttl=max(self.e.ttl,self.interval*3);ts=direct_time(h,now,ttl)
                     if ts is None:st='unknown'
                     with self.e.core.db(write=True) as c:
-                        self.e.ingest(c,self.name,r,m+':'+pid,st,ts,now,ttl=ttl)
+                        self.e.ingest(c,self.name,r,m+':'+pid,st,ts,now,ttl=ttl,check_reason='expired_http_response' if ts is None else 'confirmed_unlisted' if unlisted else 'no_explicit_stock_signal')
                     count+=st!='unknown';stats[m]['valid']+=int(st!='unknown')
                 except Exception as ex:
                     stats[m]['errors']+=1;errors.append(str(ex));self.next_due[m]=time.monotonic()+max(self.gap,getattr(ex,'retry',60))
+                    match=re.fullmatch(r'HTTP (\d{3})',str(ex))
+                    reason='http_'+match.group(1) if match else 'transport_error'
+                    with self.e.core.db(write=True) as c:self.e.check_product(c,r['id'],self.name,reason,int(time.time()))
                     queues.pop(m,None)
 
         for m,s in stats.items():
+            if s['cooldown']:continue
             self.e.health('whmcs.merchant.'+m,'ok' if s['valid'] else 'error' if s['attempted'] else 'standby',f"{s['valid']}/{s['attempted']} 明确库存，{s['candidates']} 候选，{s['errors']} 请求失败")
         if attempted and not count:
             raise ValueError(f'{attempted} 个商品页未取得明确库存；'+('; '.join(errors)[:100] if errors else '页面规则待真实样本验证'))

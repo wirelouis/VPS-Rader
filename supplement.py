@@ -91,7 +91,7 @@ def bind_exact_product_links(rows,c):
                 local='nosla:official:'+digest(u.path.rstrip('/')+'|'+q['group_id']+'|'+item['name'])
                 old=c.execute('SELECT payload FROM products WHERE id=?',(local,)).fetchone()
                 if old:
-                    old=json.loads(old[0]);p=product_specs(old);s=product_specs(item)
+                    old=json.loads(old[0]);p=product_specs(old,include_reference=False);s=product_specs(item,include_reference=False)
                     if old.get('name')==item['name'] and old.get('merchant')=='nosla' and all(p[k] is not None and s[k] is not None and p[k]==s[k] for k in ('cpu','ram_mb','disk_gb')):
                         link=(local,'',old['url'])
         candidates.append(link)
@@ -111,6 +111,60 @@ def bind_exact_product_links(rows,c):
         result.append((item,key,state,ts))
     return result
 
+
+def merge_nosla_exact(e,c,item,upstream,now):
+    """Safe migration for a previously imported duplicate. The normal binding
+    function has already matched a unique group/name/hardware identity.
+    Preserve events, subscriptions, aliases and source observation timestamps.
+    """
+    from catalog_display import product_specs
+    from features import price_fields
+    target=item.get('id','')
+    if item.get('merchant')!='nosla' or not target.startswith(('nosla:official:','nosla:package:')):return False
+    old=c.execute("SELECT product FROM source_ids WHERE source='buhuole' AND upstream=?",(upstream,)).fetchone()
+    if not old or old[0]==target or not old[0].startswith('nosla:buhuole:'):return False
+    origin=old[0]
+    a=c.execute('SELECT payload FROM products WHERE id=?',(origin,)).fetchone()
+    b=c.execute('SELECT payload FROM products WHERE id=?',(target,)).fetchone()
+    if not a or not b:return False
+    a=json.loads(a[0]);b=json.loads(b[0])
+    def group(p):
+        u=urllib.parse.urlsplit(p.get('url') or '');q=dict(urllib.parse.parse_qsl(u.query))
+        if u.scheme!='https' or u.hostname!='ccp.nosla.cloud' or not q.get('group_id','').isdigit():return None
+        return u.path.rstrip('/'),q['group_id']
+    if a.get('merchant')!='nosla' or b.get('merchant')!='nosla' or a.get('name')!=b.get('name') or a.get('name')!=item.get('name') or not group(a) or group(a)!=group(b):return False
+    specs=[product_specs(p,include_reference=False) for p in (a,b,item)]
+    for field in ('cpu','ram_mb','disk_gb','bandwidth_mbps','traffic_gb'):
+        if any(s.get(field) is None for s in specs) or len({s[field] for s in specs})!=1:return False
+    prices=[price_fields(p.get('price')) for p in (a,b,item) if price_fields(p.get('price'))]
+    if prices and any(x!=prices[0] for x in prices):return False
+    mappings=c.execute('SELECT source,upstream FROM source_ids WHERE product=?',(origin,)).fetchall()
+    bindings=e.config.get('bindings',{})
+    if any(m['source'] not in ('catalog','buhuole') or m['source']+':'+m['upstream'] in bindings for m in mappings) or origin in bindings.values() or target in bindings.values():return False
+    if c.execute("SELECT 1 FROM source_ids WHERE product=? AND source='buhuole' AND upstream<>?",(target,upstream)).fetchone():return False
+    # Do not arbitrate conflicting observations from a shared source.
+    for o in c.execute('SELECT * FROM observations WHERE product=?',(origin,)).fetchall():
+        dest=c.execute('SELECT * FROM observations WHERE product=? AND source=?',(target,o['source'])).fetchone()
+        if dest and (dest['status']!=o['status'] or dest['observed']!=o['observed']):return False
+    # Quotes are source-specific, and an existing collision is ambiguous.
+    if c.execute('SELECT 1 FROM quotes a JOIN quotes b ON a.source=b.source WHERE a.product=? AND b.product=?',(origin,target)).fetchone():return False
+    for k,v in a.items():
+        if k not in ('id','url','pid') and v and not b.get(k):b[k]=v
+    c.execute('UPDATE products SET payload=? WHERE id=?',(json.dumps(b,ensure_ascii=False),target))
+    c.execute('INSERT OR IGNORE INTO subs SELECT chat,? FROM subs WHERE product=?',(target,origin))
+    c.execute('DELETE FROM subs WHERE product=?',(origin,))
+    c.execute('UPDATE events SET product=? WHERE product=?',(target,origin))
+    c.execute('UPDATE price_history SET product=? WHERE product=?',(target,origin))
+    c.execute('UPDATE quotes SET product=? WHERE product=?',(target,origin))
+    c.execute('UPDATE source_ids SET product=? WHERE product=?',(target,origin))
+    for table in ('observations','product_checks'):
+        c.execute(f'UPDATE OR IGNORE {table} SET product=? WHERE product=?',(target,origin))
+        c.execute(f'DELETE FROM {table} WHERE product=?',(origin,))
+    c.execute('DELETE FROM pending WHERE product=?',(origin,))
+    c.execute('UPDATE product_aliases SET product=? WHERE product=?',(target,origin))
+    c.execute('INSERT OR REPLACE INTO product_aliases VALUES(?,?,?)',(origin,e.core.token_for(origin),target))
+    c.execute('DELETE FROM products WHERE id=?',(origin,))
+    return True
 
 class Buhuole(Adapter):
     def __init__(self,e):
@@ -134,6 +188,7 @@ class Buhuole(Adapter):
         with self.e.core.db(write=True) as c:
             rows=bind_exact_product_links(rows,c)
             for item,key,state,ts in rows:
+                merge_nosla_exact(self.e,c,item,key,now)
                 canonical=self.e.identity(c,self.name,item,key);seen.add(canonical)
                 # Do not inflate pending inventory with supplemental-only unknown rows.
                 if state=='unknown' and not c.execute('SELECT 1 FROM products WHERE id=?',(canonical,)).fetchone():
