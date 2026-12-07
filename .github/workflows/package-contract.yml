@@ -25,16 +25,28 @@ jobs:
           seen=set()
           def safe(o,depth=0):
               if depth>4:return None
-              if isinstance(o,list):return [safe(x,depth+1) for x in o[:2]]
+              if isinstance(o,list):return [safe(x,depth+1) for x in o[:4]]
               if isinstance(o,dict):
-                  keys=('id','name','name_en','region_id','region_name','code','type','status','stock_status','stock','stock_num','stock_quantity','quantity','machine_num','num','available','is_available','is_sold_out','sold_out','sku','price','prices','tenancy','currency','billing_cycle','cpu','mem','disk','bandwidth','traffic','data','list','items','total','product_id','package_id','set_id')
+                  keys=('id','name','name_en','region_id','region_name','code','type','status','stock_status','stock','stock_num','stock_quantity','quantity','machine_num','num','available','is_available','is_sold_out','sold_out','sku','price','prices','tenancy','currency','billing_cycle','cpu','mem','disk','bandwidth','traffic','data','list','items','total','product_id','package_id','set_id','set_name','sale_price','sale_prices','discount_price','original_price','stock_count','inventory','unit','period','amount','cycle','bandwidth_type','network','region','count','is_stock','is_sale','sale_status','billing','config','configs','spec','specs','total_count')
                   return {k:safe(v,depth+1) for k,v in o.items() if k in keys}
               if isinstance(o,(str,int,float,bool)) or o is None:return str(o)[:180] if isinstance(o,str) else o
           with sync_playwright() as p:
               browser=p.chromium.launch(headless=True)
               context=browser.new_context()
-              # No login, checkout, purchase, registration or non-read request.
+              # Only the observed public, non-mutating product search POST is allowed.
+              # No order, login, registration, or payment requests.
+              def is_search(request):
+                  u=urlsplit(request.url)
+                  return request.method=='POST' and u.hostname=='api.vmrack.net' and u.path=='/v1/product/set/compute/search'
               def route(r):
+                  if is_search(r.request):
+                      try:
+                          body=r.request.post_data_json
+                          if isinstance(body,dict):
+                              print('public search fields',list(body),flush=True)
+                              print('public search parameters',json.dumps({k:v for k,v in body.items() if re.fullmatch(r'(?:id|offset|limit|page|page_size|region_id|set_id|name|keyword|type|tenancy|bandwidth_type_id|region|filter_disk_type|compute_id|product_id|region_ids|bandwidth_types|filter|filters|sort|order|status|stock_status)',k)},ensure_ascii=False)[:1500],flush=True)
+                      except Exception:pass
+                      return r.continue_()
                   if r.request.method not in ('GET','HEAD','OPTIONS'):
                       u=urlsplit(r.request.url)
                       if u.hostname in allowed:print('blocked non-read request',r.request.method,u.path,flush=True)
@@ -44,11 +56,11 @@ jobs:
               page=context.new_page()
               def capture(r):
                   u=urlsplit(r.url)
-                  if u.hostname not in allowed or r.request.method!='GET' or r.request.resource_type not in ('xhr','fetch'):return
+                  if u.hostname not in allowed or (r.request.method!='GET' and not is_search(r.request)) or r.request.resource_type not in ('xhr','fetch'):return
                   key=(u.path,tuple(k for k,v in parse_qsl(u.query)))
                   if key in seen:return
                   seen.add(key)
-                  print('public GET',u.hostname,u.path,'query keys',list(key[1]),'status',r.status,flush=True)
+                  print('public API',r.request.method,u.hostname,u.path,'query keys',list(key[1]),'status',r.status,flush=True)
                   if 'json' not in r.headers.get('content-type',''):return
                   try:
                       raw=r.json()
