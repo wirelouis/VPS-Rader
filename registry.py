@@ -1,17 +1,40 @@
 """Merchant registry and truthful per-provider coverage; local and upstream counts differ."""
 import json
+import radar_config as config_policy
 from collections import defaultdict
 from pathlib import Path
 ROOT=Path(__file__).resolve().parent
-RETIRED=frozenset({'shlii','racknerd','rfchost','pqs','lisahost','evoxt','lightlayer','dedione'})
-LOW_FREQUENCY=frozenset({'buhuole','spacevps','gap'})
-REGISTRY={x['id']:x for x in json.loads((ROOT/'data/merchants.json').read_text()) if x['id'] not in RETIRED}
+ALL_MERCHANTS={x['id']:x for x in json.loads((ROOT/'data/merchants.json').read_text())}
+RETIRED=frozenset(k for k,v in ALL_MERCHANTS.items() if v.get('retired'))
+LOW_FREQUENCY=config_policy.LOW_FREQUENCY
+REGISTRY={k:v for k,v in ALL_MERCHANTS.items() if k not in RETIRED}
+ALIASES={}
+for key,entry in ALL_MERCHANTS.items():
+    for alias in (entry['name'],entry.get('display_name',key),*entry.get('aliases',[])):
+        alias=alias.strip().casefold()
+        if alias in ALIASES and ALIASES[alias]!=key:raise ValueError('duplicate merchant alias: '+alias)
+        ALIASES[alias]=key
+
+def canonical_merchant(value):
+    if isinstance(value,dict):value=value.get('slug') or value.get('id') or value.get('name')
+    key=str(value or '').strip().casefold()
+    return ALIASES.get(key,key)
+
+def public_merchants():
+    return {k:{'id':k,'name':v['name'],'display_name':v.get('display_name',v['name']),
+               'aliases':v.get('aliases',[]),'aggregate':bool(v.get('aggregate')),
+               'adapter':v['adapter'],'metadata_only':bool(v.get('metadata_only'))}
+            for k,v in REGISTRY.items()}
+
+def link_hosts_for(key):
+    entry=ALL_MERCHANTS.get(key,{})
+    return set(entry.get('link_hosts',[]))|set(entry.get('hosts',[]))
 
 # StockPing/KunAI cover these merchants; do not duplicate stock polling.
 # PPFlight's dedicated official API also exposes an authoritative sales state.
-AGGREGATE_STOCK_ONLY=frozenset(k for k,v in REGISTRY.items() if v.get('aggregate') and k!='ppflight')
-AGGREGATE_METADATA_ONLY=frozenset({'bwh','vps'})
-DIRECT_STOCK_SOURCES=frozenset({'official','detail','whmcs','custom'})
+AGGREGATE_STOCK_ONLY=frozenset(k for k,v in REGISTRY.items() if v.get('aggregate') and not v.get('official_stock'))
+AGGREGATE_METADATA_ONLY=frozenset(k for k,v in REGISTRY.items() if v.get('metadata_only'))
+DIRECT_STOCK_SOURCES=config_policy.DIRECT_STOCK_SOURCES
 
 def hosts_for(key):
     return set(REGISTRY.get(key,{}).get('hosts',[]))
