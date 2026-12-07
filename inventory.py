@@ -899,7 +899,7 @@ class Engine:
             c.execute('INSERT OR IGNORE INTO sales_lifecycle_history VALUES(?,?,?,?,?)',(key,'reopened',now,'verified_purchase',source))
             c.execute('DELETE FROM product_lifecycle WHERE product=?',(key,))
             c.execute('INSERT OR REPLACE INTO lifecycle_restored VALUES(?,?)',(key,now))
-        direct_restock=bool((source in ('gap','whmcs') or source in policy.DMIT_SPECIAL_SOURCES or (payload.get('merchant')=='dmit' and payload.get('kind')=='special' and source in policy.AGGREGATES)) and state=='in' and previous_confirmed and previous_confirmed['status']=='out' and observed>previous_confirmed['observed'] and (not previous or previous['status']=='out'))
+        direct_restock=bool((source in ('gap','whmcs') or (source in policy.DMIT_SPECIAL_SOURCES and previous and previous['status']=='out')) and state=='in' and previous_confirmed and previous_confirmed['status']=='out' and observed>previous_confirmed['observed'] and (not previous or previous['status']=='out'))
         changed=bool(previous and previous['source']==source and previous['status'] in ('in','out') and previous['status']!=state)
         if payload.get('merchant')=='dmit' and payload.get('kind')=='special' and previous_confirmed and winner and winner['status']=='in' and previous_confirmed['status']=='in':
             # Replayed data or source replacement is not another restock.

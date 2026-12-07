@@ -52,8 +52,11 @@ class Hardening(unittest.TestCase):
         rows,_=discovery.parse_catalog(html,'https://www.dmit.io/','dmit',registry.hosts_for('dmit'))
         self.assertEqual(rows[0][1],'unknown')
     def test_direct_detail_survives_catalog_unknown(self):
-        self.observe('in',self.n,'detail');self.observe('unknown',self.n+1,'official')
-        self.assertEqual(self.row()['inventory_source'],'detail')
+        p=app.normalize({'id':'buyvm:99999','merchant':'buyvm','name':'Fixture VPS','pid':'99999'})
+        with app.db() as c:
+            self.e.ingest(c,'detail',p,p['id'],'in',self.n,self.n)
+            self.e.ingest(c,'official',p,p['id'],'unknown',self.n+1,self.n+1)
+        self.assertEqual(self.row(p['id'])['inventory_source'],'detail')
     def test_detail_identity_is_exact(self):
         url='https://www.digitalvirt.com/store/la-vps-4837/z1-1c1g';hosts=registry.hosts_for('digitalvirt')
         self.assertEqual(discovery.product_link(url,'digitalvirt',hosts)[0],'digitalvirt:34')
@@ -63,15 +66,18 @@ class Hardening(unittest.TestCase):
     def test_whmcs_redirect_cannot_assume_pid(self):
         self.assertEqual(inv.whmcs_state('<p>This product is out of stock</p>','https://www.dmit.io/cart.php?a=add&pid=187','186',{'www.dmit.io'}),'unknown')
     def test_direct_coverage_includes_nonwinning_source(self):
-        self.observe('out',self.n,'whmcs');self.observe('out',self.n+1)
+        p=app.normalize({'id':'buyvm:99999','merchant':'buyvm','name':'Fixture VPS','pid':'99999'})
+        with app.db() as c:
+            self.e.ingest(c,'whmcs',p,p['id'],'out',self.n,self.n)
+            self.e.ingest(c,'stockping',p,p['id'],'out',self.n+1,self.n+1)
         c=registry.coverage(self.e.products(),[],self.e.config)
         self.assertEqual(c['direct_live_merchants'],1)
     def test_rate_gate_shared_retry_after(self):
         class C:
             def get(self,*a,**kw):raise inv.FetchError('HTTP 429',90)
         self.e.client=C()
-        with self.assertRaises(inv.FetchError):self.e.merchant_get('dmit','https://www.dmit.io/',allowed_hosts={'www.dmit.io'})
-        self.assertGreaterEqual(self.e._merchant_due['dmit']-time.monotonic(),89)
+        with self.assertRaises(inv.FetchError):self.e.merchant_get('buyvm','https://my.frantech.ca/',allowed_hosts={'my.frantech.ca'})
+        self.assertGreaterEqual(self.e._merchant_due['buyvm']-time.monotonic(),89)
     def test_readiness_distinguishes_liveness(self):
         server=app.ThreadingHTTPServer(('127.0.0.1',0),app.Handler);t=threading.Thread(target=server.serve_forever,daemon=True);t.start()
         try:

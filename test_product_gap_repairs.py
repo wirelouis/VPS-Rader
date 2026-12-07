@@ -158,12 +158,12 @@ class GapRepairs(unittest.TestCase):
             def __init__(self):self.calls=[]
             def get(self,url,*a,**kw):
                 self.calls.append(url)
-                if 'dmit.io' in url:raise inventory.FetchError('HTTP 403')
+                if 'my.frantech.ca' in url:raise inventory.FetchError('HTTP 403')
                 return (200,{},b'OK',url)
         client=Client();e=inventory.Engine(app,client)
-        for url in ('https://www.dmit.io/','https://www.dmit.io/cart.php?a=add&pid=179'):
+        for url in ('https://my.frantech.ca/','https://my.frantech.ca/cart.php?a=add&pid=179'):
             with self.assertRaisesRegex(inventory.FetchError,'HTTP 403'):
-                e.merchant_get('dmit',url)
+                e.merchant_get('buyvm',url)
         self.assertEqual(e.merchant_get('bwh','https://bandwagonhost.com/')[0],200)
         self.assertEqual(len(client.calls),2)
 

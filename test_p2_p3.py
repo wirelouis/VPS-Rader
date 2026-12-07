@@ -19,7 +19,9 @@ class Tests(unittest.TestCase):
   self.assertEqual(len(registry.REGISTRY),50);self.assertNotIn('hostmaid',registry.REGISTRY);self.assertEqual(sum(r['aggregate'] for r in registry.REGISTRY.values()),39)
   x=registry.coverage(self.e.products(),[],{});self.assertEqual(x['catalogued_merchants'],8);self.assertEqual(x['live_merchants'],0);self.assertEqual(len(x['merchants']),50)
  def test_coverage_after_observation(self):
-  self.observe('official','in');x=registry.coverage(self.e.products(),[],{});self.assertEqual(x['direct_live_merchants'],1);self.assertEqual(x['live_merchants'],1)
+  p=app.normalize({'id':'buyvm:99999','merchant':'buyvm','name':'Fixture VPS','pid':'99999'})
+  with app.db() as c:self.e.ingest(c,'official',p,p['id'],'in',self.now,self.now)
+  x=registry.coverage(self.e.products(),[],{});self.assertEqual(x['direct_live_merchants'],1);self.assertEqual(x['live_merchants'],1)
  def test_public_product_card(self):
   html='<div><h3>Plan 1</h3><span>3 Available</span><span>$49/year</span><a href="/cart.php?a=add&amp;pid=8">Order Now</a></div><div><h3>Plan 2</h3><span>Sold Out</span><a href="/cart.php?a=add&amp;pid=9">Order Now</a></div><div><h3>Plan 3</h3><a href="/cart.php?a=add&amp;pid=10">Buy Now</a></div>'
   rows,_=discovery.parse_catalog(html,'https://www.dmit.io/store/specials','dmit',registry.hosts_for('dmit'));self.assertEqual({p['pid']:s for p,s in rows},{'8':'in','9':'out','10':'in'})
