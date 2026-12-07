@@ -23,6 +23,14 @@ class PresentationTests(unittest.TestCase):
         self.check('vps-2027-model1','',cpu=None,ram_mb=None,disk_gb=None,traffic_gb=None,traffic_unlimited=False)
         self.check('2C2G20GB 1Gbps@1TB/月','500 Mbps · 2048 GB/月',cpu=2,traffic_gb=None,bandwidth_mbps=None)
         self.check('E3-1230 16G1024GB HDD 20Mbps','20 Mbps',cpu=None,ram_mb=None,traffic_gb=None,bandwidth_mbps=20)
+    def test_merchant_specific_metadata(self):
+        raw='SPECIAL 1280G KVM PROMO V5 - CN2 GIA ECOMMERCE HIBW 15T Los Angeles Digital Realty LAX10'
+        p=d.decorate({'merchant':'bwh','name':raw,'region':'US-LAX'})
+        self.assertEqual(p['name'],raw)
+        self.assertEqual(p['display']['name'],'SPECIAL 1280G · V5 · CN2 GIA ECOMMERCE HIBW 15T LAX10')
+        p=d.decorate({'merchant':'saltyfish','name':'fra.p1.mini','route':'fra-premium'})
+        self.assertEqual(p['display']['route_labels'],['CN2 GIA'])
+        self.assertEqual(d.decorate({'merchant':'other','name':'Premium','route':'fra-premium'})['display']['route_labels'],[])
     def test_network_region(self):
         p=d.decorate({'merchant':'ppflight','name':'US.LAX02 LIFT S3','route':'CN2-GIA/CUGVIP/CMIN2','region':'US-LAX'})
         self.assertEqual(p['display']['route_labels'],['CN2 GIA','CMIN2','CUGVIP'])

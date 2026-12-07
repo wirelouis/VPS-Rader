@@ -9,6 +9,7 @@ from defusedxml import ElementTree
 import cairosvg
 ROOT=pathlib.Path(__file__).resolve().parents[1]
 DOMAINS=json.loads((ROOT/'data/brand-domains.json').read_text())
+REFERENCES=json.loads((ROOT/'data/brand-reference-icons.json').read_text())['images']
 Image.MAX_IMAGE_PIXELS=2000000
 LIMIT=1000000
 FLAG_REF='5667d75be0c0396f29fdc73e2b2e341d0e702843'
@@ -19,6 +20,8 @@ class Links(HTMLParser):
         a=dict(attrs)
         if tag=='link' and a.get('href') and ('icon' in str(a.get('rel','')).lower()):
             self.urls.append(a['href'])
+        elif tag=='img' and a.get('src') and re.search(r'(?:^|[\s_-])(?:brand|logo|wordmark)(?:$|[\s_-])',' '.join(str(a.get(k,'')) for k in ('alt','class','id')),re.I):
+            self.urls.append(a['src'])
 def validate(url,hosts):
     p=urllib.parse.urlsplit(url)
     if p.scheme!='https' or p.hostname not in hosts or p.username or p.password or p.port not in (None,443):raise ValueError('outside approved HTTPS host')
@@ -53,6 +56,8 @@ def raster(data,flag=False):
         im=im.convert('RGBA')
         if flag:im.thumbnail((48,36),Image.Resampling.LANCZOS);result=im
         else:
+            bbox=im.getbbox()
+            if bbox:im=im.crop(bbox)
             im.thumbnail((48,48),Image.Resampling.LANCZOS)
             result=Image.new('RGBA',(48,48));result.alpha_composite(im,((48-im.width)//2,(48-im.height)//2))
         if result.getbbox() is None:raise ValueError('empty image')
@@ -76,16 +81,24 @@ def collect(item):
         urls.extend((base+'/favicon.ico',base+'/favicon.png',base+'/favicon.svg'))
         for url in list(dict.fromkeys(urls))[:10]:
             try:
-                data,final,_=fetch(url,hosts);return key,entry(data,final)
+                data,final,_=fetch(url,hosts);return key,dict(entry(data,final),origin='official')
             except Exception as ex:errors.append(type(ex).__name__)
+    if key in REFERENCES:
+        try:
+            raw,final,_=fetch(REFERENCES[key],{'img.pickmyvps.com'})
+            return key,dict(entry(raw,final),origin='reference')
+        except Exception as ex:errors.append(type(ex).__name__)
     return key,{'error':','.join(sorted(set(errors))) or 'no supported icon'}
 def flag(code):
     url=f'https://raw.githubusercontent.com/lipis/flag-icons/{FLAG_REF}/flags/4x3/{code}.svg'
     try:return code.upper(),entry(fetch(url,{'raw.githubusercontent.com'})[0],url,True)
     except Exception as ex:return code.upper(),{'error':type(ex).__name__}
 def main():
-    with concurrent.futures.ThreadPoolExecutor(max_workers=16) as ex:
-        brands=dict(ex.map(collect,DOMAINS.items()));flags=dict(ex.map(flag,FLAGS))
+    previous=json.loads((ROOT/'web'/'brand-assets.json').read_text())
+    brands=dict(previous.get('brands',{}));flags=dict(previous.get('flags',{}))
+    with concurrent.futures.ThreadPoolExecutor(max_workers=12) as ex:
+        brands.update(dict(ex.map(collect,[(k,v) for k,v in DOMAINS.items() if not brands.get(k,{}).get('png')])))
+        flags.update(dict(ex.map(flag,[v for v in FLAGS if not flags.get(v.upper(),{}).get('png')])))
     # Shared/default hosting-control-panel icons are not distinct branding.
     hashes=collections.Counter(v.get('sha256') for v in brands.values() if v.get('png'))
     for k,v in list(brands.items()):

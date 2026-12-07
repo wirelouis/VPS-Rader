@@ -123,12 +123,42 @@ def location_for(region,raw,name):
         if len(hits)==1:k=next(iter(hits));country,city,*_=LOCATIONS[k]
     return country,city,k
 
+# Explicit product category mapping from the merchant's public catalogue.
+# https://portal.saltyfish.io/ (2026-12-07): premium CN2 GIA, elite AS10099 (9929),
+# standard San Jose AS4837. No generic inference from "premium" at other providers.
+SALTYFISH_ROUTES={'fra-premium':('CN2 GIA',),'sjc-premium':('CN2 GIA',),'ams-premium':('CN2 GIA',),
+    'fra-elite':('9929','AS10099'),'sjc-elite':('9929','AS10099'),'sjc-standard':('4837',)}
+def networks_for(p):
+    labels=list(route_labels(str(p.get('name') or ''),str(p.get('route') or ''),str(p.get('route_raw') or '')))
+    if p.get('merchant')=='saltyfish':
+        category=str(p.get('category') or p.get('route_raw') or p.get('route') or '').casefold()
+        mapped=SALTYFISH_ROUTES.get(category,())
+        # Avoid overriding inconsistent explicit directory labels.
+        if not labels or all(x in mapped for x in labels):labels=list(dict.fromkeys([*labels,*mapped]))
+    # A declared AS number inside a full network description is meaningful,
+    # unlike a generic feature "BGP Sessions Available" in a sales description.
+    s=clean(p.get('specs'))
+    if re.search(r'China\s+(?:Direct\s+)?Optimized|大陆优化|大陸優化|线路[:：]|線路[:：]',s,re.I):
+        for v in route_labels('',s,''):
+            if v in ('CN2 GIA','CN2 GT','CMIN2','9929','4837','AS4809','AS10099','AS4134','AS58453','CUII','CUGVIP') and v not in labels:labels.append(v)
+    return labels
+
+def compact_name(p):
+    n=re.sub(r'\s+',' ',clean(p.get('name')))
+    if p.get('merchant')=='bwh':
+        # The long BandwagonHost listing names repeat the exact same product
+        # family wording and facility name; retain size, V-version, network
+        # family, HIBW traffic variant, and explicit datacenter suffix.
+        n=re.sub(r'^SPECIAL (\d+[GT]) KVM PROMO (V\d+) - ',r'SPECIAL \1 · \2 · ',n,flags=re.I)
+        n=re.sub(r'\b(?:Los Angeles|Tokyo|Osaka|Amsterdam|Vancouver|San Jose)\s+(?:Digital Realty|Coresite|Equinix|Iron Mountain|Cologix)\s+([A-Z]{2,5}\d{1,3})\b',r'\1',n,flags=re.I)
+    return n
+
 def decorate(row):
     p=dict(row);n,s,t=map(str,(p.get('name') or '',p.get('specs') or '',p.get('traffic') or ''))
     country,city,code=location_for(str(p.get('region') or ''),str(p.get('region_raw') or ''),n)
-    labels=route_labels(n,str(p.get('route') or ''),str(p.get('route_raw') or ''))
-    p['display']={'name':re.sub(r'\s+',' ',clean(n)),'specs':dict(specs_for(n,s,t)),'route_labels':list(labels),'country':country,'location':city,'location_code':code}
+    labels=networks_for(p)
+    p['display']={'name':compact_name(p),'specs':dict(specs_for(n,s,t)),'route_labels':list(labels),'country':country,'location':city,'location_code':code}
     return p
 def route_search(p):
-    labels=route_labels(str(p.get('name') or ''),str(p.get('route') or ''),str(p.get('route_raw') or ''))
+    labels=networks_for(p)
     return (' '.join((str(p.get('route') or ''),*labels))).casefold()

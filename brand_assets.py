@@ -16,4 +16,6 @@ def icon(kind,key):
     except (KeyError,TypeError,ValueError):return None
 @lru_cache(maxsize=1)
 def manifest():
-    return {kind:sorted(k for k in ASSETS.get(kind,{}) if icon(kind,k) is not None) for kind in ('brands','flags')}
+    result={kind:sorted(k for k in ASSETS.get(kind,{}) if icon(kind,k) is not None) for kind in ('brands','flags')}
+    result['reference_brands']=[k for k in result['brands'] if ASSETS['brands'][k].get('origin')=='reference']
+    return result
