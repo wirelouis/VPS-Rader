@@ -113,6 +113,16 @@ chmod 600 ./radar-preupgrade.db
 
 备份文件含订阅用户 ID 和运行状态，需私密保存，绝不上传公开仓库。脚本拒绝覆盖已有文件。恢复时须先停止服务，备份现存数据库，并在同一卷中用已核验的备份替换数据库，清理旧 WAL/SHM 后再启动；不要直接覆盖运行中的数据库。恢复演练、镜像发布和生产环境验收仍待完成。
 
+### 长时间验收与预览镜像
+
+在部署机器上对已运行服务执行（进程应持续运行，报告不会自动覆盖）：
+
+```sh
+python tools/soak.py --hours 72 --minimum-merchants 58 --fraction 0.99 --report verification/soak-72h.jsonl
+```
+
+这是库存覆盖的 72 小时验收工具，不代表已完成 72 小时运行，也不验证 Telegram 实际发送。GitHub Actions 的 `Build preview image (manual)` 可手动构建并发布带完整提交哈希的 GHCR 预览镜像，不创建 `latest` 或正式发行标签。尚未运行预览发布工作流。Compose 默认继续从源码构建，并限制权限、根文件系统写入及日志大小。
+
 ## 参考与边界
 
 - PPFlight 官方 FAQ：<https://www.ppflight.com/faq-page.html>
