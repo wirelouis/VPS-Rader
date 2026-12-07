@@ -79,3 +79,28 @@ def contract():
             'dashboard_interval_s':DASHBOARD_INTERVAL_S,
             'browser_refresh_s':BROWSER_REFRESH_S,
             'snapshot_stale_s':SNAPSHOT_STALE_S}
+
+def source_interval(name,stockping_interval=30):
+    """Legacy/restart fallback only; running workers report actual configuration."""
+    import os
+    prefix=name.split('.')[0]
+    configs={
+        'stockping':('POLL_INTERVAL',stockping_interval,15),
+        'kunai':('KUNAI_INTERVAL',60,30),
+        'ppflight':('PPFLIGHT_INTERVAL',30,15),
+        'akile':('AKILE_INTERVAL',60,30),
+        'cubecloud':('CUBECLOUD_INTERVAL',180,120),
+        'vmrack':('VMRACK_INTERVAL',120,60),
+        'whmcs':('WHMCS_INTERVAL',180,60),
+        'official':('DISCOVERY_INTERVAL',300,180),
+        'details':('DETAIL_INTERVAL',180,120),
+        'ovh':('OVH_INTERVAL',300,120),
+        'buhuole':('BUHUOLE_INTERVAL',600,300),
+        'spacevps':('SPACEVPS_INTERVAL',300,120),
+    }
+    if prefix=='gap':return 300
+    key,default,minimum=configs.get(prefix,('',3600,1))
+    try:interval=max(minimum,int(os.getenv(key,str(default))))
+    except (TypeError,ValueError):interval=default
+    if prefix=='official' and name in ('official.bwh','official.vps'):interval=max(interval,3600)
+    return interval
