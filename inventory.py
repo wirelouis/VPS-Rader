@@ -1608,9 +1608,9 @@ class VMRack(Adapter):
         for table in root.walk():
             if table.tag!='table':continue
             headers=' '.join(n.text() for n in table.walk() if n.tag=='th')
-            if not (re.search(r'CPU|核心',headers,re.I) and re.search(r'RAM|memory|内存|記憶體',headers,re.I) and re.search(r'disk|storage|SSD|硬盘|硬碟',headers,re.I)):continue
+            if not (re.search(r'(?:vCPU|核心)',headers,re.I) and re.search(r'RAM|memory|内存|記憶體',headers,re.I) and re.search(r'disk|storage|SSD|硬盘|硬碟|存储|儲存',headers,re.I)):continue
             for row in table.walk():
-                if row.tag=='tr' and re.fullmatch(r'暂无内容|暫無內容|No content yet',row.text(),re.I):empty_vps=True
+                if row.tag=='tr' and re.fullmatch(r'暂无内容|暫無內容|No content(?: yet)?|No data',row.text(),re.I):empty_vps=True
         p=PageParser();p.feed(html);out=[]
         for row in p.rows:
             if len(row)<6:continue
