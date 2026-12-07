@@ -11,6 +11,9 @@ import features
 from registry import RETIRED
 
 PAIR_TTL = 300
+PAIR_ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ'
+PAIR_FAILURE_LIMIT = 12
+PAIR_RE = re.compile(r'[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{12}\Z')
 SESSION_TTL = 90*86400
 TEMP_TTL = 86400
 DEVICE_LIMIT = 10
@@ -22,6 +25,7 @@ def init(c):
     from radar_db import statements
     statements(c,'''
     CREATE TABLE IF NOT EXISTS web_pairs(hash TEXT PRIMARY KEY, chat INTEGER NOT NULL, expires INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS web_pair_attempts(peer TEXT PRIMARY KEY, window INTEGER NOT NULL, count INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS web_sessions(hash TEXT PRIMARY KEY, chat INTEGER NOT NULL, expires INTEGER NOT NULL);
     CREATE INDEX IF NOT EXISTS web_sessions_chat ON web_sessions(chat);
     CREATE TABLE IF NOT EXISTS web_test_cooldown(chat INTEGER PRIMARY KEY, last_sent INTEGER NOT NULL);
@@ -48,13 +52,37 @@ def valid(token):
     return isinstance(token, str) and bool(TOKEN_RE.fullmatch(token))
 
 
+def normalize_pair(code):
+    """Manual codes are case-insensitive; old in-flight tokens are not."""
+    if not isinstance(code,str) or len(code)>128:return None
+    code=code.strip()
+    if valid(code):return code
+    compact=re.sub(r'[\s-]','',code).upper()
+    return compact if PAIR_RE.fullmatch(compact) else None
+
+
+def pair_permitted(c,peer,now):
+    row=c.execute('SELECT window,count FROM web_pair_attempts WHERE peer=?',(peer,)).fetchone()
+    return not row or row['window']!=now//60 or row['count']<PAIR_FAILURE_LIMIT
+
+
+def record_pair_failure(c,peer,now):
+    window=now//60
+    c.execute('DELETE FROM web_pair_attempts WHERE window<?',(window-1,))
+    c.execute('INSERT INTO web_pair_attempts VALUES(?,?,1) ON CONFLICT(peer) DO UPDATE SET count=CASE WHEN window=excluded.window THEN count+1 ELSE 1 END,window=excluded.window',(peer,window))
+
+
 def create_pair(c, chat, now=None):
     now = int(time.time()) if now is None else now
-    code = secrets.token_urlsafe(32)
     c.execute('DELETE FROM web_pairs WHERE expires<=? OR chat=?', (now, chat))
     c.execute('DELETE FROM web_sessions WHERE expires<=?', (now,))
-    c.execute('INSERT INTO web_pairs VALUES(?,?,?)', (digest(code), chat, now+PAIR_TTL))
-    return code
+    for _ in range(8):
+        code=''.join(secrets.choice(PAIR_ALPHABET) for _ in range(12))
+        key=digest(code)
+        if c.execute('SELECT 1 FROM web_pair_claims WHERE hash=? AND expires>?',(key,now)).fetchone():continue
+        if c.execute('INSERT OR IGNORE INTO web_pairs VALUES(?,?,?)',(key,chat,now+PAIR_TTL)).rowcount:
+            return '-'.join(code[i:i+4] for i in range(0,12,4))
+    raise RuntimeError('Could not allocate a unique pairing code')
 
 
 def cleanup(c,now):
@@ -110,7 +138,8 @@ def renew(c,token,now=None,force_cookie=False):
 
 def exchange(c,code,now=None,remember=True,label='浏览器',proof=None,replace_hash=None,allowed=lambda chat:True):
     now=int(time.time()) if now is None else now
-    if not valid(code) or proof is not None and not valid(proof):return None
+    code=normalize_pair(code)
+    if not code or proof is not None and not valid(proof):return None
     if not c.in_transaction:c.execute('BEGIN IMMEDIATE')
     key=digest(code)
     if proof:

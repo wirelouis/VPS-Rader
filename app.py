@@ -278,7 +278,8 @@ def bot_menu(chat):
 
 def bot_pair(chat):
  with db(write=True) as c:code=subscriptions.create_pair(c,chat)
- return send(chat,'网页配对码（5 分钟有效）：\n\n'+code)
+ buttons=[[{'text':'打开网页','url':public_url()+'/subscriptions'}]] if public_url() else None
+ return send(chat,'网页配对码\n\n'+code+'\n\n请将配对码输入 VPS Radar 网页。5 分钟内有效，仅可使用一次。请勿分享给他人。',buttons)
 
 def discover_bot():
  global BOT
@@ -356,7 +357,10 @@ def handle(update):
    return send(cid,'所有网页设备已退出，订阅保留。')
   if op=='link':
    with db(write=True) as c:ok=bot_link.approve(c,tok,cid)
-   return send(cid,'连接成功，返回原网页即可。' if ok else '连接已失效，请返回网页重试。')
+   return send(cid,'已授权，返回原网页即可完成连接。' if ok else '连接已失效，请返回网页重试。')
+  if op=='linkreject':
+   with db(write=True) as c:ok=bot_link.reject(c,tok)
+   return send(cid,'已拒绝此连接请求。' if ok else '连接请求已失效。')
   if op=='menu':return bot_menu_action(cid,tok)
   if op=='mp' and tok.isdigit():return bot_merchant_page(cid,int(tok[:4]))
   if op=='toggle' and tok.isdigit() and len(tok)<=18:
@@ -395,9 +399,12 @@ def handle(update):
  if cmd=='/start':
   if arg.startswith('link_'):
    key=arg[5:]
-   with db() as c:ok=bot_link.pending(c,key)
-   if not ok:return send(cid,'连接已失效，请返回网页重新连接。')
-   return send(cid,'连接 VPS Radar 网页\n\n核对网页上的连接码：'+bot_link.challenge(key)+'\n确认是你刚发起的连接后再继续。',[[{'text':'确认连接','callback_data':'link:'+key}],[{'text':'取消','callback_data':'menu:home'}]])
+   with db() as c:details=bot_link.request_details(c,key)
+   if not details:return send(cid,'连接已失效，请返回网页重新连接。')
+   site=public_url() or 'VPS Radar 网页'
+   label=details.get('label') or '浏览器'
+   remember='长期登录' if details.get('remember') else '临时登录'
+   return send(cid,'连接新设备\n\n网站：'+site+'\n设备：'+label+'\n会话：'+remember+'\n\n授权后该网页可访问你的关注和订阅。仅在你亲自打开可信网站并发起连接时授权；不要批准他人发来的二维码或链接。',[[{'text':'授权连接','callback_data':'link:'+key}],[{'text':'拒绝','callback_data':'linkreject:'+key}]])
   if arg.startswith('sub_'):
    r=resolve(arg[4:]);
    if r:return send(cid,'确认订阅 '+r['name']+'？',[[{'text':'订阅','callback_data':'sub:'+token_for(r['id'])}]])
@@ -742,9 +749,13 @@ class Handler(BaseHTTPRequestHandler):
     remember=obj.get('remember',True);proof=obj.get('proof')
     if type(remember) is not bool:raise ValueError('连接设置无效。')
     token,_=self.session_token()
+    peer=hashlib.sha256(self.client_address[0].encode()).hexdigest()
+    now=int(time.time())
     with db(write=True) as c:
      if not bot_identity_ready(c):return self.respond({'error':'正在验证机器人身份。'},status=503)
-     result=subscriptions.exchange(c,obj.get('code'),remember=remember,label=subscriptions.device_label(self.headers.get('User-Agent')),proof=proof,replace_hash=subscriptions.digest(token) if subscriptions.valid(token) else None,allowed=chat_allowed)
+     if not subscriptions.pair_permitted(c,peer,now):return self.respond({'error':'错误尝试过多，请稍后重试。'},status=429)
+     result=subscriptions.exchange(c,obj.get('code'),now=now,remember=remember,label=subscriptions.device_label(self.headers.get('User-Agent')),proof=proof,replace_hash=subscriptions.digest(token) if subscriptions.valid(token) else None,allowed=chat_allowed)
+     if not result:subscriptions.record_pair_failure(c,peer,now)
     if not result:return self.respond({'error':'配对码无效、已过期或已使用。'},status=401)
     if result['state']=='limit':return self.respond({'error':'已达到设备上限，请在 Telegram 设备管理中退出一个设备。'},status=409)
     token=result.pop('token')

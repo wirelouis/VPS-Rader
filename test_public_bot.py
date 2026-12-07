@@ -33,7 +33,7 @@ class PublicBotTests(unittest.TestCase):
         self.assertEqual(self.status(c,d)[1]['state'],'pending')
         with patch.object(app,'send') as send,patch.object(app,'tg'):
             app.handle({'message':{'chat':{'id':cid,'type':'private'},'text':'/start link_'+d['request']}})
-            self.assertIn(d['code'],send.call_args.args[1])
+            self.assertIn('授权后',send.call_args.args[1]);self.assertNotIn('code',d);self.assertIn('设备：',send.call_args.args[1])
             app.handle(self.callback(cid,'link:'+d['request']))
         status,result,h=self.status(c,d);self.assertEqual(status,200);self.assertEqual(result['state'],'connected')
         self.assertNotIn('token',result);self.assertIn('HttpOnly',h['Set-Cookie']);self.assertIn('SameSite=Lax',h['Set-Cookie'])

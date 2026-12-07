@@ -27,3 +27,5 @@
 ### 私有账户接口
 
 `POST /api/subscriptions` 使用同源 HttpOnly Cookie；`session` 返回会话与通知健康，`touch` 记录实际使用，`devices` 列出当前账号设备，`revoke_device` 撤销指定设备，`logout` 与 `logout_all` 撤销会话但保留订阅；`favorite`、`unfavorite`、`merge_favorites` 修改当前账号收藏。`list` 返回规则、单品关注和收藏。配对使用 `/api/connect` 的 create/status/cancel 或 `/api/session` 的一次性配对码，长期/临时会话共用凭据。响应不得包含原始会话 Token；短时连接 proof 与会话凭据独立。有效旧 Bearer 凭据仅用于兼容迁移。
+
+`POST /api/session` 支持分组的 12 字符一次性配对码（忽略大小写、空格和连字符）及未过期的旧版长码；错误尝试受限（429）。`/api/connect` create 返回独立 request/proof 和 Telegram 深链接、二维码矩阵与有效期，不再返回数字挑战；Bot 授权后原浏览器才能领取会话，拒绝或过期均返回 expired。二维码不含 proof。
