@@ -157,6 +157,16 @@ class V21(unittest.TestCase):
         self.assertEqual(rows[0]['id'],p['id']);self.assertEqual(rows[0]['kind'],'special')
         self.assertTrue(rows[0]['stock_verified'])
 
+    def test_robots_rejects_unknown_and_respects_rate(self):
+        worker=DmitSpecial(self.e,'dmitqixi')
+        with patch.object(self.e.client,'get',return_value=(200,{},b'<html>Maintenance</html>',worker.url)):
+            with self.assertRaisesRegex(inv.FetchError,'unrecognized'):worker.robots()
+        with patch.object(self.e.client,'get',return_value=(200,{},b'User-agent: *\nDisallow: /\n',worker.url)):
+            with self.assertRaisesRegex(inv.FetchError,'disallows'):worker.robots()
+        with patch.object(self.e.client,'get',return_value=(200,{},b'User-agent: *\nAllow: /\nRequest-rate: 1/900\n',worker.url)):
+            worker.robots()
+        self.assertGreaterEqual(worker.interval,900)
+
     def test_ding_complete_timestamp_only(self):
         html='<p>现收录 1 款套餐，约每 2 分钟检查一次</p><p>数据更新于 2026-12-08 04:54（北京时间）</p><table><tr><td>LAX.Pro.MALIBU</td><td>缺货</td><td><a href="https://www.dmit.io/aff.php?aff=5&amp;pid=186">官网查看</a></td></tr></table>'
         result=parse('dmitding',html)
