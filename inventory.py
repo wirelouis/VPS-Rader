@@ -19,7 +19,7 @@ from html.parser import HTMLParser
 from pathlib import Path
 import features
 import catalog_quality
-from registry import REGISTRY, RETIRED, hosts_for
+from registry import REGISTRY, RETIRED, hosts_for, AGGREGATE_STOCK_ONLY, AGGREGATE_METADATA_ONLY, DIRECT_STOCK_SOURCES
 
 LOG = logging.getLogger('radar.inventory')
 from version import VERSION
@@ -218,10 +218,41 @@ def check_complete(raw, rows):
             raise ValueError('incomplete catalog: total exceeds received rows')
 
 
+# These merchants have repeatedly returned HTTP 403 in production. Prefer
+# normal HTTP caching and a lower shared request rate, not browser impersonation.
+SENSITIVE_STORES=frozenset(('dmit','gomami','greencloud','saltyfish'))
+
+def denial_evidence(headers, body=b''):
+    """Record bounded, enumerated evidence only; never save error bodies or cookies."""
+    text=body[:32768].decode('utf-8','replace').casefold()
+    cf=str(headers.get('Server','')).casefold()=='cloudflare' or bool(headers.get('CF-Ray')) or 'cloudflare' in text
+    mitigated=str(headers.get('CF-Mitigated','')).strip().casefold()=='challenge'
+    if mitigated or (cf and re.search(r'just a moment|checking your browser|verify you are human|cf-chl-',text)):
+        reason='cloudflare_challenge'
+    elif cf and re.search(r'(?:error(?: code)?\s*[:#]?\s*1015|you are being rate limited)',text):
+        reason='cloudflare_rate_limited'
+    elif cf and re.search(r'(?:error(?: code)?\s*[:#]?\s*1020|access denied.*1020)',text):
+        reason='cloudflare_access_denied'
+    elif cf:reason='cloudflare_edge_unconfirmed'
+    elif re.search(r'\baccess denied\b|\bforbidden\b|not authorized to access',text):reason='server_access_denied'
+    else:reason='forbidden_unclassified'
+    return {'reason':reason,'cloudflare_edge':cf,'challenge_header':mitigated}
+
 class FetchError(Exception):
-    def __init__(self, message, retry=0):
+    def __init__(self, message, retry=0, evidence=None, deferred=False):
         super().__init__(message)
         self.retry = retry
+        self.evidence = dict(evidence or {})
+        self.deferred = deferred
+
+def fetch_error_detail(ex):
+    message=f'{type(ex).__name__}: {ex}'
+    if isinstance(ex,FetchError):
+        reason=ex.evidence.get('reason')
+        if reason:message+=f' · {reason}'
+        if ex.deferred:message+=' · 共享冷却，本轮未请求'
+        if ex.retry:message+=f' · {ex.retry}s 后重试'
+    return message
 
 
 class RestrictedRedirect(urllib.request.HTTPRedirectHandler):
@@ -256,8 +287,14 @@ class Client:
                 except Exception:
                     delay = 0
             code = e.code
-            e.close()
-            raise FetchError('HTTP ' + str(code), max(delay, 60 if code in (429, 503) else 0)) from None
+            evidence={}
+            try:
+                if code in (403,429,503):
+                    try:body=e.read(32768)
+                    except (OSError,ValueError):body=b''
+                    evidence=denial_evidence(e.headers,body)
+            finally:e.close()
+            raise FetchError('HTTP ' + str(code), max(delay, 60 if code in (429, 503) else 0), evidence) from None
 
     def get(self, url, headers=None, timeout=20, allowed_hosts=None):
         with self.open(url, headers, timeout,allowed_hosts) as response:
@@ -293,6 +330,7 @@ class Engine:
         self._merchant_locks = {}
         self._merchant_due = {}
         self._merchant_blocked = {}
+        self._merchant_denials = {}
         self._stock_check_lock=threading.Lock()
         self._stock_check_inflight=set()
         self._stock_check_completed={}
@@ -318,24 +356,38 @@ class Engine:
         with lock:
             blocked=self._merchant_blocked.get(merchant)
             if blocked and blocked[0]>time.monotonic():
-                raise FetchError(blocked[1],max(1,int(blocked[0]-time.monotonic())))
+                raise FetchError(blocked[1],max(1,int(blocked[0]-time.monotonic())),blocked[2],deferred=True)
             if self.stop.wait(max(0, self._merchant_due.get(merchant,0)-time.monotonic())):
                 raise FetchError('monitor stopping')
+            gap=max(env_int('DISCOVERY_GAP',10,6),20 if merchant in SENSITIVE_STORES else 0)
+            request_headers=dict(headers or {})
+            if merchant in SENSITIVE_STORES and 'text/html' in request_headers.get('Accept',''):
+                # Allow normal CDN caching. direct_time still enforces Age, Date and TTL.
+                for key in list(request_headers):
+                    if key.casefold()=='cache-control' and request_headers[key].casefold()=='no-cache':request_headers.pop(key)
             try:
                 with self.discovery_slots:
-                    return self.client.get(url, headers, timeout=timeout, allowed_hosts=allowed_hosts)
+                    result=self.client.get(url, request_headers, timeout=timeout, allowed_hosts=allowed_hosts)
+                if result[0]==200:
+                    self._merchant_denials.pop(merchant,None)
+                    self._merchant_blocked.pop(merchant,None)
+                return result
             except Exception as ex:
                 retry=getattr(ex,'retry',0)
-                if str(ex)=='HTTP 403':retry=max(900,retry)
+                if str(ex)=='HTTP 403':
+                    n=min(self._merchant_denials.get(merchant,0)+1,6)
+                    self._merchant_denials[merchant]=n
+                    retry=max(900*2**(n-1),retry)
                 if str(ex) in ('HTTP 403','HTTP 429','HTTP 503') or retry>60:
                     until=time.monotonic()+max(60,retry)
+                    evidence=dict(getattr(ex,'evidence',{}))
                     self._merchant_due[merchant]=until
-                    self._merchant_blocked[merchant]=(until,str(ex))
-                    raise FetchError(str(ex),max(60,retry)) from ex
-                self._merchant_due[merchant] = time.monotonic()+max(env_int('DISCOVERY_GAP',10,6),retry)
+                    self._merchant_blocked[merchant]=(until,str(ex),evidence)
+                    raise FetchError(str(ex),max(60,retry),evidence) from ex
+                self._merchant_due[merchant] = time.monotonic()+max(gap,retry)
                 raise
             finally:
-                self._merchant_due[merchant] = max(self._merchant_due.get(merchant,0),time.monotonic()+env_int('DISCOVERY_GAP',10,6))
+                self._merchant_due[merchant] = max(self._merchant_due.get(merchant,0),time.monotonic()+gap)
 
     def reconcile_snapshot(self, c, source, seen, now):
         """A disappeared ID is unknown, not sold out. Do not erase newer SSE observations."""
@@ -349,11 +401,12 @@ class Engine:
     def read_config(self):
         p = Path(os.getenv('MONITOR_CONFIG', str(self.core.ROOT / 'data' / 'monitor.json')))
         if not p.exists():
-            return {'bindings': {}, 'whmcs_merchants': ['bwh', 'dmit']}
+            return {'bindings': {}, 'whmcs_merchants': ['buyvm','spartanhost','hostdare']}
         obj = json.loads(p.read_text())
         if not isinstance(obj, dict) or not isinstance(obj.get('bindings', {}), dict) or not isinstance(obj.get('custom_json',[]),list) or not isinstance(obj.get('disabled_merchants',[]),list):
             raise ValueError('invalid monitor config')
         obj['disabled_merchants']=[self.core.merchant(x) for x in obj.get('disabled_merchants',[])]
+        obj['whmcs_merchants']=[m for m in obj.get('whmcs_merchants',['buyvm','spartanhost','hostdare']) if m not in AGGREGATE_STOCK_ONLY]
         return obj
 
     def init(self):
@@ -856,6 +909,15 @@ class Engine:
                 'mapping_count':mapping_count, 'last_success':max((h['last_success'] for h in health),default=0),
                 'sync_status':'OK: 有有效观测' if any(r['status']!='unknown' for r in rows) else '尚无有效实时库存'}
 
+    def clear_redundant_direct_stock(self):
+        """Remove obsolete live claims/checks, never catalogue, history or subscriptions."""
+        with self.core.db(write=True) as c:
+            for merchant in sorted(AGGREGATE_STOCK_ONLY):
+                ids=[r[0] for r in c.execute("SELECT id FROM products WHERE json_extract(payload,'$.merchant')=?",(merchant,))]
+                for source in DIRECT_STOCK_SOURCES:
+                    for table in ('observations','pending','product_checks'):
+                        c.executemany(f'DELETE FROM {table} WHERE product=? AND source=?',((key,source) for key in ids))
+                c.execute('DELETE FROM source_health WHERE name IN (?,?,?)',('official.'+merchant,'details.'+merchant,'whmcs.merchant.'+merchant))
     def start(self):
         from discovery import OfficialStore, OVH, ProductDetails, CustomJSON
         from supplement import Buhuole
@@ -866,6 +928,7 @@ class Engine:
             if not env_bool('DISCOVERY_ENABLED',True):c.execute("DELETE FROM observations WHERE source IN ('official','detail')");c.execute("DELETE FROM pending WHERE source IN ('official','detail')")
             # Custom mappings may change on restart: discard cached stock and establish a fresh baseline.
             c.execute("DELETE FROM observations WHERE source='custom'");c.execute("DELETE FROM pending WHERE source='custom'")
+        self.clear_redundant_direct_stock()
         # Retain historical records and subscription identity; cancel retired monitoring.
         with self.core.db(write=True) as c:
             for m in RETIRED:
@@ -900,6 +963,7 @@ class Engine:
                 threading.Thread(target=adapter.event_loop,daemon=True,name=adapter.name+'-events').start()
         # All registered merchant pages have independent workers and failures are isolated.
         for key,entry in REGISTRY.items():
+            if key in AGGREGATE_STOCK_ONLY and key not in AGGREGATE_METADATA_ONLY:continue
             if key=='cubecloud':
                 self.invalidate_merchant('official',key);self.invalidate_merchant('detail',key)
                 continue
@@ -908,14 +972,14 @@ class Engine:
             if not env_bool('DISCOVERY_ENABLED',True) or key in self.config.get('disabled_merchants',[]):
                 self.health(adapter.health_name,'disabled','官方目录发现未启用');self.invalidate_merchant('official',key);self.invalidate_merchant('detail',key);continue
             self.health(adapter.health_name,'starting','等待官方公开目录');threading.Thread(target=adapter.loop,daemon=True,name=adapter.health_name).start()
-            if entry.get('check_product_pages'):
+            if entry.get('check_product_pages') and key not in AGGREGATE_STOCK_ONLY:
                 detail=ProductDetails(self,key);self.adapters.append(detail)
                 self.health(detail.health_name,'starting','等待已发现的具体商品');threading.Thread(target=detail.loop,daemon=True,name=detail.health_name).start()
         for config in self.config.get('custom_json',[]):
             if not isinstance(config,dict) or not config.get('enabled',False) or config.get('merchant') in RETIRED:continue
             try:
                 custom=CustomJSON(self,config)
-                if custom.merchant in self.config.get('disabled_merchants',[]):continue
+                if custom.merchant in self.config.get('disabled_merchants',[]) or custom.merchant in AGGREGATE_STOCK_ONLY:continue
                 self.adapters.append(custom);self.health(custom.health_name,'starting','等待自定义公开接口');threading.Thread(target=custom.loop,daemon=True,name=custom.health_name).start()
             except (ValueError,TypeError) as ex:self.health('custom.config','error',str(ex))
 
@@ -932,7 +996,7 @@ class Adapter:
                 self.e.health(self.name+'.snapshot','ok',detail)
                 delay=self.interval
             except Exception as ex:
-                self.e.health(self.name+'.snapshot','error',f'{type(ex).__name__}: {ex}')
+                self.e.health(self.name+'.snapshot','error',fetch_error_detail(ex))
                 locked=isinstance(ex,sqlite3.OperationalError) and ('locked' in str(ex).lower() or 'busy' in str(ex).lower())
                 delay=3 if locked else max(self.interval,min(delay*2,120 if isinstance(self,(Aggregate,PPFlight)) else 900),getattr(ex,'retry',0))
             self.e.stop.wait(delay)
@@ -1460,7 +1524,7 @@ def whmcs_state(html,url,pid,hosts,requested_url=None,expected_name=None):
         return 'unknown'
     # Explicit product-specific stock messages, not incidental footer text.
     if re.search(r'\bwe are currently out of stock on this (?:plan|item|product)\b',text):return 'out'
-    if re.search(r'(?:this (?:product|item)|the product you (?:selected|have selected|are trying to order)).{0,140}(?:out of stock|sold out|currently unavailable)|(?:out of stock|sold out).{0,90}(?:this product|try again later)|库存不足|此产品已售罄|该产品已售罄',text):
+    if re.search(r'(?:this (?:product|item)|the product you (?:selected|have selected|are trying to order)).{0,140}(?:out of stock|sold out|currently unavailable)|(?:out of stock|sold out).{0,90}(?:this product|try again later)|库存不足|此产品已售罄|该产品已售罄|目前该项目已暂时售罄',text):
         return 'out'
     # A product configuration page with matching PID and explicit configure action.
     query=dict(urllib.parse.parse_qsl(u.query))
@@ -1480,7 +1544,7 @@ class WHMCS(Adapter):
         # Independent merchant queues eliminate cross-merchant head-of-line
         # blocking; the shared merchant gate and global semaphore still bound
         # HTTP concurrency and respect Retry-After.
-        merchants=sorted(set(self.e.config.get('whmcs_merchants',['bwh','dmit'])) & set(HOSTS) & set(REGISTRY) - set(self.e.config.get('disabled_merchants',[])))
+        merchants=sorted((set(self.e.config.get('whmcs_merchants',['buyvm','spartanhost','hostdare'])) & set(HOSTS) & set(REGISTRY)) - AGGREGATE_STOCK_ONLY - set(self.e.config.get('disabled_merchants',[])))
         reports={};lock=threading.Lock()
         def work(m):
             while not self.e.stop.is_set():
@@ -1488,7 +1552,7 @@ class WHMCS(Adapter):
                 try:
                     detail=self.snapshot(m);status='ok'
                 except Exception as ex:
-                    detail=f'{type(ex).__name__}: {ex}';status='error'
+                    detail=fetch_error_detail(ex);status='error'
                 with lock:reports[m]=(status,detail)
                 delay=self.gap if self.backlog.get(m) else min(20,self.interval)
                 current=time.monotonic()
@@ -1501,7 +1565,7 @@ class WHMCS(Adapter):
             self.e.health(self.name+'.snapshot','ok' if valid or not merchants else 'error' if current else 'starting',f'{valid}/{len(merchants)} 个商家补测队列正常；独立截止时间调度')
             self.e.stop.wait(15)
     def snapshot(self,only_merchant=None):
-        rows=self.e.products(merchant=only_merchant); merchants=set(self.e.config.get('whmcs_merchants',['bwh','dmit']))
+        rows=self.e.products(merchant=only_merchant); merchants=set(self.e.config.get('whmcs_merchants',['buyvm','spartanhost','hostdare']))-AGGREGATE_STOCK_ONLY
         candidates=[];seen=set()
         for r in rows:
             m=r['merchant'];pid=r.get('pid');url=r.get('url')
@@ -1566,23 +1630,31 @@ class WHMCS(Adapter):
                     ttl=max(self.e.ttl,self.interval*3);ts=direct_time(h,now,ttl)
                     if ts is None:st='unknown'
                     with self.e.core.db(write=True) as c:
-                        self.e.ingest(c,self.name,r,m+':'+pid,st,ts,now,ttl=ttl,check_reason='expired_http_response' if ts is None else 'confirmed_unlisted' if unlisted else 'no_explicit_stock_signal')
+                        if st=='unknown' and not unlisted:
+                            self.e.check_product(c,r['id'],self.name,'expired_http_response' if ts is None else 'no_explicit_stock_signal',now,ts)
+                        else:
+                            self.e.ingest(c,self.name,r,m+':'+pid,st,ts,now,ttl=ttl,check_reason='confirmed_unlisted' if unlisted else None)
                     count+=st!='unknown';stats[m]['valid']+=int(st!='unknown')
                 except Exception as ex:
-                    stats[m]['errors']+=1;errors.append(str(ex));self.next_due[m]=time.monotonic()+max(self.gap,getattr(ex,'retry',60))
+                    stats[m]['errors']+=int(not getattr(ex,'deferred',False));stats[m]['deferred']+=int(getattr(ex,'deferred',False));errors.append(fetch_error_detail(ex));self.next_due[m]=time.monotonic()+max(self.gap,getattr(ex,'retry',60))
                     match=re.fullmatch(r'HTTP (\d{3})',str(ex))
                     reason='http_'+match.group(1) if match else 'transport_error'
-                    with self.e.core.db(write=True) as c:self.e.check_product(c,r['id'],self.name,reason,int(time.time()))
+                    if not getattr(ex,'deferred',False):
+                        with self.e.core.db(write=True) as c:self.e.check_product(c,r['id'],self.name,reason,int(time.time()))
                     queues.pop(m,None)
                 finally:
                     self.e.release_stock_check(r['id'])
 
         for m,s in stats.items():
             if s['cooldown']:continue
-            self.e.health('whmcs.merchant.'+m,'ok' if s['valid'] else 'error' if s['attempted'] else 'standby',f"{s['valid']}/{s['attempted']} 明确库存，{s['candidates']} 候选，{s['errors']} 请求失败")
+            self.e.health('whmcs.merchant.'+m,'ok' if s['valid'] else 'error' if s['attempted'] else 'standby',f"{s['valid']}/{s['attempted']} 明确库存，{s['candidates']} 候选，{s['errors']} 请求失败，{s['deferred']} 冷却跳过")
         if attempted and not count:
             raise ValueError(f'{attempted} 个商品页未取得明确库存；'+('; '.join(errors)[:100] if errors else '页面规则待真实样本验证'))
         return f'{count}/{attempted} 个本轮有效商品页观测；{len(candidates)} 个待补测 PID'
+
+
+class VMRackEmptyCatalog(ValueError):
+    """The merchant explicitly published an empty VPS catalogue."""
 
 
 class VMRack(Adapter):
@@ -1591,10 +1663,20 @@ class VMRack(Adapter):
     def __init__(self,e):
         super().__init__(e,'vmrack',env_int('VMRACK_INTERVAL',120,60))
     def parse(self,html):
+        from discovery import Tree,CHALLENGE
+        root=Tree(html).root
+        if CHALLENGE.search(root.text()[:6000]):raise ValueError('VMRack challenge or maintenance page')
+        empty_vps=False
+        for table in root.walk():
+            if table.tag!='table':continue
+            headers=' '.join(n.text() for n in table.walk() if n.tag=='th')
+            if not (re.search(r'(?:vCPU|核心)',headers,re.I) and re.search(r'RAM|memory|内存|記憶體',headers,re.I) and re.search(r'disk|storage|SSD|硬盘|硬碟|存储|儲存',headers,re.I)):continue
+            for row in table.walk():
+                if row.tag=='tr' and re.fullmatch(r'暂无内容|暫無內容|No content(?: yet)?|No data',row.text(),re.I):empty_vps=True
         p=PageParser();p.feed(html);out=[]
         for row in p.rows:
             if len(row)<6:continue
-            match=re.search(r'\bL[123]\.VPS\.[A-Za-z0-9.]+\b',row[0],re.I)
+            match=re.search(r'\bL[123]\.B?VPS\d*\.[A-Za-z0-9.]+\b',row[0],re.I)
             if not match:continue
             name=match.group(0);region=row[1];price=row[7] if len(row)>=8 and re.search(r'\d',row[7]) else row[-2]
             if not re.search(r'\d',price):continue
@@ -1606,6 +1688,7 @@ class VMRack(Adapter):
             out.append(({'id':'vmrack:public:'+hashlib.sha256(key.encode()).hexdigest()[:24],'merchant':'vmrack','pid':'','name':name,'region':region,'price':price,'specs':' / '.join([row[2]+' vCPU' if re.fullmatch(r'\d+',row[2]) else row[2],row[3]+' RAM',row[4]+' disk',row[6]]) if len(row)>=8 else ' / '.join(row[2:-2]),'kind':'unclassified','source':self.URL,'url':self.URL,'note':'公开定价表；不同区域或账期不自动合并。'},key,st))
         if not out:
             out=self.parse_cards(html)
+        if not out and empty_vps:raise VMRackEmptyCatalog('VMRack 官方 VPS 定价表为空；没有可验证库存，不推断缺货')
         if not out:raise ValueError('VMRack public HTML contains no identified VPS table or card')
         return out
     def parse_cards(self,html):
@@ -1613,7 +1696,7 @@ class VMRack(Adapter):
         from catalog_display import specs_for
         tree=Tree(html);root=tree.root
         if CHALLENGE.search(root.text()[:6000]):raise ValueError('challenge or maintenance page')
-        names=re.compile(r'\bL[123]\.VPS\.[A-Za-z0-9.]+\b',re.I)
+        names=re.compile(r'\bL[123]\.B?VPS\d*\.[A-Za-z0-9.]+\b',re.I)
         out={};conflicts=set()
         for n in root.walk():
             name=n.text()
@@ -1660,6 +1743,8 @@ class VMRack(Adapter):
                 errors.append(ex)
                 if str(ex)=='HTTP 403' or getattr(ex,'retry',0):raise
         if not valid:
-            if not total and errors:raise errors[-1]
+            if not total and errors:
+                # The generic fallback marketing page must not mask an explicit empty catalogue.
+                raise next((x for x in errors if isinstance(x,VMRackEmptyCatalog)),errors[-1])
             raise ValueError(f'{total} VMRack products found, but no explicit stock signal')
         return f'{valid}/{total} 个公开套餐具备明确库存信号'

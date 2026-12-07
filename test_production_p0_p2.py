@@ -63,9 +63,9 @@ class ProductionP0P2(unittest.TestCase):
         self.assertGreaterEqual(app.delivery_status()['latency']['queue_to_delivery']['p95_ms'],0)
     def test_whmcs_bounded_rotation(self):
         for pid in ('98011','98012','98013'):
-            p=dict(self.item(),id='dmit:'+pid,pid=pid,url='https://www.dmit.io/cart.php?a=add&pid='+pid)
+            p=dict(self.item(),merchant='buyvm',id='buyvm:'+pid,pid=pid,url='https://my.frantech.ca/cart.php?a=add&pid='+pid)
             with app.db() as c:self.e.ingest(c,'catalog',p,p['id'],'unknown',None,self.now)
-        self.e.config['whmcs_merchants']=['dmit']
+        self.e.config['whmcs_merchants']=['buyvm']
         self.e.config['disabled_merchants']=[]
         adapter=inv.WHMCS(self.e)
         calls=[]

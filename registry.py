@@ -7,6 +7,12 @@ RETIRED=frozenset({'shlii','racknerd','rfchost','pqs','lisahost','evoxt','lightl
 LOW_FREQUENCY=frozenset({'buhuole','spacevps'})
 REGISTRY={x['id']:x for x in json.loads((ROOT/'data/merchants.json').read_text()) if x['id'] not in RETIRED}
 
+# StockPing/KunAI cover these merchants; do not duplicate stock polling.
+# PPFlight's dedicated official API also exposes an authoritative sales state.
+AGGREGATE_STOCK_ONLY=frozenset(k for k,v in REGISTRY.items() if v.get('aggregate') and k!='ppflight')
+AGGREGATE_METADATA_ONLY=frozenset({'bwh','vps'})
+DIRECT_STOCK_SOURCES=frozenset({'official','detail','whmcs','custom'})
+
 def hosts_for(key):
     return set(REGISTRY.get(key,{}).get('hosts',[]))
 

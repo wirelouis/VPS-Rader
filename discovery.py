@@ -7,8 +7,8 @@ import catalog_quality
 from collections import defaultdict, deque
 from email.utils import parsedate_to_datetime
 from html.parser import HTMLParser
-from inventory import Adapter, env_int, env_bool, FetchError, fresh, unix, stock_refresh_schedule
-from registry import REGISTRY, hosts_for
+from inventory import Adapter, env_int, env_bool, FetchError, fresh, unix, stock_refresh_schedule, fetch_error_detail
+from registry import REGISTRY, hosts_for, AGGREGATE_STOCK_ONLY, AGGREGATE_METADATA_ONLY
 
 VOID={'area','base','br','col','embed','hr','img','input','link','meta','param','source','track','wbr'}
 CHALLENGE=re.compile(r'just a moment|verify you are human|checking your browser|access denied|cloudflare ray id|captcha challenge|enable javascript and cookies|maintenance mode',re.I)
@@ -496,7 +496,7 @@ class OfficialStore(Adapter):
     def __init__(self,e,merchant):
         super().__init__(e,'official',env_int('DISCOVERY_INTERVAL',300,180));self.merchant=merchant;self.entry=REGISTRY[merchant];self.hosts=hosts_for(merchant);self.gap=env_int('DISCOVERY_GAP',10,6);self.limit=max(env_int('DISCOVERY_MAX_PAGES',12,1),24 if merchant in ('lisahost','racknerd','rfchost','lightlayer','nosla') else 12);self.health_name='official.'+merchant
         self.category_queue=deque();self.category_seen=set();self.last_valid=0
-        if merchant=='vps':self.interval=max(self.interval,3600);self.limit=max(self.limit,len(self.entry['pages']))
+        if merchant in AGGREGATE_METADATA_ONLY:self.interval=max(self.interval,3600);self.limit=max(self.limit,len(self.entry['pages']))
     def loop(self):
         delay=self.interval
         while not self.e.stop.is_set():
@@ -505,9 +505,12 @@ class OfficialStore(Adapter):
                 detail=self.snapshot();self.e.health(self.health_name,'ok' if self.last_valid else 'standby',detail);delay=self.interval
                 self.e.stop.wait(max(0,delay-(time.monotonic()-started)))
             except Exception as ex:
-                self.e.health(self.health_name,'error',f'{type(ex).__name__}: {ex}');delay=max(self.interval,min(delay*2,3600),getattr(ex,'retry',0))
+                self.e.health(self.health_name,'error',fetch_error_detail(ex));delay=max(self.interval,min(delay*2,3600),getattr(ex,'retry',0))
                 self.e.stop.wait(delay)
     def snapshot(self):
+        if self.merchant in AGGREGATE_STOCK_ONLY and self.merchant not in AGGREGATE_METADATA_ONLY:
+            self.last_valid=0
+            return '库存由 StockPing / KunAI 提供，不重复直连'
         if self.merchant=='bwh':
             url='https://bandwagonhost.com/order/catalog.json'
             code,headers,body,final=self.e.merchant_get('bwh',url,{'Accept':'application/json','Cache-Control':'no-cache'},timeout=20,allowed_hosts=self.hosts)
@@ -687,7 +690,7 @@ def detail_state(html,url,merchant,expected_key,hosts,requested_url=None,expecte
         return 'unknown'
     if merchant=='cloudcone':
         out=bool(re.search(r'\bthis plan is out of stock\b',text,re.I))
-        count=re.findall(r'\bonly\s+(\d+)\s+available in stock\b',text,re.I)
+        count=re.findall(r'\b(?:only\s+)?(\d+)\s+available in stock\b',text,re.I)
         sig=set(['out'] if out else [])|{('in' if int(n)>0 else 'out') for n in count}
         return next(iter(sig)) if len(sig)==1 else 'unknown'
     if merchant=='digitalvirt':
@@ -714,12 +717,15 @@ class ProductDetails(Adapter):
                 target=self.gap if self.backlog else min(20,self.interval)
                 self.e.stop.wait(max(self.gap,target-(time.monotonic()-started)))
             except Exception as ex:
-                self.e.health(self.health_name,'error',f'{type(ex).__name__}: {ex}')
+                self.e.health(self.health_name,'error',fetch_error_detail(ex))
                 # The per-product retry window prevents repeated bad pages
                 # monopolizing the queue; explicit HTTP cooldown still wins.
                 delay=max(min(30,self.interval),getattr(ex,'retry',0))
                 self.e.stop.wait(delay)
     def snapshot(self):
+        if self.merchant in AGGREGATE_STOCK_ONLY:
+            self.last_valid=0
+            return '库存由 StockPing / KunAI 提供，不重复直连'
         by_link=defaultdict(list)
         for r in self.e.products(merchant=self.merchant):
             if r['merchant']!=self.merchant or not r.get('url') or r.get('kind')=='historical':continue
@@ -760,13 +766,19 @@ class ProductDetails(Adapter):
                     if st=='unknown' and ts is not None:
                         match=product_link(final,self.merchant,self.hosts)
                         if not match or match[0]!=expected_key:reason='redirect_or_identity_unconfirmed'
-                    self.e.ingest(c,self.name,r,r['id'],st if ts is not None else 'unknown',ts,now,ttl=ttl,check_reason=reason)
+                    if st=='unknown' or ts is None:
+                        # Inconclusive HTTP reads are not explicit stock changes. Keep
+                        # the previous observation only until its original expiry.
+                        self.e.check_product(c,r['id'],self.name,reason,now,ts)
+                    else:
+                        self.e.ingest(c,self.name,r,r['id'],st,ts,now,ttl=ttl)
                 valid+=int(st!='unknown' and ts is not None)
             except Exception as ex:
                 errors.append(ex)
                 match=re.fullmatch(r'HTTP (\d{3})',str(ex))
                 reason='http_'+match.group(1) if match else 'transport_'+('timeout' if isinstance(ex,TimeoutError) else 'error')
-                with self.e.core.db(write=True) as c:self.e.check_product(c,r['id'],self.name,reason,int(time.time()))
+                if not getattr(ex,'deferred',False):
+                    with self.e.core.db(write=True) as c:self.e.check_product(c,r['id'],self.name,reason,int(time.time()))
                 if getattr(ex,'retry',0):raise
             finally:
                 self.e.release_stock_check(r['id'])
@@ -774,7 +786,7 @@ class ProductDetails(Adapter):
         if not attempted:return '商品已由其他直连队列检查，等待重新评估'
         if not valid:
             if errors and len(errors)==attempted:raise errors[-1]
-            raise ValueError(f'{attempted} detail pages; no explicit product stock signal; {len(errors)} errors')
+            return f'{attempted-len(errors)}/{attempted} 页已读取，但未提供明确库存；{len(errors)} 页请求失败；库存仍待确认'
         return f'{valid}/{attempted} 商品详情有明确库存；{len(candidates)} 个候选；{conflicts} 个身份冲突；{len(errors)} 页异常'
 
 
@@ -801,7 +813,7 @@ class CustomJSON(Adapter):
         delay=self.interval
         while not self.e.stop.is_set():
             try:self.e.health(self.health_name,'ok',self.snapshot());delay=self.interval
-            except Exception as ex:self.e.health(self.health_name,'error',f'{type(ex).__name__}: {ex}');delay=max(self.interval,min(delay*2,3600),getattr(ex,'retry',0))
+            except Exception as ex:self.e.health(self.health_name,'error',fetch_error_detail(ex));delay=max(self.interval,min(delay*2,3600),getattr(ex,'retry',0))
             self.e.stop.wait(delay)
     def snapshot(self):
         code,h,body,final=self.e.merchant_get(self.merchant,self.url,{'Accept':'application/json','Cache-Control':'no-cache'},timeout=20,allowed_hosts=self.hosts)

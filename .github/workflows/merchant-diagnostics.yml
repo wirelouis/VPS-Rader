@@ -24,8 +24,8 @@ jobs:
       fail-fast: false
       max-parallel: 3
       matrix:
-        # The full experimental matrix remains available as a strict manual diagnostic.
-        merchant: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["bwh","dmit","greencloud","racknerd","cloudcone","akile","pqs","buyvm","spartanhost","hostdare","digitalvirt","rfchost","evoxt","lisahost","nosla","lightlayer","matrixidc"]' || '["cloudcone","digitalvirt","matrixidc","hostdare"]') }}
+        # Manual checks cover only independently monitored storefronts.
+        merchant: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["cloudcone","buyvm","spartanhost","hostdare","digitalvirt","nosla","matrixidc"]' || '["cloudcone","digitalvirt","matrixidc","hostdare"]') }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

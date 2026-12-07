@@ -147,7 +147,8 @@
     "name": "DMIT",
     "aggregate": true,
     "pages": [
-      "https://www.dmit.io/"
+      "https://www.dmit.io/pages/pricing",
+      "https://www.dmit.io/pages/cloud-instance"
     ],
     "hosts": [
       "dmit.io",
@@ -155,7 +156,8 @@
     ],
     "adapter": "whmcs",
     "evidence": "official_page_reference",
-    "live_verified": false
+    "live_verified": false,
+    "note": "Current official product and pricing pages; reference prices and ambiguous model names are not live PID stock."
   },
   {
     "id": "flawlessnode",
@@ -173,7 +175,12 @@
     "aggregate": true,
     "pages": [
       "https://gomami.io/store/jpn-pulse",
-      "https://gomami.io/store/hkg-turin"
+      "https://gomami.io/store/hkg-turin",
+      "https://gomami.io/store/hkg-pulse",
+      "https://gomami.io/store/hkg-forge",
+      "https://gomami.io/store/sin-pulse",
+      "https://gomami.io/store/lax-pulse",
+      "https://gomami.io/store/fra-pulse"
     ],
     "hosts": [
       "gomami.io"
@@ -182,7 +189,7 @@
     "evidence": "production_export_product_url",
     "live_verified": false,
     "check_product_pages": true,
-    "note": "Public product URL observed in production CSV; read-only parser candidate, not live-verified."
+    "note": "Seven official published VPS categories reviewed 2026-12-08; exact product-level signals only."
   },
   {
     "id": "greencloud",
@@ -333,6 +340,7 @@
     "aggregate": true,
     "pages": [
       "https://portal.saltyfish.io/index.php?rp=%2Fstore%2Ffra-premium",
+      "https://portal.saltyfish.io/index.php?rp=%2Fstore%2Fams-premium",
       "https://portal.saltyfish.io/index.php?rp=%2Fstore%2Fsjc-premium"
     ],
     "hosts": [
@@ -342,7 +350,7 @@
     "evidence": "production_export_product_url",
     "live_verified": false,
     "check_product_pages": true,
-    "note": "Public product URL observed in production CSV; read-only parser candidate, not live-verified."
+    "note": "Official WHMCS query-route category seeds; other linked VPS groups discovered without duplicate route requests."
   },
   {
     "id": "sa.net",

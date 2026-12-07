@@ -1,13 +1,8 @@
 {
   "whmcs_merchants": [
-    "bwh",
-    "dmit",
-    "greencloud",
     "buyvm",
     "spartanhost",
-    "hostdare",
-    "cubecloud",
-    "akkocloud"
+    "hostdare"
   ],
   "bindings": {},
   "disabled_merchants": [],
