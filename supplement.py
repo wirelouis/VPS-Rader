@@ -174,6 +174,7 @@ def merge_nosla_exact(e,c,item,upstream,now):
     c.execute('DELETE FROM pending WHERE product=?',(origin,))
     c.execute('UPDATE product_aliases SET product=? WHERE product=?',(target,origin))
     c.execute('INSERT OR REPLACE INTO product_aliases VALUES(?,?,?)',(origin,e.core.token_for(origin),target))
+    e.move_stock_reference(c,origin,target)
     c.execute('DELETE FROM products WHERE id=?',(origin,))
     return True
 

@@ -7,7 +7,7 @@ import catalog_quality
 from collections import defaultdict, deque
 from email.utils import parsedate_to_datetime
 from html.parser import HTMLParser
-from inventory import Adapter, env_int, env_bool, FetchError, fresh, unix
+from inventory import Adapter, env_int, env_bool, FetchError, fresh, unix, stock_refresh_schedule
 from registry import REGISTRY, hosts_for
 
 VOID={'area','base','br','col','embed','hr','img','input','link','meta','param','source','track','wbr'}
@@ -702,23 +702,26 @@ def detail_state(html,url,merchant,expected_key,hosts,requested_url=None,expecte
 class ProductDetails(Adapter):
     """Read public product configuration pages for providers with documented explicit messages."""
     def __init__(self,e,merchant):
-        super().__init__(e,'detail',env_int('DETAIL_INTERVAL',180,120));self.merchant=merchant;self.hosts=hosts_for(merchant);self.health_name='details.'+merchant;self.gap=env_int('DISCOVERY_GAP',10,6);self.index=0;self.last_valid=0;self.last_attempt={}
+        super().__init__(e,'detail',env_int('DETAIL_INTERVAL',180,120));self.merchant=merchant;self.hosts=hosts_for(merchant);self.health_name='details.'+merchant;self.gap=env_int('DISCOVERY_GAP',10,6);self.index=0;self.last_valid=0;self.last_attempt={};self.backlog=False
     def loop(self):
         delay=self.interval
         while not self.e.stop.is_set():
             started=time.monotonic()
             try:
                 detail=self.snapshot();self.e.health(self.health_name,'ok' if self.last_valid else 'standby',detail);delay=self.interval
-                # DediOne's serial bounded batches must not add a full idle
-                # interval after every sweep when more exact identities await.
-                target=min(self.interval,self.gap) if self.merchant=='dedione' and getattr(self,'backlog',False) else self.interval
+                # Observe expiring upstream signals before they disappear; keep
+                # checking due queues while preserving the shared HTTP gate.
+                target=self.gap if self.backlog else min(20,self.interval)
                 self.e.stop.wait(max(self.gap,target-(time.monotonic()-started)))
             except Exception as ex:
-                self.e.health(self.health_name,'error',f'{type(ex).__name__}: {ex}');delay=max(self.interval,min(delay*2,3600),getattr(ex,'retry',0))
+                self.e.health(self.health_name,'error',f'{type(ex).__name__}: {ex}')
+                # The per-product retry window prevents repeated bad pages
+                # monopolizing the queue; explicit HTTP cooldown still wins.
+                delay=max(min(30,self.interval),getattr(ex,'retry',0))
                 self.e.stop.wait(delay)
     def snapshot(self):
         by_link=defaultdict(list)
-        for r in self.e.products():
+        for r in self.e.products(merchant=self.merchant):
             if r['merchant']!=self.merchant or not r.get('url') or r.get('kind')=='historical':continue
             link=product_link(r['url'],self.merchant,self.hosts)
             if not link:continue
@@ -728,29 +731,20 @@ class ProductDetails(Adapter):
             if link[0]==r['id'] or (not link[1] and pid.isdigit() and r['id']==self.merchant+':'+pid):
                 by_link[link[0]].append((r,link[2],link[0]))
         candidates=[items[0] for items in by_link.values() if len(items)==1]
-        if self.merchant in ('dedione','digitalvirt','cloudcone'):
-            gaps=[x for x in candidates if x[0]['status']=='unknown' or x[0].get('inventory_source')=='detail']
-            if gaps:candidates=gaps
         conflicts=sum(len(items)>1 for items in by_link.values())
+        self.backlog=False
         if not candidates:
             self.last_valid=0
             return f'等待唯一官方商品地址；{conflicts} 个身份冲突'
-        # Keep a watched, unverified SKU near the front, without starving the
-        # round-robin scan. A merchant with no live coverage gets a bounded
-        # initial set instead of spending the entire interval on one sweep.
         with self.e.core.db() as c:watched={r[0] for r in c.execute('SELECT DISTINCT product FROM subs')}
-        n=min(len(candidates),env_int('DETAIL_MAX_PRODUCTS',12,1))
-        # Prefer unresolved products over repeatedly revisiting rows already
-        # verified by a listing/aggregate. Keep bounded per-merchant requests.
-        if self.merchant in ('lisahost','spartanhost','racknerd','rfchost','pqs'):
-            unresolved=[x for x in candidates if x[0]['status']=='unknown' or x[0].get('inventory_source')=='detail']
-            if unresolved:candidates=unresolved
-            n=min(len(candidates),env_int('DETAIL_MAX_PRODUCTS',12,1))
-        # Stable oldest-attempt scheduling survives changes in the candidate set.
-        # Only promote a watched product on a tie; never displace older work.
-        candidates.sort(key=lambda x:(self.last_attempt.get(x[0]['id'],0),x[0]['id'] not in watched,x[0]['id']))
-        selected=candidates[:n]
-        self.backlog=len(candidates)>n
+        indexed={x[0]['id']:x for x in candidates}
+        order=stock_refresh_schedule([x[0] for x in candidates],int(time.time()),time.monotonic(),self.last_attempt,self.interval,self.gap,max(self.e.ttl,self.interval*2),watched)
+        n=env_int('DETAIL_MAX_PRODUCTS',12,1)
+        selected=[indexed[k] for k in order[:n]]
+        self.backlog=len(order)>n
+        if not selected:
+            self.last_valid=sum(x[0]['status'] in ('in','out') for x in candidates)
+            return f'{len(candidates)} 个商品详情等待下次到期补测；{conflicts} 个身份冲突'
         valid=0;attempted=0;errors=[]
         for r,url,expected_key in selected:
             if attempted and self.e.stop.wait(self.gap):break

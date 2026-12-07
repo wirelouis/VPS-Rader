@@ -472,7 +472,7 @@ def outbox_loop():
 
 # Compact browser view keeps every raw field used by search/detail/price, but
 # omits repeated source observations and quote history (full API unchanged).
-BROWSE_FIELDS=frozenset('id merchant name pid kind region region_raw route route_raw category specs traffic price quote price_filter url status observed last_checked last_observed inventory_source inventory_source_label inventory_state inventory_reason stock_expires_at quote_expires_at display supplement_key subscribe_url availability_policy availability_reason availability_reference availability_expires_at'.split())
+BROWSE_FIELDS=frozenset('id merchant name pid kind region region_raw route route_raw category specs traffic price quote price_filter url status observed last_checked last_observed inventory_source inventory_source_label inventory_state inventory_reason stock_expires_at quote_expires_at display supplement_key subscribe_url availability_policy availability_reason availability_reference availability_expires_at last_known_stock stock_fallbacks'.split())
 def dashboard_result(compact=False):
  started=int(time.time());rows=products()
  for r in rows:r['subscribe_url']='https://t.me/'+BOT+'?start=sub_'+token_for(r['id']) if BOT and re.fullmatch(r'[A-Za-z0-9_]+',BOT) else ''
@@ -562,7 +562,7 @@ def product_gaps(rows, engine=None, checks=None):
   elif 'identity_conflict' in reasons:group='identity_conflict'
   elif p.get('inventory_state')=='stale':group='expired_observation'
   else:group='no_valid_stock_signal'
-  return {'id':key,'merchant':merchant,'name':p.get('name'),'kind':p.get('kind'),'inventory_state':p.get('inventory_state'),'last_checked':p.get('last_checked'),'last_observed':p.get('last_observed'),'pid':p.get('pid'),'region':p.get('region'),'product_url':public_url(p.get('url'),merchant),'archive_reference':archive,'reason_group':group,'source_bindings':mapped,'source_checks':entries}
+  return {'id':key,'merchant':merchant,'name':p.get('name'),'kind':p.get('kind'),'inventory_state':p.get('inventory_state'),'last_checked':p.get('last_checked'),'last_observed':p.get('last_observed'),'last_known_stock':p.get('last_known_stock'),'pid':p.get('pid'),'region':p.get('region'),'product_url':public_url(p.get('url'),merchant),'archive_reference':archive,'reason_group':group,'source_bindings':mapped,'source_checks':entries}
  pending=[];missing=[];assumed=[]
  for p in rows:
   specs=catalog_display.product_specs(p)
@@ -582,7 +582,7 @@ def product_gaps(rows, engine=None, checks=None):
    # source data from a parsing failure. Custom source strings are omitted.
    raw={} if any(x.get('source')=='custom' for x in p.get('sources',[])) else {'specs':str(p.get('specs') or '')[:1800],'traffic':str(p.get('traffic') or '')[:1000],'structured':catalog_display.structured_spec(p.get('spec_structured'))}
    missing.append(dict(item,fields=fields,raw_configuration=raw,parsed_configuration=specs))
- return {'schema_version':3,'pending_total':len(pending),'pending_actionable':len(pending)-len(assumed),'assumed_out_total':len(assumed),'assumed_out_products':assumed,'pending_active':sum(not p['archive_reference'] for p in pending),'pending_active_actionable':sum(not p['archive_reference'] and p.get('availability_policy')!='assumed_out' for p in pending),'pending_historical':sum(p['archive_reference'] for p in pending),'missing_specs_total':len(missing),'pending_by_reason':dict(Counter(p['reason_group'] for p in pending)),'pending_by_merchant':dict(Counter(p['merchant'] for p in pending)),'pending_actionable_by_merchant':dict(Counter(p['merchant'] for p in pending if p.get('availability_policy')!='assumed_out')),'assumed_out_by_reason':dict(Counter(p.get('availability_reason','') for p in assumed)),'missing_specs_by_field':dict(Counter(f for p in missing for f in p['fields'])),'pending_products':pending,'missing_specs':missing}
+ return {'schema_version':3,'pending_total':len(pending),'pending_actionable':len(pending)-len(assumed),'assumed_out_total':len(assumed),'assumed_out_products':assumed,'pending_active':sum(not p['archive_reference'] for p in pending),'pending_active_actionable':sum(not p['archive_reference'] and p.get('availability_policy')!='assumed_out' for p in pending),'pending_historical':sum(p['archive_reference'] for p in pending),'missing_specs_total':len(missing),'pending_by_reason':dict(Counter(p['reason_group'] for p in pending)),'pending_by_merchant':dict(Counter(p['merchant'] for p in pending)),'pending_actionable_by_merchant':dict(Counter(p['merchant'] for p in pending if p.get('availability_policy')!='assumed_out')),'pending_actionable_by_state':dict(Counter(p.get('inventory_state') or 'unverified' for p in pending if p.get('availability_policy')!='assumed_out')),'assumed_out_by_reason':dict(Counter(p.get('availability_reason','') for p in assumed)),'missing_specs_by_field':dict(Counter(f for p in missing for f in p['fields'])),'pending_products':pending,'missing_specs':missing}
 
 def accepts_gzip(header):
  for item in str(header or '').lower().split(','):

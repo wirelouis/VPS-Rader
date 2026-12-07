@@ -107,6 +107,37 @@ def reviewed_unlisted_checkout(row,html,final,requested):
     if re.search(r'(?:[?&]|&amp;)pid='+re.escape(review['pid'])+r'(?!\d)',html,re.I):return False
     return True
 
+def stock_refresh_schedule(rows,now,mono,last_attempt,interval,gap,ttl,watched=()):
+    """Plan real checks before the *last* valid observation expires.
+    Healthy independent sources suppress redundant direct requests. A serial
+    direct-only cohort gets an earlier lead proportional to its size. Retry
+    spacing and oldest-due ordering prevent permanently unknown SKUs starving
+    other rows; this never changes an observation timestamp or TTL.
+    """
+    lead=min(45,max(25,interval//4))
+    retry=min(90,max(30,interval//2))
+    def deadlines(row):
+        sources=[o for o in row.get('sources',[]) if o.get('status') in ('in','out')
+                 and 0<o.get('observed',0)<=now+5 and o.get('expires_at',0)>0]
+        if not sources and row.get('status') in ('in','out') and row.get('stock_expires_at',0)>0:
+            sources=[dict(source=row.get('inventory_source'),expires_at=row['stock_expires_at'])]
+        primary=max((o['expires_at'] for o in sources if o['source'] not in ('whmcs','detail')),default=0)
+        direct=max((o['expires_at'] for o in sources if o['source'] in ('whmcs','detail')),default=0)
+        return primary,direct
+    rows=[(r,*deadlines(r)) for r in rows]
+    cohort=sum(primary<=now+lead for _,primary,_ in rows)
+    direct_lead=max(lead,min(max(lead,ttl-retry),lead+cohort*gap))
+    due=[]
+    for row,primary,direct in rows:
+        if primary>now+lead:continue
+        end=max(primary,direct)
+        due_at=end-(direct_lead if direct>=primary and direct else lead) if end else now-interval
+        last=last_attempt.get(row['id'])
+        if last is not None:due_at=max(due_at,now+last+retry-mono)
+        if due_at<=now:due.append((due_at,last if last is not None else -1,row['id'] not in watched,row['id']))
+    return [x[3] for x in sorted(due)]
+
+
 def env_bool(name, default=True):
     return os.getenv(name, '1' if default else '0').strip().lower() in ('1', 'true', 'yes', 'on')
 
@@ -305,6 +336,9 @@ class Engine:
               product TEXT NOT NULL, source TEXT NOT NULL, status TEXT NOT NULL,
               observed INTEGER NOT NULL, received INTEGER NOT NULL, ttl INTEGER NOT NULL,
               PRIMARY KEY(product,source));
+            CREATE TABLE IF NOT EXISTS last_confirmed_stock(
+              product TEXT PRIMARY KEY, status TEXT NOT NULL,
+              observed INTEGER NOT NULL, source TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS pending(
               product TEXT NOT NULL, source TEXT NOT NULL, status TEXT NOT NULL,
               observed INTEGER NOT NULL, PRIMARY KEY(product,source));
@@ -348,6 +382,11 @@ class Engine:
             self.migrate_merchant_aliases(c)
             self.migrate_ppf_public(c)
             c.execute('DELETE FROM product_checks WHERE product NOT IN (SELECT id FROM products)')
+            # Upgrade existing databases without treating old observations as fresh.
+            c.execute("""INSERT OR IGNORE INTO last_confirmed_stock(product,status,observed,source)
+                SELECT o.product,o.status,o.observed,o.source FROM observations o
+                JOIN products p ON p.id=o.product WHERE o.status IN ('in','out')
+                AND o.observed>0 AND o.observed<=? ORDER BY o.observed DESC,o.received DESC,o.source""",(int(time.time())+5,))
 
     def migrate_merchant_aliases(self,c):
         for r in c.execute('SELECT id,payload FROM products').fetchall():
@@ -399,6 +438,7 @@ class Engine:
             c.execute('UPDATE source_ids SET product=? WHERE product=?',(new_id,old_id))
             c.execute('UPDATE product_aliases SET product=? WHERE product=?',(new_id,old_id))
             c.execute('INSERT OR REPLACE INTO product_aliases VALUES(?,?,?)',(old_id,self.core.token_for(old_id),new_id))
+            self.move_stock_reference(c,old_id,new_id)
             c.execute('DELETE FROM observations WHERE product IN (?,?)',(old_id,new_id))
             c.execute('DELETE FROM pending WHERE product IN (?,?)',(old_id,new_id))
             c.execute('DELETE FROM products WHERE id=?',(old_id,))
@@ -503,6 +543,20 @@ class Engine:
         rows = c.execute("SELECT * FROM observations WHERE product=? AND (status IN ('in','out') OR (source='ppflight' AND status='unknown')) AND observed<=? AND observed+ttl>=?", (key, now+5, now)).fetchall()
         return max(rows, key=lambda r: (PRIORITY.get(r['source'], 0), r['observed']), default=None)
 
+    @staticmethod
+    def remember_stock(c,key,observation):
+        if observation and observation['status'] in ('in','out') and observation['observed']>0:
+            c.execute("""INSERT INTO last_confirmed_stock VALUES(?,?,?,?)
+                ON CONFLICT(product) DO UPDATE SET status=excluded.status,observed=excluded.observed,source=excluded.source
+                WHERE excluded.observed>last_confirmed_stock.observed""",
+                (key,observation['status'],observation['observed'],observation['source']))
+
+    @staticmethod
+    def move_stock_reference(c,origin,target):
+        old=c.execute('SELECT * FROM last_confirmed_stock WHERE product=?',(origin,)).fetchone()
+        Engine.remember_stock(c,target,old)
+        c.execute('DELETE FROM last_confirmed_stock WHERE product=?',(origin,))
+
     def identity(self, c, source, row, upstream):
         # An explicit binding is a user-reviewed mapping, never a fuzzy name match.
         binding = self.config.get('bindings', {}).get(source + ':' + upstream)
@@ -568,7 +622,7 @@ class Engine:
                 if v not in (None,'',False):typed.setdefault('port_mbps' if k=='bandwidth_mbps' else k,v)
             if typed:row['spec_structured']=typed
         if row.get('merchant') in RETIRED or catalog_quality.non_vps(row):return False
-        for k in ('status','observed','last_observed','last_checked','inventory_reason','inventory_source','inventory_source_label','inventory_state','availability_policy','availability_reason','availability_reference','availability_expires_at','sources','subscribe_url','quote','quotes','price_filter','reference_price_filter'):
+        for k in ('status','observed','last_observed','last_checked','inventory_reason','inventory_source','inventory_source_label','inventory_state','availability_policy','availability_reason','availability_reference','availability_expires_at','last_known_stock','stock_fallbacks','sources','subscribe_url','quote','quotes','price_filter','reference_price_filter'):
             row.pop(k,None)
         ttl = self.ttl if ttl is None else ttl
         key = self.identity(c, source, row, upstream)
@@ -651,6 +705,7 @@ class Engine:
         self.check_product(c,key,source,'ok' if state in ('in','out') else 'sales_unavailable',now,observed)
         c.execute('INSERT OR REPLACE INTO observations VALUES(?,?,?,?,?,?)', (key, source, state, observed, now, ttl))
         winner = self.winner(c, key, now)
+        self.remember_stock(c,key,winner)
         # No notification on first observation, stale baseline, source switch or replay.
         if not notify or not previous or not winner or previous['source'] != source or winner['source'] != source or previous['status'] == winner['status'] or previous['status'] not in ('in','out') or winner['status'] not in ('in','out'):
             return False
@@ -688,17 +743,19 @@ class Engine:
             c.executemany("UPDATE observations SET status='unknown',received=? WHERE product=? AND source=?", ((int(time.time()),x,source) for x in ids))
             c.executemany('DELETE FROM pending WHERE product=? AND source=?', ((x,source) for x in ids))
 
-    def products(self, now=None):
+    def products(self, now=None, merchant=None):
         now = int(time.time()) if now is None else now
         with self.core.db() as c:
-            rows = c.execute('SELECT id,payload FROM products ORDER BY id').fetchall()
+            rows = c.execute('SELECT id,payload FROM products ORDER BY id').fetchall() if merchant is None else c.execute("SELECT id,payload FROM products WHERE json_extract(payload,'$.merchant')=? ORDER BY id",(merchant,)).fetchall()
+            keys={r['id'] for r in rows}
             observations = defaultdict(list)
-            bound={r[0] for r in c.execute("SELECT DISTINCT product FROM source_ids WHERE source<>'catalog'")}
+            bound={r[0] for r in c.execute("SELECT DISTINCT product FROM source_ids WHERE source<>'catalog'") if r[0] in keys}
             checks=defaultdict(list)
             for check in c.execute('SELECT * FROM product_checks'):
-                checks[check['product']].append(check)
+                if check['product'] in keys:checks[check['product']].append(check)
             for o in c.execute('SELECT * FROM observations'):
-                observations[o['product']].append(o)
+                if o['product'] in keys:observations[o['product']].append(o)
+            remembered={r['product']:r for r in c.execute('SELECT * FROM last_confirmed_stock') if r['product'] in keys}
         result=[]
         known=defaultdict(list)
         for r in rows:
@@ -708,8 +765,15 @@ class Engine:
             p=catalog_quality.normalize(json.loads(r['payload']));p['id']=r['id']; obs=observations[r['id']]
             if p.get('merchant') in RETIRED or catalog_quality.non_vps(p):continue
             valid=[o for o in obs if (o['status'] in ('in','out') or (o['source']=='ppflight' and o['status']=='unknown')) and fresh(o['observed'],now,o['ttl'])]
-            w=max(valid,key=lambda o:(PRIORITY.get(o['source'],0),o['observed']),default=None)
+            valid.sort(key=lambda o:(PRIORITY.get(o['source'],0),o['observed']),reverse=True)
+            w=valid[0] if valid else None
             latest=max(obs,key=lambda o:(o['received'],o['observed']),default=None)
+            past=[o for o in obs if o['status'] in ('in','out') and 0<o['observed']<=now+5]
+            saved=remembered.get(r['id'])
+            if saved and 0<saved['observed']<=now+5:past.append(saved)
+            last_known=w if w and w['status'] in ('in','out') else max(past,key=lambda o:(o['observed'],PRIORITY.get(o['source'],0)),default=None)
+            stock_reference=dict(status=last_known['status'],observed=last_known['observed'],source=last_known['source']) if last_known else None
+            fallbacks=[dict(status=o['status'],observed=o['observed'],source=o['source'],source_label=LABELS.get(o['source'],o['source']),expires_at=o['observed']+o['ttl']+1) for o in valid[1:]]
             last_observed=max((o['observed'] for o in obs),default=0)
             inventory_state=('fresh' if w['status']!='unknown' else 'unavailable') if w else ('check_failed' if latest and latest['status']=='unknown' else 'stale' if latest else 'unverified')
             # No live identity: use the user's conservative purchase policy
@@ -734,9 +798,10 @@ class Engine:
             p.update(id=r['id'], availability_policy='assumed_out' if assumed_out else '',availability_reason=availability_reason,availability_reference=availability_reference,availability_expires_at=availability_expiry,status=w['status'] if w else 'unknown', observed=w['observed'] if w else 0,
                      last_observed=last_observed,last_checked=latest['received'] if latest else 0,
                      stock_expires_at=w['observed']+w['ttl']+1 if w else 0,
+                     last_known_stock=stock_reference,stock_fallbacks=fallbacks,
                      inventory_source=w['source'] if w else '', inventory_source_label=LABELS.get(w['source'],w['source']) if w else '',
                      inventory_state=inventory_state,inventory_reason={'fresh':'verified','unavailable':'source_unavailable','check_failed':'no_valid_signal','stale':'expired','unverified':'catalog_only'}[inventory_state],
-                     sources=[{'source':o['source'],'status':o['status'],'observed':o['observed'],'fresh':o['status'] in ('in','out') and fresh(o['observed'],now,o['ttl'])} for o in obs])
+                     sources=[{'source':o['source'],'status':o['status'],'observed':o['observed'],'expires_at':o['observed']+o['ttl']+1,'fresh':o['status'] in ('in','out') and fresh(o['observed'],now,o['ttl'])} for o in obs])
             result.append(p)
         with self.core.db() as c:features.attach_quotes(c,result,now)
         return result
@@ -1380,19 +1445,33 @@ class WHMCS(Adapter):
     def __init__(self,e):
         super().__init__(e,'whmcs',env_int('WHMCS_INTERVAL',180,60))
         self.gap=env_int('WHMCS_REQUEST_GAP',6,6)
-        self.next_due={};self.last_attempt={}
+        self.next_due={};self.last_attempt={};self.backlog={}
     def loop(self):
-        # Per-merchant cooldowns are already enforced inside snapshot. A failed
-        # batch must not apply an exponential delay to every other merchant.
+        # Independent merchant queues eliminate cross-merchant head-of-line
+        # blocking; the shared merchant gate and global semaphore still bound
+        # HTTP concurrency and respect Retry-After.
+        merchants=sorted(set(self.e.config.get('whmcs_merchants',['bwh','dmit'])) & set(HOSTS) & set(REGISTRY) - set(self.e.config.get('disabled_merchants',[])))
+        reports={};lock=threading.Lock()
+        def work(m):
+            while not self.e.stop.is_set():
+                started=time.monotonic()
+                try:
+                    detail=self.snapshot(m);status='ok'
+                except Exception as ex:
+                    detail=f'{type(ex).__name__}: {ex}';status='error'
+                with lock:reports[m]=(status,detail)
+                delay=self.gap if self.backlog.get(m) else min(20,self.interval)
+                delay=max(delay,self.next_due.get(m,0)-time.monotonic())
+                self.e.stop.wait(max(self.gap,delay-(time.monotonic()-started)))
+        for m in merchants:
+            threading.Thread(target=work,args=(m,),name='whmcs-'+m,daemon=True).start()
         while not self.e.stop.is_set():
-            started=time.monotonic()
-            try:
-                detail=self.snapshot();self.e.health(self.name+'.snapshot','ok',detail)
-            except Exception as ex:
-                self.e.health(self.name+'.snapshot','error',f'{type(ex).__name__}: {ex}')
-            self.e.stop.wait(max(self.gap,self.interval-(time.monotonic()-started)))
-    def snapshot(self):
-        rows=self.e.products(); merchants=set(self.e.config.get('whmcs_merchants',['bwh','dmit']))
+            with lock:current=list(reports.values())
+            valid=sum(st=='ok' for st,_ in current)
+            self.e.health(self.name+'.snapshot','ok' if valid or not merchants else 'error' if current else 'starting',f'{valid}/{len(merchants)} 个商家补测队列正常；独立截止时间调度')
+            self.e.stop.wait(15)
+    def snapshot(self,only_merchant=None):
+        rows=self.e.products(merchant=only_merchant); merchants=set(self.e.config.get('whmcs_merchants',['bwh','dmit']))
         candidates=[];seen=set()
         for r in rows:
             m=r['merchant'];pid=r.get('pid');url=r.get('url')
@@ -1411,25 +1490,28 @@ class WHMCS(Adapter):
             if (m,pid) in seen:
                 continue
             seen.add((m,pid))
-            if r['inventory_source'] in ('stockping','kunai') and r['status']!='unknown':
-                continue # fill coverage gaps rather than pound already monitored merchants
             candidates.append((m,pid,r,u))
         if not candidates:
+            if only_merchant:self.backlog[only_merchant]=False
             return '没有需要补测的已知官方 PID'
         count=0;attempted=0;errors=[]
         queues=defaultdict(list);stats=defaultdict(lambda:defaultdict(int))
         for row in candidates:queues[row[0]].append(row)
-        # Bound the work per sweep; rotate least-recently tried identities and
-        # reserve one slot for an explicitly watched product. No catalogue-wide burst.
+        # Bounded, deadline-aware batches. Keep the original request gap and
+        # per-sweep cap; a backlog causes an earlier *next* sweep.
         with self.e.core.db() as c:watched={r[0] for r in c.execute('SELECT DISTINCT product FROM subs')}
         limit=env_int('WHMCS_MAX_PER_MERCHANT',4,1)
+        now=int(time.time());mono=time.monotonic()
         for m,items in list(queues.items()):
-            items.sort(key=lambda x:(self.last_attempt.get(x[2]['id'],0),x[2]['id'] not in watched,x[2]['id']))
+            indexed={x[2]['id']:x for x in items}
+            order=stock_refresh_schedule([x[2] for x in items],now,mono,self.last_attempt,self.interval,max(self.gap,env_int('DISCOVERY_GAP',10,6)),max(self.e.ttl,self.interval*3),watched)
+            self.backlog[m]=len(order)>limit
             stats[m]['candidates']=len(items)
-            if self.next_due.get(m,0)-time.monotonic()>self.gap:
+            if self.next_due.get(m,0)-mono>self.gap:
                 queues.pop(m,None);stats[m]['cooldown']=1;continue
-            # A watched product may win a tie, but cannot monopolize a bounded sweep.
-            queues[m]=items[:limit]
+            if not order:
+                queues.pop(m,None);continue
+            queues[m]=[indexed[k] for k in order[:limit]]
         # Round robin across merchants; a 429/503 skips that merchant for this sweep.
         while queues and not self.e.stop.is_set():
             eligible=[m for m in queues if time.monotonic()>=self.next_due.get(m,0)]
