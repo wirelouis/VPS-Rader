@@ -39,9 +39,12 @@ def main():
      assert evaluate('document.documentElement.scrollWidth <= innerWidth+1'),'page horizontal overflow'
      if a.screenshots:
       a.screenshots.mkdir(parents=True,exist_ok=True);page.screenshot(path=str(a.screenshots/f'{width}.png'),full_page=True)
-     page.route('**/api/dashboard',lambda route:route.abort());evaluate('refresh()');expect(page.locator('#status')).to_contain_text('连接中断',timeout=20000)
-     assert page.locator('#available').inner_text()=='—','old available count retained'
-     assert evaluate('all.every(r=>!r.quote && !r.price_filter)'), 'old quotes retained'
+     page.route('**/api/dashboard?view=compact',lambda route:route.abort());evaluate('refresh()');expect(page.locator('#status')).to_contain_text('自动重试中',timeout=20000)
+     assert page.locator('#available').inner_text()=='—','unconfirmed stock cannot appear available'
+     assert evaluate("all.every(r=>r.status==='unknown')"), 'unconfirmed stock promoted'
+     page.unroute('**/api/dashboard?view=compact');expect(page.locator('#status')).to_have_attribute('data-state','connected',timeout=15000)
+     assert page.locator('#available').inner_text()=='0','automatic recovery failed'
+     assert not page.locator('#rows').get_by_text('仅档案',exact=True).count()
      assert not errors,errors
      context.close();print(f'PASS: browser {width}x{height}, filters, history, coverage, offline stale-state handling',flush=True)
     browser.close()
