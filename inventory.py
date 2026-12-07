@@ -640,6 +640,10 @@ class Engine:
                 from discovery import product_link
                 url=p.get('url') or ''
                 assumed_out=not (url and product_link(url,p['merchant'],hosts_for(p['merchant'])))
+            if not w and p.get('merchant')=='nosla' and not p.get('pid') and re.search(r'黑五|特惠',str(p.get('name') or '')) and not any(o['status'] in ('in','out') for o in obs):
+                u=urllib.parse.urlsplit(p.get('url') or '');q=dict(urllib.parse.parse_qsl(u.query))
+                retired={'/order/main/packages/bf-lax':'57','/order/main/packages/bf-fra':'58','/order/main/packages/bf-sjc':'59','/order/main/packages/bf-tyo':'60','/order/main/packages/lax-promo':'61'}
+                if u.hostname=='ccp.nosla.cloud' and retired.get(u.path.rstrip('/'))==q.get('group_id') and q.get('group_id') and not q.get('package_id') and not q.get('pricing_id'):assumed_out=True
             p.update(id=r['id'], availability_policy='assumed_out' if assumed_out else '', status=w['status'] if w else 'unknown', observed=w['observed'] if w else 0,
                      last_observed=last_observed,last_checked=latest['received'] if latest else 0,
                      stock_expires_at=w['observed']+w['ttl']+1 if w else 0,
@@ -1240,7 +1244,20 @@ class PageParser(HTMLParser):
 
 def whmcs_state(html,url,pid,hosts,requested_url=None,expected_name=None):
     u=urllib.parse.urlsplit(url)
-    if u.scheme!='https' or u.hostname not in hosts or not u.path.endswith('/cart.php'):
+    if u.scheme!='https' or u.hostname not in hosts:return 'unknown'
+    if not u.path.endswith('/cart.php'):
+        # Only a merchant-reviewed exact slug/PID alias may identify a
+        # redirected WHMCS error page. Never accept a generic category redirect.
+        from discovery import product_link
+        merchant=next((m for m in ('spartanhost','buyvm','bwh','dmit') if u.hostname in hosts_for(m)),None)
+        if not merchant or not requested_url:return 'unknown'
+        link=product_link(url,merchant,hosts)
+        start=product_link(requested_url,merchant,hosts)
+        if not link or not start or link[1]!=pid or start[1]!=pid or link[0]!=start[0]:return 'unknown'
+        parser=PageParser();parser.feed(html)
+        text=' '.join(' '.join(parser.text).split()).lower()
+        if re.search(r'captcha|verify you are human|checking your browser|just a moment|access denied|cloudflare ray id|invalid product|product not found|no such product',text):return 'unknown'
+        if re.search(r"\bwe are currently out of stock on this (?:plan|item|product)\b",text):return 'out'
         return 'unknown'
     p=PageParser();p.feed(html)
     query=dict(urllib.parse.parse_qsl(u.query))
@@ -1259,6 +1276,7 @@ def whmcs_state(html,url,pid,hosts,requested_url=None,expected_name=None):
     if re.search(r'captcha|verify you are human|checking your browser|just a moment|access denied|cloudflare ray id|temporarily unavailable|maintenance mode|invalid product|product not found|no such product',text):
         return 'unknown'
     # Explicit product-specific stock messages, not incidental footer text.
+    if re.search(r'\bwe are currently out of stock on this (?:plan|item|product)\b',text):return 'out'
     if re.search(r'(?:this (?:product|item)|the product you (?:selected|have selected|are trying to order)).{0,140}(?:out of stock|sold out|currently unavailable)|(?:out of stock|sold out).{0,90}(?:this product|try again later)|库存不足|此产品已售罄|该产品已售罄',text):
         return 'out'
     # A product configuration page with matching PID and explicit configure action.

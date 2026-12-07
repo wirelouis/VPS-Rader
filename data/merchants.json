@@ -101,7 +101,7 @@
     "name": "BandwagonHost",
     "aggregate": true,
     "pages": [
-      "https://bandwagonhost.com/"
+      "https://bandwagonhost.com/order/catalog.json"
     ],
     "hosts": [
       "bandwagonhost.com",
@@ -109,7 +109,8 @@
     ],
     "adapter": "whmcs",
     "evidence": "official_page_reference",
-    "live_verified": false
+    "live_verified": false,
+    "note": "Official offer catalogue is metadata-only; exact legacy product URLs are checked by WHMCS."
   },
   {
     "id": "cloudsilk",
@@ -188,13 +189,14 @@
     "name": "GreenCloud",
     "aggregate": true,
     "pages": [
-      "https://billing.greencloudvps.com/cart.php",
-      "https://greencloudvps.com/"
+      "https://www.greencloudvps.com/billing/store/windows-vps-sale",
+      "https://billing.greencloudvps.com/cart.php"
     ],
     "hosts": [
       "greencloudvps.com",
       "www.greencloudvps.com",
-      "billing.greencloudvps.com"
+      "billing.greencloudvps.com",
+      "cdn.greencloudvps.com"
     ],
     "adapter": "whmcs",
     "evidence": "official_page_reference",
@@ -540,7 +542,9 @@
       "https://billing.spartanhost.net/store/cmin2-premium-kvm-vps-seattle",
       "https://billing.spartanhost.net/",
       "https://spartanhost.org/vps",
-      "https://billing.spartanhost.net/store/storage-kvm-vps-dallas"
+      "https://billing.spartanhost.net/store/storage-kvm-vps-dallas",
+      "https://billing.spartanhost.net/store/ddos-protected-ssd-e5-kvm-vps-seattle",
+      "https://billing.spartanhost.net/store/ddos-protected-hdd-e3-kvm-vps-seattle"
     ],
     "hosts": [
       "billing.spartanhost.net",
@@ -557,7 +561,9 @@
       "/store/storage-kvm-vps-dallas/1250gb-kvm": "97",
       "/store/storage-kvm-vps-dallas/1500gb-kvm": "98",
       "/store/storage-kvm-vps-dallas/1750gb-kvm": "99",
-      "/store/storage-kvm-vps-dallas/2000gb-kvm": "100"
+      "/store/storage-kvm-vps-dallas/2000gb-kvm": "100",
+      "/store/ddos-protected-hdd-e3-kvm-vps-seattle/1024mb-seahkvm": "111",
+      "/store/ddos-protected-hdd-e3-kvm-vps-seattle/2048mb-seahkvm": "112"
     }
   },
   {
@@ -629,7 +635,12 @@
     "name": "DediOne",
     "aggregate": false,
     "pages": [
-      "https://dedione.com/store/special-vps-plans"
+      "https://dedione.com/store/special-vps-plans",
+      "https://dedione.com/store/los-angeles-kvm-vps-global",
+      "https://dedione.com/store/los-angeles-kvm-vps-cn",
+      "https://dedione.com/store/los-angeles-kvm-vps-cmin2-cuii",
+      "https://dedione.com/store/los-angeles-kvm-vps-cn2gia",
+      "https://dedione.com/store/kansas-city-kvm-vps-global"
     ],
     "hosts": [
       "dedione.com",

@@ -612,6 +612,331 @@
       "source": "https://www.nodeseek.com/post-1099297-1",
       "reviewed_on": "2026-12-07",
       "level": "community_reference"
+    },
+    "datawave:upstream:datawave:48:141": {
+      "name": "台湾 G1 TW STD BF-A",
+      "fields": {
+        "cpu": 1,
+        "ram_mb": 512,
+        "traffic_gb": 1024
+      },
+      "source": "https://www.nodeseek.com/post-1076583-1",
+      "reviewed_on": "2026-12-07",
+      "level": "community_reference"
+    },
+    "datawave:upstream:datawave:48:142": {
+      "name": "台湾 G1 TW STD BF-B",
+      "fields": {
+        "cpu": 1,
+        "ram_mb": 1024,
+        "traffic_gb": 2048
+      },
+      "source": "https://www.nodeseek.com/post-1076583-1",
+      "reviewed_on": "2026-12-07",
+      "level": "community_reference"
+    },
+    "datawave:upstream:datawave:48:143": {
+      "name": "台湾 G1 TW STD BF-C",
+      "fields": {
+        "cpu": 2,
+        "ram_mb": 2048,
+        "traffic_gb": 3072
+      },
+      "source": "https://www.nodeseek.com/post-1076583-1",
+      "reviewed_on": "2026-12-07",
+      "level": "community_reference"
+    },
+    "datawave:upstream:datawave:48:56": {
+      "name": "台湾 G1 TW STD 2T",
+      "fields": {
+        "cpu": 1,
+        "ram_mb": 1024,
+        "disk_gb": 10,
+        "port_mbps": 5000
+      },
+      "source": "https://www.nodeseek.com/post-761351-1",
+      "reviewed_on": "2026-12-07",
+      "level": "community_reference"
+    },
+    "datawave:upstream:datawave:48:57": {
+      "name": "台湾 G1 TW STD 1T",
+      "fields": {
+        "cpu": 1,
+        "ram_mb": 512,
+        "disk_gb": 10,
+        "port_mbps": 2000
+      },
+      "source": "https://www.nodeseek.com/post-761351-1",
+      "reviewed_on": "2026-12-07",
+      "level": "community_reference"
+    },
+    "datawave:upstream:datawave:49:41": {
+      "name": "香港 A1 HK STD 1T",
+      "fields": {
+        "cpu": 1,
+        "ram_mb": 512,
+        "disk_gb": 10,
+        "port_mbps": 2000
+      },
+      "source": "https://www.nodeseek.com/post-761351-1",
+      "reviewed_on": "2026-12-07",
+      "level": "community_reference"
+    },
+    "datawave:upstream:datawave:49:43": {
+      "name": "香港 A1 HK STD 2T",
+      "fields": {
+        "cpu": 1,
+        "ram_mb": 1024,
+        "disk_gb": 10,
+        "port_mbps": 5000
+      },
+      "source": "https://www.nodeseek.com/post-761351-1",
+      "reviewed_on": "2026-12-07",
+      "level": "community_reference"
+    },
+    "datawave:upstream:datawave:50:144": {
+      "name": "日本G1 JP STD BF-A",
+      "fields": {
+        "cpu": 1,
+        "ram_mb": 512,
+        "traffic_gb": 1024
+      },
+      "source": "https://www.nodeseek.com/post-1076583-1",
+      "reviewed_on": "2026-12-07",
+      "level": "community_reference"
+    },
+    "datawave:upstream:datawave:50:145": {
+      "name": "日本G1 JP STD BF-B",
+      "fields": {
+        "cpu": 1,
+        "ram_mb": 1024,
+        "traffic_gb": 2048
+      },
+      "source": "https://www.nodeseek.com/post-1076583-1",
+      "reviewed_on": "2026-12-07",
+      "level": "community_reference"
+    },
+    "datawave:upstream:datawave:50:146": {
+      "name": "日本G1 JP STD BF-C",
+      "fields": {
+        "cpu": 2,
+        "ram_mb": 2048,
+        "traffic_gb": 3072
+      },
+      "source": "https://www.nodeseek.com/post-1076583-1",
+      "reviewed_on": "2026-12-07",
+      "level": "community_reference"
+    },
+    "datawave:upstream:datawave:51:159": {
+      "name": "日本G1 JP Pro BF-A",
+      "fields": {
+        "cpu": 1,
+        "ram_mb": 512,
+        "traffic_gb": 1024
+      },
+      "source": "https://www.nodeseek.com/post-1076583-1",
+      "reviewed_on": "2026-12-07",
+      "level": "community_reference"
+    },
+    "datawave:upstream:datawave:51:160": {
+      "name": "日本G1 JP Pro BF-B",
+      "fields": {
+        "cpu": 1,
+        "ram_mb": 1024,
+        "traffic_gb": 2048
+      },
+      "source": "https://www.nodeseek.com/post-1076583-1",
+      "reviewed_on": "2026-12-07",
+      "level": "community_reference"
+    },
+    "datawave:upstream:datawave:51:161": {
+      "name": "日本G1 JP Pro BF-C",
+      "fields": {
+        "cpu": 2,
+        "ram_mb": 2048,
+        "traffic_gb": 3072
+      },
+      "source": "https://www.nodeseek.com/post-1076583-1",
+      "reviewed_on": "2026-12-07",
+      "level": "community_reference"
+    },
+    "datawave:upstream:datawave:53:147": {
+      "name": "新加坡 A1 SG Standard BF-A",
+      "fields": {
+        "cpu": 1,
+        "ram_mb": 512,
+        "traffic_gb": 1024
+      },
+      "source": "https://www.nodeseek.com/post-1076583-1",
+      "reviewed_on": "2026-12-07",
+      "level": "community_reference"
+    },
+    "datawave:upstream:datawave:53:148": {
+      "name": "新加坡 A1 SG Standard BF-B",
+      "fields": {
+        "cpu": 1,
+        "ram_mb": 1024,
+        "traffic_gb": 2048
+      },
+      "source": "https://www.nodeseek.com/post-1076583-1",
+      "reviewed_on": "2026-12-07",
+      "level": "community_reference"
+    },
+    "datawave:upstream:datawave:53:149": {
+      "name": "新加坡 A1 SG Standard BF-C",
+      "fields": {
+        "cpu": 2,
+        "ram_mb": 2048,
+        "traffic_gb": 3072
+      },
+      "source": "https://www.nodeseek.com/post-1076583-1",
+      "reviewed_on": "2026-12-07",
+      "level": "community_reference"
+    },
+    "datawave:upstream:datawave:56:150": {
+      "name": "法兰克福 A1 FRA 9929 BF-A",
+      "fields": {
+        "cpu": 1,
+        "ram_mb": 512,
+        "traffic_gb": 500
+      },
+      "source": "https://www.nodeseek.com/post-1076583-1",
+      "reviewed_on": "2026-12-07",
+      "level": "community_reference"
+    },
+    "datawave:upstream:datawave:56:151": {
+      "name": "法兰克福 A1 FRA 9929 BF-B",
+      "fields": {
+        "cpu": 1,
+        "ram_mb": 1024,
+        "traffic_gb": 1024
+      },
+      "source": "https://www.nodeseek.com/post-1076583-1",
+      "reviewed_on": "2026-12-07",
+      "level": "community_reference"
+    },
+    "datawave:upstream:datawave:56:152": {
+      "name": "法兰克福 A1 FRA 9929 BF-C",
+      "fields": {
+        "cpu": 2,
+        "ram_mb": 2048,
+        "traffic_gb": 2048
+      },
+      "source": "https://www.nodeseek.com/post-1076583-1",
+      "reviewed_on": "2026-12-07",
+      "level": "community_reference"
+    },
+    "datawave:upstream:datawave:57:135": {
+      "name": "美国 A1 LAX Premium BF-A",
+      "fields": {
+        "cpu": 1,
+        "ram_mb": 1024,
+        "traffic_gb": 666
+      },
+      "source": "https://www.nodeseek.com/post-1076583-1",
+      "reviewed_on": "2026-12-07",
+      "level": "community_reference"
+    },
+    "datawave:upstream:datawave:57:136": {
+      "name": "美国 A1 LAX Premium BF-B",
+      "fields": {
+        "cpu": 2,
+        "ram_mb": 2048,
+        "traffic_gb": 1288
+      },
+      "source": "https://www.nodeseek.com/post-1076583-1",
+      "reviewed_on": "2026-12-07",
+      "level": "community_reference"
+    },
+    "datawave:upstream:datawave:59:139": {
+      "name": "香港 A2 HK STD BF-B",
+      "fields": {
+        "cpu": 1,
+        "ram_mb": 1024,
+        "traffic_gb": 2048
+      },
+      "source": "https://www.nodeseek.com/post-1076583-1",
+      "reviewed_on": "2026-12-07",
+      "level": "community_reference"
+    },
+    "datawave:upstream:datawave:59:140": {
+      "name": "香港 A2 HK STD BF-C",
+      "fields": {
+        "cpu": 2,
+        "ram_mb": 2048,
+        "traffic_gb": 3072
+      },
+      "source": "https://www.nodeseek.com/post-1076583-1",
+      "reviewed_on": "2026-12-07",
+      "level": "community_reference"
+    },
+    "greencloud:801": {
+      "name": "WinPromo-1",
+      "fields": {
+        "traffic_unlimited": true
+      },
+      "source": "https://www.greencloudvps.com/billing/store/windows-vps-sale",
+      "reviewed_on": "2026-12-07",
+      "level": "official_reference"
+    },
+    "greencloud:804": {
+      "name": "WinPromo-2",
+      "fields": {
+        "traffic_unlimited": true
+      },
+      "source": "https://www.greencloudvps.com/billing/store/windows-vps-sale",
+      "reviewed_on": "2026-12-07",
+      "level": "official_reference"
+    },
+    "greencloud:805": {
+      "name": "WinPromo-3",
+      "fields": {
+        "traffic_unlimited": true
+      },
+      "source": "https://www.greencloudvps.com/billing/store/windows-vps-sale",
+      "reviewed_on": "2026-12-07",
+      "level": "official_reference"
+    },
+    "greencloud:806": {
+      "name": "WinPromo-4",
+      "fields": {
+        "traffic_unlimited": true
+      },
+      "source": "https://www.greencloudvps.com/billing/store/windows-vps-sale",
+      "reviewed_on": "2026-12-07",
+      "level": "official_reference"
+    },
+    "zouter:22": {
+      "name": "SLC BGP Global - Lite",
+      "fields": {
+        "cpu": 1,
+        "ram_mb": 768,
+        "disk_gb": 10,
+        "port_mbps": 1024
+      },
+      "source": "https://www.nodeseek.com/post-909213-1",
+      "reviewed_on": "2026-12-07",
+      "level": "community_reference"
+    },
+    "akile:official:dd20c246ae356367d2638820": {
+      "name": "DE9929-Lite",
+      "fields": {
+        "cpu": 1,
+        "ram_mb": 1024,
+        "disk_gb": 5
+      },
+      "source": "https://www.nodeseek.com/post-843745-1",
+      "reviewed_on": "2026-12-07",
+      "level": "community_reference"
+    },
+    "dedione:official:8b4948e188fd8227ec080f53": {
+      "name": "LAX.VPS.INTL.UM.2C4G40G",
+      "fields": {
+        "traffic_unlimited": true
+      },
+      "source": "https://dedione.com/store/los-angeles-kvm-vps-global",
+      "reviewed_on": "2026-12-07",
+      "level": "official_reference"
     }
   }
 }

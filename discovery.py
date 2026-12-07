@@ -180,6 +180,7 @@ def parse_catalog(html,base,merchant,hosts,allow_stock=True):
             children=list(parent.walk())
             ids={anchors[a][0] for a in children if a in anchors}
             if len(ids)>1:break
+            if merchant=='dedione' and (len(parent.text())>3000 or len([x for x in children if x.tag in ('h2','h3','h4','h5','h6') and x.text() and stock_value(x.text())=='unknown'])>1):break
             h=heading(parent)
             if h:
                 if card and h!=name:break
@@ -188,7 +189,7 @@ def parse_catalog(html,base,merchant,hosts,allow_stock=True):
                 product_titles={x.text() for x in children if re.search(r'product-name|product-title|plan-name|plan-title',x.attrs.get('class','') or '',re.I) or re.fullmatch(r'product\d+-name',x.attrs.get('id','') or '',re.I)}
                 if len(product_titles)>1:break
                 card=parent;name=h
-                if re.search(r'\b(?:CPU|vCPU|RAM|memory|storage|SSD|NVMe|HDD)\b|内存|硬盘',parent.text(),re.I) and len(parent.text())<3000:break
+                if re.search(r'\b(?:CPU|vCPU|RAM|memory|storage|SSD|NVMe|HDD)\b|内存|硬盘',parent.text(),re.I) and len(parent.text())<3000 and merchant!='dedione':break
             parent=parent.parent
         # DigitalVirt's public Tokyo storefront uses custom div titles rather
         # than h2/h3. Identify the card by its one exact PID, title and fields.
@@ -460,6 +461,22 @@ def apply_official_metadata(c,merchant,rows,source,now):
         c.execute('UPDATE products SET payload=? WHERE id=?',(json.dumps(p,ensure_ascii=False),key));count+=1
     return count
 
+def bwh_catalog_metadata(raw):
+    from catalog_display import structured_spec
+    if not isinstance(raw,dict) or raw.get('schema_version')!=1 or not isinstance(raw.get('offers'),list):raise ValueError('unrecognized BWH catalog schema')
+    offers=raw['offers']
+    if not offers or len(offers)>10000:raise ValueError('invalid BWH offer count')
+    groups=defaultdict(list)
+    for row in offers:
+        if not isinstance(row,dict) or type(row.get('product_id')) is not int or row['product_id']<=0 or not isinstance(row.get('specifications'),dict):raise ValueError('invalid BWH offer identity')
+        s=row['specifications'];link=product_link(row.get('cart_url',''),'bwh',hosts_for('bwh'))
+        if not link or link[1]!=str(row['product_id']):raise ValueError('BWH cart PID disagreement')
+        spec=structured_spec({'cpu':s.get('vcpu_count'),'ram_mb':s.get('ram_mb'),'disk_gb':s.get('storage_gb'),'port_mbps':s.get('port_speed_mbps'),'traffic_gb':s.get('transfer_gb_per_month')})
+        if len(spec)==5:groups[link[0]].append(spec)
+    # Identical hardware across every observed offer for a product, never
+    # combine region-specific or term-specific inventory into a global claim.
+    return {key:rows[0] for key,rows in groups.items() if all(x==rows[0] for x in rows)}
+
 class OfficialStore(Adapter):
     """One independent worker per merchant. Catalogue and live coverage reported separately."""
     def __init__(self,e,merchant):
@@ -477,6 +494,16 @@ class OfficialStore(Adapter):
                 self.e.health(self.health_name,'error',f'{type(ex).__name__}: {ex}');delay=max(self.interval,min(delay*2,3600),getattr(ex,'retry',0))
                 self.e.stop.wait(delay)
     def snapshot(self):
+        if self.merchant=='bwh':
+            url='https://bandwagonhost.com/order/catalog.json'
+            code,headers,body,final=self.e.merchant_get('bwh',url,{'Accept':'application/json','Cache-Control':'no-cache'},timeout=20,allowed_hosts=self.hosts)
+            if code!=200 or not allowed_url(final,self.hosts):raise ValueError('BWH catalog unavailable')
+            rows=bwh_catalog_metadata(json.loads(body))
+            if not rows:raise ValueError('BWH catalog has no unambiguous hardware')
+            with self.e.core.db(write=True) as c:
+                changed=apply_official_metadata(c,'bwh',rows,url,int(time.time()))
+            self.last_valid=0
+            return f'{len(rows)} 个官方目录 PID；{changed} 个配置补全；限量库存仍由精确商品页监控'
         seeds=list(self.entry['pages']);pages=deque(seeds)
         # Rotate discovered categories over sweeps instead of scanning hundreds of URLs at once.
         for _ in range(min(len(self.category_queue),max(0,self.limit-len(seeds)))):
@@ -681,6 +708,9 @@ class ProductDetails(Adapter):
             if link[0]==r['id'] or (not link[1] and pid.isdigit() and r['id']==self.merchant+':'+pid):
                 by_link[link[0]].append((r,link[2],link[0]))
         candidates=[items[0] for items in by_link.values() if len(items)==1]
+        if self.merchant in ('dedione','digitalvirt','cloudcone'):
+            gaps=[x for x in candidates if x[0]['status']=='unknown' or x[0].get('inventory_source')=='detail']
+            if gaps:candidates=gaps
         conflicts=sum(len(items)>1 for items in by_link.values())
         if not candidates:
             self.last_valid=0

@@ -165,3 +165,47 @@ class GapRepairs(unittest.TestCase):
                 e.merchant_get('dmit',url)
         self.assertEqual(e.merchant_get('bwh','https://bandwagonhost.com/')[0],200)
         self.assertEqual(len(client.calls),2)
+
+    def test_bwh_frantech_explicit_sold_out_message(self):
+        for host,pid in (('bandwagonhost.com','154'),('my.frantech.ca','1414')):
+            url=f'https://{host}/cart.php?a=add&pid={pid}'
+            h="<h1>Oops, there's a problem...</h1><p>Out of Stock</p><p>We are currently out of stock on this plan.</p>"
+            self.assertEqual(inventory.whmcs_state(h,url,pid,{host},url),'out')
+            self.assertEqual(inventory.whmcs_state(h,url,'999999',{host},url),'unknown')
+    def test_spartan_reviewed_pid_redirect_only(self):
+        host='billing.spartanhost.net';u='https://'+host+'/cart.php?a=add&pid=111'
+        final='https://'+host+'/store/ddos-protected-hdd-e3-kvm-vps-seattle/1024mb-seahkvm'
+        h='<p>We are currently out of stock on this item so orders for it have been suspended.</p>'
+        self.assertEqual(inventory.whmcs_state(h,final,'111',{host},u),'out')
+        self.assertEqual(inventory.whmcs_state(h,final.replace('1024mb','2048mb'),'111',{host},u),'unknown')
+    def test_bwh_public_catalog_has_no_implicit_absence_stock(self):
+        row={'product_id':45,'cart_url':'https://bandwagonhost.com/cart.php?a=add&pid=45&billingcycle=semiannually','available':True,'specifications':{'vcpu_count':3,'ram_mb':2048,'storage_gb':40,'port_speed_mbps':1000,'transfer_gb_per_month':2000}}
+        rows=discovery.bwh_catalog_metadata({'schema_version':1,'offers':[row,dict(row,available=False)]})
+        self.assertEqual(rows['bwh:45']['cpu'],3)
+        self.assertNotIn('bwh:154',rows)
+        self.assertEqual(discovery.bwh_catalog_metadata({'schema_version':1,'offers':[row,dict(row,specifications=dict(row['specifications'],ram_mb=4096))]}),{})
+    def test_researched_greencloud_unlimited_and_conflict(self):
+        p={'id':'greencloud:801','merchant':'greencloud','pid':'801','name':'WinPromo-1','specs':'2C4G40GB 10Gbps'}
+        self.assertTrue(catalog_display.product_specs(p)['traffic_unlimited'])
+        self.assertFalse(catalog_display.product_specs(dict(p,traffic='1TB/month'))['traffic_unlimited'])
+        self.assertFalse(catalog_display.product_specs(p,include_reference=False)['traffic_unlimited'])
+    def test_nosla_migration_keeps_subscription_and_observation(self):
+        import supplement
+        from discovery import digest
+        with tempfile.TemporaryDirectory() as d,patch.object(app,'DB',d+'/test.db'):
+            app.init();e=app.ENGINE;now=int(time.time())
+            name='圣何塞精品优化-S';path='/order/main/packages/sjc-pre-mon';url='https://ccp.nosla.cloud'+path+'/?group_id=56'
+            target='nosla:official:'+digest(path+'|56|'+name)
+            row={'id':target,'merchant':'nosla','name':name,'pid':'','kind':'regular','url':url,'region':'圣何塞','specs':'1 vCPU / 1GB RAM / 20GB NVMe','traffic':'1 Gbps / 1024 GB/月'}
+            old=dict(row,id='nosla:buhuole:duplicate',specs='1 vCPU · 1GB · 20GB NVMe',supplement_key='duplicate')
+            with app.db(write=True) as c:
+                e.ingest(c,'catalog',row,target,'unknown',None,now)
+                e.ingest(c,'buhuole',old,'duplicate','in',now-1,now,notify=False)
+                c.execute('INSERT INTO subs VALUES(?,?)',(1,old['id']))
+                incoming=supplement.bind_exact_product_links([(old,'duplicate','in',now-1)],c)[0][0]
+                self.assertEqual(incoming['id'],target)
+                self.assertTrue(supplement.merge_nosla_exact(e,c,incoming,'duplicate',now))
+                self.assertEqual(c.execute('SELECT product FROM subs WHERE chat=1').fetchone()[0],target)
+                self.assertEqual(c.execute("SELECT product FROM source_ids WHERE source='buhuole' AND upstream='duplicate'").fetchone()[0],target)
+                self.assertFalse(c.execute('SELECT 1 FROM products WHERE id=?',(old['id'],)).fetchone())
+            self.assertEqual(next(p for p in e.products() if p['id']==target)['status'],'in')

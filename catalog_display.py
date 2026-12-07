@@ -533,10 +533,17 @@ def product_specs(p, *, include_reference=True):
         raw=specs_for(str(p.get('name') or ''),str(p.get('specs') or ''),str(p.get('traffic') or ''))
         # A null display may conceal a disagreement between typed and raw data.
         # Check both representations before filling any field.
-        if all(typed.get(k) in (None,'',v) and raw.get('bandwidth_mbps' if k=='port_mbps' else k) in (None,'',v)
+        unlimited=reference.get('traffic_unlimited') is True
+        compatible=not (unlimited and any(x.get('traffic_gb') for x in (typed,raw,result))) and not (reference.get('traffic_gb') and result.get('traffic_unlimited'))
+        if compatible and all(typed.get(k) in (None,'',v) and raw.get('bandwidth_mbps' if k=='port_mbps' else k) in (None,'',v)
                and result.get('bandwidth_mbps' if k=='port_mbps' else k) in (None,'',v)
-               for k,v in reference.items()) and not result.get('traffic_unlimited'):
+               for k,v in reference.items() if k!='traffic_unlimited'):
+            if unlimited and not result.get('traffic_unlimited'):
+                result['traffic_unlimited']=True
+                result['reference_url']=reference_url
+                result.setdefault('reference_fields',[]).append('traffic_gb')
             for k,v in reference.items():
+                if k=='traffic_unlimited':continue
                 key='bandwidth_mbps' if k=='port_mbps' else k
                 if result.get(key) in (None,''):
                     result[key]=v
