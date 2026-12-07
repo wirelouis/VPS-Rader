@@ -30,6 +30,7 @@ def init(c):
     CREATE TABLE IF NOT EXISTS price_history(id INTEGER PRIMARY KEY AUTOINCREMENT, product TEXT NOT NULL,
       source TEXT NOT NULL, price TEXT NOT NULL, seen INTEGER NOT NULL);
     CREATE INDEX IF NOT EXISTS prices_product ON price_history(product,id);
+    CREATE INDEX IF NOT EXISTS events_recent ON events(ts DESC,id DESC);
     CREATE TABLE IF NOT EXISTS rules(id INTEGER PRIMARY KEY AUTOINCREMENT, chat INTEGER NOT NULL,
       filters TEXT NOT NULL, created INTEGER NOT NULL, UNIQUE(chat,filters));
     CREATE INDEX IF NOT EXISTS rules_chat ON rules(chat);

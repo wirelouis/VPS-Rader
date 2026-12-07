@@ -325,6 +325,16 @@ def outbox_once():
   finished_ms=int(time.time()*1000)
   with db(write=True,priority=True) as c:c.execute('UPDATE outbox SET sent=1,delivery_state=?,finished_at=?,delivered_at_ms=? WHERE event=? AND chat=?',(outcome,finished_ms//1000,finished_ms if outcome=='delivered' else 0,r['event'],r['chat']))
 
+def recent_activity(now=None):
+ now=int(time.time()) if now is None else now
+ # Bound the query to the last day and exclude retired/removed catalogue identities.
+ where="e.ts>=? AND e.ts<=? AND e.kind IN ('restock','soldout') AND json_extract(p.payload,'$.merchant') NOT IN ("+','.join('?' for _ in registry.RETIRED)+")"
+ args=(now-86400,now+5,*sorted(registry.RETIRED))
+ with db() as c:
+  counts={r['kind']:r['n'] for r in c.execute('SELECT e.kind,COUNT(*) n FROM events e JOIN products p ON p.id=e.product WHERE '+where+' GROUP BY e.kind',args)}
+  events=[dict(r) for r in c.execute('SELECT e.id,e.product,e.kind,e.ts,e.source FROM events e JOIN products p ON p.id=e.product WHERE '+where+' ORDER BY e.ts DESC,e.id DESC LIMIT 100',args)]
+ return {'restock_24h':counts.get('restock',0),'soldout_24h':counts.get('soldout',0),'events':events,'window_s':86400,'limit':100}
+
 def delivery_status():
  with db() as c:
   counts={r['delivery_state']:r['n'] for r in c.execute('SELECT delivery_state,count(*) n FROM outbox GROUP BY delivery_state')}
@@ -426,7 +436,7 @@ class Handler(BaseHTTPRequestHandler):
    if path in ('/api/dashboard','/api/summary'):
     health=dict(ENGINE.status(rows),delivery=delivery_status(),database=WRITE_GATE.stats(),clock=ENGINE.clock_status())
     result={'version':VERSION,'health':health,'coverage':registry.coverage(rows,health['sources'],ENGINE.config)}
-    if path=='/api/dashboard':result['products']=rows
+    if path=='/api/dashboard':result['products']=rows;result['activity']=recent_activity()
     return self.respond(result)
    return self.respond(rows)
   if path=='/api/diagnostics':
@@ -453,6 +463,7 @@ class Handler(BaseHTTPRequestHandler):
   if path=='/readyz':
    health=ENGINE.status();data=json.dumps({'ready':health['fresh']>0,'fresh_products':health['fresh'],'total':health['total']}).encode()
    self.send_response(200 if health['fresh'] else 503);self.send_header('Content-Type','application/json');self.send_header('Cache-Control','no-store');self.send_header('Content-Length',str(len(data)));self.end_headers();self.wfile.write(data);return
+  if path=='/api/activity':return self.respond(recent_activity())
   if path=='/api/events':
    with db() as c: return self.respond([dict(r) for r in c.execute('SELECT * FROM events ORDER BY id DESC LIMIT 100')])
   if path=='/api/export.csv':
