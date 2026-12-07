@@ -127,7 +127,7 @@ def merge_existing(e, c, origin, target, now, allowed_sources):
     return True
 
 
-def reconcile_aggregate(e,c,source,good,seen,now):
+def reconcile_aggregate(e,c,source,good,seen,now,allow_name=True):
     """Resolve previously persisted official slugs only against a complete snapshot."""
     by_name,by_link=defaultdict(list),defaultdict(list)
     for _,item,upstream in good:
@@ -148,7 +148,7 @@ def reconcile_aggregate(e,c,source,good,seen,now):
             continue
         candidates=by_link.get((m,link[0]),[])
         resources=False
-        if not candidates and m=='greencloud' and old_names[(m,name_key(p))]==1:
+        if not candidates and allow_name and m=='greencloud' and old_names[(m,name_key(p))]==1:
             candidates=by_name.get((m,name_key(p)),[])
             resources=True
         if len(candidates)!=1:continue
@@ -217,7 +217,7 @@ class GapReview(Adapter):
             bound={r[0] for r in c.execute("SELECT DISTINCT product FROM observations WHERE source IN ('stockping','kunai') AND status IN ('in','out') AND observed<=? AND observed+ttl>=?",(now+5,now))}
         result=[]
         for p in self.e.products(merchant=self.merchant):
-            if p['id'] in bound or p.get('inventory_source') not in ('','gap'):continue
+            if p.get('status')!='archived' and (p['id'] in bound or p.get('inventory_source') not in ('','gap')):continue
             link=product_link(p.get('url') or '',self.merchant,self.hosts)
             if not link or link[0]!=p['id']:continue
             if link[1] and not env_bool('WHMCS_ENABLED',True):continue
@@ -268,10 +268,13 @@ class GapReview(Adapter):
                         state=detail_state(html,final,self.merchant,link[0],self.hosts,url,p.get('name'))
                     unlisted=self.merchant=='bwh' and state=='unknown' and reviewed_unlisted_checkout(p,html,final,url)
                     with self.e.core.db(write=True) as c:
-                        if not c.execute('SELECT 1 FROM products WHERE id=?',(p['id'],)).fetchone() or c.execute("SELECT 1 FROM observations WHERE product=? AND source IN ('stockping','kunai') AND status IN ('in','out') AND observed<=? AND observed+ttl>=?",(p['id'],now+5,now)).fetchone():continue
+                        if not c.execute('SELECT 1 FROM products WHERE id=?',(p['id'],)).fetchone() or (p.get('status')!='archived' and c.execute("SELECT 1 FROM observations WHERE product=? AND source IN ('stockping','kunai') AND status IN ('in','out') AND observed<=? AND observed+ttl>=?",(p['id'],now+5,now)).fetchone()):continue
                         if unlisted:
-                            self.e.check_product(c,p['id'],self.name,'confirmed_unlisted',now,ts)
-                            self.e.archive_product(c,p['id'],'reviewed_unlisted',url,now)
+                            from inventory import alternate_model,matching_review
+                            peers=[json.loads(r[0]) for r in c.execute("SELECT payload FROM products WHERE json_extract(payload,'$.merchant')=? AND id<>?",(self.merchant,p['id']))]
+                            if not any(alternate_model(p,q,matching_review(p)) for q in peers):
+                                self.e.check_product(c,p['id'],self.name,'confirmed_unlisted',now,ts)
+                                self.e.archive_product(c,p['id'],'reviewed_unlisted',url,now)
                         elif state in ('in','out'):
                             self.detail_next.discard(p['id'])
                             self.e.ingest(c,self.name,p,p['id'],state,ts,now,ttl=TTL,notify=False)
