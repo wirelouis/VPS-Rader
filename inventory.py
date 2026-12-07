@@ -629,7 +629,7 @@ class Engine:
             Aggregate(self,'kunai',os.getenv('KUNAI_API','https://ai.ikunl.net/v1'),env_int('KUNAI_INTERVAL',60,30)),
             PPFlight(self), WHMCS(self), VMRack(self), OVH(self), Buhuole(self), Akile(self), CubeCloud(self)]
         for adapter in self.adapters:
-            enabled = env_bool(adapter.name.upper()+'_ENABLED', adapter.name not in ('vmrack','buhuole')) and (adapter.name not in ('akile','cubecloud','ppflight','ovh','vmrack') or adapter.name not in self.config.get('disabled_merchants',[]))
+            enabled = env_bool(adapter.name.upper()+'_ENABLED', adapter.name!='buhuole') and (adapter.name not in ('akile','cubecloud','ppflight','ovh','vmrack') or adapter.name not in self.config.get('disabled_merchants',[]))
             if not enabled:
                 self.health(adapter.name+'.snapshot','disabled','配置中未启用')
                 if isinstance(adapter,Aggregate):
@@ -1282,14 +1282,14 @@ class VMRack(Adapter):
             if len(row)<6:continue
             match=re.search(r'\bL[123]\.VPS\.[A-Za-z0-9.]+\b',row[0],re.I)
             if not match:continue
-            name=match.group(0);region=row[1];price=row[-2]
+            name=match.group(0);region=row[1];price=row[7] if len(row)>=8 and re.search(r'\d',row[7]) else row[-2]
             if not re.search(r'\d',price):continue
             # “立即购买” appears on sold-out rows too; never use it as a positive signal.
             first=row[0].lower();st='unknown'
             if re.search(r'已售罄|缺货|无货|sold\s*out|out of stock',first):st='out'
             elif not re.search(r'unavailable|not available|无货|暂无库存|暂不可用|库存紧张',first) and re.search(r'\bin stock\b|\bavailable\b|有货|库存充足',first):st='in'
             key='|'.join([name,region,price])
-            out.append(({'id':'vmrack:public:'+hashlib.sha256(key.encode()).hexdigest()[:24],'merchant':'vmrack','pid':'','name':name,'region':region,'price':price,'specs':' / '.join(row[2:-2]),'kind':'unclassified','source':self.URL,'url':self.URL,'note':'公开定价表；不同区域或账期不自动合并。'},key,st))
+            out.append(({'id':'vmrack:public:'+hashlib.sha256(key.encode()).hexdigest()[:24],'merchant':'vmrack','pid':'','name':name,'region':region,'price':price,'specs':' / '.join([row[2]+' vCPU' if re.fullmatch(r'\d+',row[2]) else row[2],row[3]+' RAM',row[4]+' disk',row[6]]) if len(row)>=8 else ' / '.join(row[2:-2]),'kind':'unclassified','source':self.URL,'url':self.URL,'note':'公开定价表；不同区域或账期不自动合并。'},key,st))
         if not out:raise ValueError('VMRack price table not present in server HTML; JS/API samples required')
         return out
     def snapshot(self):
