@@ -52,10 +52,10 @@ def specs_for(name,specs,traffic):
     rams += sizes(RAM,s)+sizes(RAM_FIRST,s)
     disks += sizes(DISK,s,1024)+sizes(DISK_FIRST,s,1024)
     disks += sizes(re.compile(SIZE+r'\s*(?:pure\s+)?(?:NVMe\s+)?(?:SSD|HDD|NVMe)\s*(?:RAID[- ]?\d+\s*)?(?:storage|disk|drive)?',re.I),s,1024)
-    disks += sizes(re.compile(r'(?:System\s+Disk|系统盘|系統盤)\s*[:：]?\s*'+SIZE+r'(?![A-Za-z0-9])|'+r'(?!)',re.I),s,1024)
+    disks += sizes(re.compile(r'(?:^|[/;|·\n])\s*(?:System\s+Disk|系统盘|系統盤)\s*[:：]?\s*'+SIZE+r'(?![A-Za-z0-9])',re.I),s,1024)
     disks += sizes(re.compile(SIZE+r'\s*(?:System\s+Disk|系统盘|系統盤)(?![A-Za-z])',re.I),s,1024)
-    rams += sizes(re.compile(r'(?:RAM|memory|内存|內存)\s*[:：]?\s*'+SIZE+r'(?![A-Za-z0-9])',re.I),s)
-    disks += sizes(re.compile(r'(?:NVMe(?:\s+SSD)?|SSD|HDD|disk|storage|硬盘|硬碟)\s*[:：]?\s*'+SIZE+r'(?![A-Za-z0-9])',re.I),s,1024)
+    rams += sizes(re.compile(r'(?:^|[/;|·\n])\s*(?:RAM|memory|内存|內存)\s*[:：]?\s*'+SIZE+r'(?![A-Za-z0-9])',re.I),s)
+    disks += sizes(re.compile(r'(?:^|[/;|·\n])\s*(?:NVMe(?:\s+SSD)?|SSD|HDD|disk|storage|硬盘|硬碟)\s*[:：]?\s*'+SIZE+r'(?![A-Za-z0-9])',re.I),s,1024)
     rams += sizes(re.compile(SIZE+r'\s*(?:DDR[345](?:\s+ECC)?)(?![A-Za-z0-9])',re.I),s)
     # Only explicit C/G name suffixes supplement absent fields.
     pairs=list(PAIR.finditer(n))+list(PAIR.finditer(s))
@@ -64,7 +64,7 @@ def specs_for(name,specs,traffic):
     def rates(text):return [v*(1000 if m.group(2)[0].lower()=='g' else 1) for m in BW.finditer(text) if (v:=num(m.group(1),1000000)) is not None]
     flow=sizes(TRAFFIC,s,1024)+sizes(TRAFFIC_FIRST,s,1024)+sizes(AFTER_AT,s,1024)
     flow+=sizes(re.compile(SIZE+r'\s*(?:monthly\s+(?:premium\s+)?(?:bandwidth|transfer|traffic)|data\s*/\s*mo(?:nth)?)(?![A-Za-z])',re.I),s,1024)
-    flow+=sizes(re.compile(r'(?:monthly\s+transfer|traffic|data\s+transfer|月流量|流量)\s*[:：]?\s*'+SIZE+r'(?![A-Za-z0-9])',re.I),s,1024)
+    flow+=sizes(re.compile(r'(?:^|[/;|·\n])\s*(?:monthly\s+transfer|traffic|data\s+transfer|月流量|流量)\s*[:：]?\s*'+SIZE+r'(?![A-Za-z0-9])',re.I),s,1024)
     ft=sizes(TRAFFIC,t,1024)+sizes(TRAFFIC_FIRST,t,1024)+sizes(AFTER_AT,t,1024)
     if not ft:
         for part in re.split(r'[·/|,，]',t):

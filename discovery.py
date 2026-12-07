@@ -185,9 +185,9 @@ def parse_catalog(html,base,merchant,hosts,allow_stock=True):
                 if card and h!=name:break
                 # Do not stop at the title-only wrapper; quantity and resource
                 # description often live in sibling containers of the same card.
-                card=parent;name=h
                 product_titles={x.text() for x in children if re.search(r'product-name|product-title|plan-name|plan-title',x.attrs.get('class','') or '',re.I) or re.fullmatch(r'product\d+-name',x.attrs.get('id','') or '',re.I)}
                 if len(product_titles)>1:break
+                card=parent;name=h
                 if re.search(r'\b(?:CPU|vCPU|RAM|memory|storage|SSD|NVMe|HDD)\b|内存|硬盘',parent.text(),re.I) and len(parent.text())<3000:break
             parent=parent.parent
         title_stock='unknown'
@@ -247,7 +247,7 @@ def parse_catalog(html,base,merchant,hosts,allow_stock=True):
                 card=n.parent
                 for _ in range(6):
                     if not card or card.tag in ('body','html',''):break
-                    desc=card.text()
+                    desc=' / '.join(x.text() for x in card.walk() if x.text() and not any(isinstance(c,Node) for c in x.children))
                     from catalog_display import specs_for
                     spec=specs_for(name,desc,'')
                     if all(spec[k] is not None for k in ('cpu','ram_mb','disk_gb')) and len(desc)<2500:
