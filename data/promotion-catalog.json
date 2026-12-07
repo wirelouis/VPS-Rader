@@ -11,7 +11,7 @@
     "traffic": "",
     "url": "https://bill.hostdare.com/cart.php?a=add&pid=183",
     "source": "https://hostdare.com/blackfriday.html",
-    "note": "已核对独立活动 PID；活动折扣及赠送配置不作为当前报价。"
+    "note": "独立历史促销 PID；官方 2026-11-11 公告已调整该系列续费政策，不能据旧公告推断现价或优惠恢复。"
   },
   {
     "id": "hostdare:184",
@@ -25,7 +25,7 @@
     "traffic": "",
     "url": "https://bill.hostdare.com/cart.php?a=add&pid=184",
     "source": "https://hostdare.com/blackfriday.html",
-    "note": "已核对独立活动 PID；活动折扣及赠送配置不作为当前报价。"
+    "note": "独立历史促销 PID；官方 2026-11-11 公告已调整该系列续费政策，不能据旧公告推断现价或优惠恢复。"
   },
   {
     "id": "hostdare:185",
@@ -39,7 +39,7 @@
     "traffic": "",
     "url": "https://bill.hostdare.com/cart.php?a=add&pid=185",
     "source": "https://hostdare.com/blackfriday.html",
-    "note": "已核对独立活动 PID；活动折扣及赠送配置不作为当前报价。"
+    "note": "独立历史促销 PID；官方 2026-11-11 公告已调整该系列续费政策，不能据旧公告推断现价或优惠恢复。"
   },
   {
     "id": "hostdare:186",
@@ -53,7 +53,7 @@
     "traffic": "",
     "url": "https://bill.hostdare.com/cart.php?a=add&pid=186",
     "source": "https://hostdare.com/blackfriday.html",
-    "note": "已核对独立活动 PID；活动折扣及赠送配置不作为当前报价。"
+    "note": "独立历史促销 PID；官方 2026-11-11 公告已调整该系列续费政策，不能据旧公告推断现价或优惠恢复。"
   },
   {
     "id": "hostdare:151",
@@ -67,7 +67,7 @@
     "traffic": "",
     "url": "https://bill.hostdare.com/cart.php?a=add&pid=151",
     "source": "https://lowendtalk.com/discussion/202245/hostdares-spring-festival-deals-unbeatable-discounts-inside",
-    "note": "已核对独立活动 PID；活动折扣及赠送配置不作为当前报价。"
+    "note": "独立历史促销 PID；官方 2026-11-11 公告已调整该系列续费政策，不能据旧公告推断现价或优惠恢复。"
   },
   {
     "id": "hostdare:148",
@@ -81,7 +81,7 @@
     "traffic": "",
     "url": "https://bill.hostdare.com/cart.php?a=add&pid=148",
     "source": "https://lowendtalk.com/discussion/202245/hostdares-spring-festival-deals-unbeatable-discounts-inside",
-    "note": "已核对独立活动 PID；活动折扣及赠送配置不作为当前报价。"
+    "note": "独立历史促销 PID；官方 2026-11-11 公告已调整该系列续费政策，不能据旧公告推断现价或优惠恢复。"
   },
   {
     "id": "hostdare:149",
@@ -95,7 +95,7 @@
     "traffic": "",
     "url": "https://bill.hostdare.com/cart.php?a=add&pid=149",
     "source": "https://lowendtalk.com/discussion/202245/hostdares-spring-festival-deals-unbeatable-discounts-inside",
-    "note": "已核对独立活动 PID；活动折扣及赠送配置不作为当前报价。"
+    "note": "独立历史促销 PID；官方 2026-11-11 公告已调整该系列续费政策，不能据旧公告推断现价或优惠恢复。"
   },
   {
     "id": "hostdare:150",
@@ -109,7 +109,7 @@
     "traffic": "",
     "url": "https://bill.hostdare.com/cart.php?a=add&pid=150",
     "source": "https://lowendtalk.com/discussion/202245/hostdares-spring-festival-deals-unbeatable-discounts-inside",
-    "note": "已核对独立活动 PID；活动折扣及赠送配置不作为当前报价。"
+    "note": "独立历史促销 PID；官方 2026-11-11 公告已调整该系列续费政策，不能据旧公告推断现价或优惠恢复。"
   },
   {
     "id": "hostdare:123",
@@ -368,5 +368,203 @@
       "conditions": "历史独立 Special Offers 商品地址；不保证现价及活动赠送配置。"
     },
     "note": "独立活动商品 URL，未推测 PID。"
+  },
+  {
+    "id": "666clouds:archive:shop-233-annual",
+    "merchant": "666clouds",
+    "name": "美国双向4837优化 - 年付特价",
+    "pid": "",
+    "kind": "historical",
+    "region": "US",
+    "price": "",
+    "specs": "",
+    "traffic": "",
+    "url": "",
+    "source": "https://666clouds.com/shop/233",
+    "promotion_offer": {
+      "published_price": "CNY 199/year",
+      "family_url": "https://666clouds.com/shop/233",
+      "variant_name": "1核1G",
+      "conditions": "官网活动商品编号；新版商城子套餐 ID 未确认。只在唯一年度子套餐身份、名称及历史报价同时一致时关联库存。"
+    },
+    "note": "历史独立活动产品，不推测子套餐 ID，不把官网通用现货字样当作库存。"
+  },
+  {
+    "id": "666clouds:archive:shop-225-annual",
+    "merchant": "666clouds",
+    "name": "美国年付特价 - 美西NTT线路",
+    "pid": "",
+    "kind": "historical",
+    "region": "US",
+    "price": "",
+    "specs": "",
+    "traffic": "",
+    "url": "",
+    "source": "https://666clouds.com/shop/225",
+    "promotion_offer": {
+      "published_price": "CNY 199/year",
+      "family_url": "https://666clouds.com/shop/225",
+      "variant_name": "原规格",
+      "conditions": "官网活动商品编号；新版商城子套餐 ID 未确认。只在唯一年度子套餐身份、名称及历史报价同时一致时关联库存。"
+    },
+    "note": "历史独立活动产品，不推测子套餐 ID，不把官网通用现货字样当作库存。"
+  },
+  {
+    "id": "666clouds:archive:shop-153-annual",
+    "merchant": "666clouds",
+    "name": "4周年特价年付-日本软银",
+    "pid": "",
+    "kind": "historical",
+    "region": "JP",
+    "price": "",
+    "specs": "",
+    "traffic": "",
+    "url": "",
+    "source": "https://666clouds.com/shop/153",
+    "promotion_offer": {
+      "published_price": "CNY 249/year",
+      "family_url": "https://666clouds.com/shop/153",
+      "variant_name": "",
+      "conditions": "官网活动商品编号；新版商城子套餐 ID 未确认。只在唯一年度子套餐身份、名称及历史报价同时一致时关联库存。"
+    },
+    "note": "历史独立活动产品，不推测子套餐 ID，不把官网通用现货字样当作库存。"
+  },
+  {
+    "id": "666clouds:archive:shop-152-annual",
+    "merchant": "666clouds",
+    "name": "美国年付特价 - 9929优化线路",
+    "pid": "",
+    "kind": "historical",
+    "region": "US",
+    "price": "",
+    "specs": "",
+    "traffic": "",
+    "url": "",
+    "source": "https://666clouds.com/shop/152",
+    "promotion_offer": {
+      "published_price": "CNY 299/year",
+      "family_url": "https://666clouds.com/shop/152",
+      "variant_name": "",
+      "conditions": "官网活动商品编号；新版商城子套餐 ID 未确认。只在唯一年度子套餐身份、名称及历史报价同时一致时关联库存。"
+    },
+    "note": "历史独立活动产品，不推测子套餐 ID，不把官网通用现货字样当作库存。"
+  },
+  {
+    "id": "666clouds:archive:shop-99-annual",
+    "merchant": "666clouds",
+    "name": "day1:韩国CN2原生IP春节年付特价",
+    "pid": "",
+    "kind": "historical",
+    "region": "KR",
+    "price": "",
+    "specs": "",
+    "traffic": "",
+    "url": "",
+    "source": "https://666clouds.com/shop/99",
+    "promotion_offer": {
+      "published_price": "CNY 250/year",
+      "family_url": "https://666clouds.com/shop/99",
+      "variant_name": "",
+      "conditions": "官网活动商品编号；新版商城子套餐 ID 未确认。只在唯一年度子套餐身份、名称及历史报价同时一致时关联库存。"
+    },
+    "note": "历史独立活动产品，不推测子套餐 ID，不把官网通用现货字样当作库存。"
+  },
+  {
+    "id": "666clouds:archive:shop-202-annual",
+    "merchant": "666clouds",
+    "name": "香港活动特价产品1",
+    "pid": "",
+    "kind": "historical",
+    "region": "HK",
+    "price": "",
+    "specs": "",
+    "traffic": "",
+    "url": "",
+    "source": "https://666clouds.com/shop/202",
+    "promotion_offer": {
+      "published_price": "CNY 150/year",
+      "family_url": "https://666clouds.com/shop/202",
+      "variant_name": "",
+      "conditions": "官网活动商品编号；新版商城子套餐 ID 未确认。只在唯一年度子套餐身份、名称及历史报价同时一致时关联库存。"
+    },
+    "note": "历史独立活动产品，不推测子套餐 ID，不把官网通用现货字样当作库存。"
+  },
+  {
+    "id": "666clouds:archive:shop-203-annual",
+    "merchant": "666clouds",
+    "name": "香港活动特价产品2",
+    "pid": "",
+    "kind": "historical",
+    "region": "HK",
+    "price": "",
+    "specs": "",
+    "traffic": "",
+    "url": "",
+    "source": "https://666clouds.com/shop/203",
+    "promotion_offer": {
+      "published_price": "CNY 300/year",
+      "family_url": "https://666clouds.com/shop/203",
+      "variant_name": "",
+      "conditions": "官网活动商品编号；新版商城子套餐 ID 未确认。只在唯一年度子套餐身份、名称及历史报价同时一致时关联库存。"
+    },
+    "note": "历史独立活动产品，不推测子套餐 ID，不把官网通用现货字样当作库存。"
+  },
+  {
+    "id": "666clouds:archive:shop-219-annual",
+    "merchant": "666clouds",
+    "name": "英国9929双向优化 - 年付特价",
+    "pid": "",
+    "kind": "historical",
+    "region": "UK",
+    "price": "",
+    "specs": "",
+    "traffic": "",
+    "url": "",
+    "source": "https://666clouds.com/shop/219",
+    "promotion_offer": {
+      "published_price": "CNY 249/year",
+      "family_url": "https://666clouds.com/shop/219",
+      "variant_name": "",
+      "conditions": "官网活动商品编号；新版商城子套餐 ID 未确认。只在唯一年度子套餐身份、名称及历史报价同时一致时关联库存。"
+    },
+    "note": "历史独立活动产品，不推测子套餐 ID，不把官网通用现货字样当作库存。"
+  },
+  {
+    "id": "666clouds:archive:shop-220-annual",
+    "merchant": "666clouds",
+    "name": "英国9929双向优化 - 高配年付特价",
+    "pid": "",
+    "kind": "historical",
+    "region": "UK",
+    "price": "",
+    "specs": "",
+    "traffic": "",
+    "url": "",
+    "source": "https://666clouds.com/shop/220",
+    "promotion_offer": {
+      "published_price": "CNY 499/year",
+      "family_url": "https://666clouds.com/shop/220",
+      "variant_name": "",
+      "conditions": "官网活动商品编号；新版商城子套餐 ID 未确认。只在唯一年度子套餐身份、名称及历史报价同时一致时关联库存。"
+    },
+    "note": "历史独立活动产品，不推测子套餐 ID，不把官网通用现货字样当作库存。"
+  },
+  {
+    "id": "saltyfish:archive:fra-e2-bf2023",
+    "merchant": "saltyfish",
+    "name": "FRA.E2.BF2023",
+    "pid": "",
+    "kind": "historical",
+    "region": "DE",
+    "price": "",
+    "specs": "",
+    "traffic": "",
+    "url": "",
+    "source": "https://www.nodeseek.com/post-1089944-1",
+    "promotion_offer": {
+      "published_price": "CNY 499/year",
+      "conditions": "历史独立黑五型号；社区留档，暂未取得可核对的购买 PID 或 SKU，不关联普通 E2 库存。"
+    },
+    "note": "实际持有者报告与独立型号档案相符；无实时库存推断。"
   }
 ]

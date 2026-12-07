@@ -781,13 +781,14 @@ class ProductDetails(Adapter):
                 # monopolizing the queue; explicit HTTP cooldown still wins.
                 delay=max(min(30,self.interval),getattr(ex,'retry',0))
                 self.finish_cycle('error',delay,self.health_name)
-    def snapshot(self):
+    def snapshot(self,special_only=False):
         if self.merchant in AGGREGATE_STOCK_ONLY:
             self.last_valid=0
             return '库存由 StockPing / KunAI 提供，不重复直连'
         by_link=defaultdict(list)
         for r in self.e.products(merchant=self.merchant):
             if r['merchant']!=self.merchant or not r.get('url') or r.get('kind')=='historical':continue
+            if special_only and (not catalog_quality.is_special(r) or r['id'] in self.last_attempt):continue
             link=product_link(r['url'],self.merchant,self.hosts)
             if not link:continue
             pid=str(r.get('pid') or '')

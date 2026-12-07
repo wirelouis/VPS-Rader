@@ -313,6 +313,22 @@
       "name_regex": "^(?:LAX|Los Angeles)[\\s·_-]+(?:Basic|Plus|Pro)[\\s·_-]*(?:特殊款|特价款|Special(?:[\\s_-]+Plan)?)(?:[\\s_-]*\\d+)?$",
       "source": "https://www.nodeseek.com/post-954665-1",
       "note": "Explicit independent special model; ordinary Pro XS and discount-code plans excluded."
+    },
+    {
+      "id": "matrixidc-la-event",
+      "merchant": "matrixidc",
+      "decision": true,
+      "name_regex": "^Q[12]\\s*-\\s*LA\\s*-\\s*活动款$",
+      "source": "https://matrixidc.net/compare-plans",
+      "note": "Two independent official stock-table rows, not a general discount code."
+    },
+    {
+      "id": "saltyfish-bf2023",
+      "merchant": "saltyfish",
+      "decision": true,
+      "name_regex": "^FRA\\.E2\\.BF2023$",
+      "source": "https://www.nodeseek.com/post-1089944-1",
+      "note": "Independent historical named black-Friday model; no ordinary E2 alias."
     }
   ]
 }

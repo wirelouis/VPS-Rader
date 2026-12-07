@@ -23,7 +23,7 @@ def summarize(rows, baseline=None):
         ps=groups[m]
         specials=[p for p in ps if p.get('is_special',p.get('kind')=='special')]
         categories=collections.Counter(str(p.get('category') or '') for p in ps)
-        candidates=[{k:p.get(k) for k in ('id','pid','name','category','url','kind','is_special','promotion_evidence','source','archived_at','stock_verified','reference_stock','promotion_offer','inventory_source','inventory_state','last_known_stock')} for p in ps]
+        candidates=[{k:p.get(k) for k in ('id','pid','name','category','url','kind','is_special','promotion_evidence','source','archived_at','stock_verified','reference_stock','promotion_offer','inventory_source','inventory_state','inventory_reason','last_checked','last_known_stock')} for p in ps]
         merchants.append({'merchant':m,'adapter':entry['adapter'],'aggregate':entry['aggregate'],
           'catalogued':len(ps),'special':len(specials),'special_verified':sum(bool(p.get('stock_verified')) for p in specials),
           'special_reference':sum(bool(p.get('reference_stock')) and not p.get('stock_verified') for p in specials),
@@ -46,7 +46,16 @@ def official_adapters(e):
 class SpecialGap(GapReview):
     """Acceptance only: exercise the existing bounded queue on special candidates."""
     def candidates(self):
-        return [row for row in super().candidates() if catalog_quality.is_special(row[0])]
+        return [row for row in super().candidates() if catalog_quality.is_special(row[0]) and (row[3] or row[2]) not in self.last]
+
+def bounded_sweeps(adapter,call,max_sweeps=4):
+    reports=[]
+    for _ in range(max_sweeps):
+        reports.append(str(call()))
+        if not adapter.backlog:break
+        if adapter.e.stop.wait(inv.env_int('DISCOVERY_GAP')):break
+    return ' | '.join(reports)
+
 
 def run_sources(result, jobs, workers=6):
     def run(name,call):
@@ -73,10 +82,12 @@ def unified(result,e):
     details=[ProductDetails(e,k) for k,v in registry.REGISTRY.items()
              if v.get('check_product_pages') and k not in registry.AGGREGATE_STOCK_ONLY and k not in ('dmit','cubecloud')]
     gaps=[SpecialGap(e,k) for k in sorted(registry.AGGREGATE_STOCK_ONLY-{'dmit'})
-          if registry.hosts_for(k) and (registry.REGISTRY[k]['adapter'] in ('whmcs','links') or k=='vps')]
+          if not registry.REGISTRY[k].get('gap_disabled') and registry.hosts_for(k) and (registry.REGISTRY[k]['adapter'] in ('whmcs','links') or k=='vps')]
     wh=inv.WHMCS(e)
     configured=set(e.config.get('whmcs_merchants',['buyvm','spartanhost','hostdare']))
-    run_sources(result,jobs(details+gaps)+[('whmcs.merchant.'+m,lambda m=m:wh.snapshot(m))
+    run_sources(result,[(a.health_name,lambda a=a:bounded_sweeps(a,lambda:a.snapshot(special_only=True))) for a in details]
+                +[(a.health_name,lambda a=a:bounded_sweeps(a,a.snapshot)) for a in gaps]
+                +[('whmcs.merchant.'+m,lambda m=m:wh.snapshot(m))
                  for m in sorted(configured&set(registry.REGISTRY)-registry.AGGREGATE_STOCK_ONLY)])
     # Short-TTL sources can expire during the slower catalogue/detail sweep.
     short=[inv.PPFlight(e),inv.VMRack(e),Akile(e),DmitSpecial(e,'dmitqixi'),DmitSpecial(e,'dmitding')]

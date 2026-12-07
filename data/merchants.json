@@ -140,9 +140,7 @@
     "id": "bytevirt",
     "name": "ByteVirt",
     "aggregate": true,
-    "pages": [
-      "https://bytevirt.com/store/special-offers"
-    ],
+    "pages": [],
     "hosts": [
       "bytevirt.com"
     ],
@@ -154,10 +152,8 @@
     "link_hosts": [
       "bytevirt.com"
     ],
-    "promotion_pages": [
-      "https://bytevirt.com/store/special-offers"
-    ],
-    "note": "Aggregate first. Only the reviewed official limited-offer group is scanned for historical catalogue metadata; exact unbound products may use the existing gap queue."
+    "note": "Aggregate-only inventory. Reviewed historic product links retained for exact identity; both direct catalogue and detail probes returned HTTP 403 on 2026-12-08.",
+    "gap_disabled": true
   },
   {
     "id": "bwh",
@@ -344,9 +340,6 @@
       "greencloudvps.com",
       "www.greencloudvps.com",
       "billing.greencloudvps.com"
-    ],
-    "promotion_pages": [
-      "https://greencloudvps.com/billing/store/13TH-Birthday-Sale?language=italian"
     ]
   },
   {

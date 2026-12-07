@@ -1113,10 +1113,11 @@ class Engine:
         with self.core.db(write=True) as c:
             for merchant in sorted(AGGREGATE_STOCK_ONLY):
                 ids=[r[0] for r in c.execute("SELECT id FROM products WHERE json_extract(payload,'$.merchant')=?",(merchant,))]
-                for source in DIRECT_STOCK_SOURCES:
+                for source in DIRECT_STOCK_SOURCES | ({'gap'} if REGISTRY[merchant].get('gap_disabled') else set()):
                     for table in ('observations','pending','product_checks'):
                         c.executemany(f'DELETE FROM {table} WHERE product=? AND source=?',((key,source) for key in ids))
                 c.execute('DELETE FROM source_health WHERE name IN (?,?,?)',('official.'+merchant,'details.'+merchant,'whmcs.merchant.'+merchant))
+                if REGISTRY[merchant].get('gap_disabled'):c.execute('DELETE FROM source_health WHERE name=?',('gap.merchant.'+merchant,))
     def start(self):
         from discovery import OfficialStore, OVH, ProductDetails, CustomJSON
         from supplement import Buhuole
@@ -1181,7 +1182,7 @@ class Engine:
         # this low-frequency queue. No new full merchant discovery workers.
         if env_bool('DISCOVERY_ENABLED',True):
             for merchant in sorted(AGGREGATE_STOCK_ONLY-set(self.config.get('disabled_merchants',[]))-{'dmit'}):
-                if not hosts_for(merchant) or (REGISTRY[merchant]['adapter'] not in ('whmcs','links') and merchant!='vps'):continue
+                if REGISTRY[merchant].get('gap_disabled') or not hosts_for(merchant) or (REGISTRY[merchant]['adapter'] not in ('whmcs','links') and merchant!='vps'):continue
                 gap=GapReview(self,merchant);self.adapters.append(gap)
                 threading.Thread(target=gap.loop,daemon=True,name=gap.health_name).start()
         for config in self.config.get('custom_json',[]):

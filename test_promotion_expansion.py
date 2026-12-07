@@ -35,3 +35,32 @@ class ExpansionTests(unittest.TestCase):
         self.assertFalse(cq.is_special(r))
         r.pop('category')
         self.assertFalse(cq.is_special(cq.normalize(r)))
+
+    def test_matrix_and_saltyfish_independent_models(self):
+        for merchant,name in [('matrixidc','Q2 - LA - 活动款'),('saltyfish','FRA.E2.BF2023')]:
+            self.assertTrue(cq.is_special(cq.normalize({'id':merchant+':sample','merchant':merchant,'name':name})))
+        self.assertFalse(cq.is_special(cq.normalize({'id':'matrixidc:sample','merchant':'matrixidc','name':'Q2 - LA - 标准款'})))
+        self.assertFalse(cq.is_special(cq.normalize({'id':'saltyfish:sample','merchant':'saltyfish','name':'FRA.E2.Nano'})))
+
+    def test_666_archive_only_merge_unique_annual_exact_quote(self):
+        import app, tempfile, time
+        from gap_review import reconcile_666_campaigns
+        old=app.DB
+        try:
+            with tempfile.TemporaryDirectory() as d:
+                app.DB=d+'/radar.db';app.init();e=app.ENGINE;now=int(time.time())
+                archive='666clouds:archive:shop-233-annual'
+                item={'id':'666clouds:upstream:fixture-233','merchant':'666clouds','name':'美国双向4837优化 - 年付特价 1核1G','pid':'','region':'US','price':'CNY 199/year','url':'https://666clouds.com/shop/233?planSubId=987654&cycle=annually'}
+                upstream='666clouds:fixture-233'
+                with app.db(write=True) as c:
+                    e.ingest(c,'stockping',item,upstream,'out',now,now,record_quote=True)
+                    c.execute('INSERT INTO subs VALUES(?,?)',(42,archive))
+                    good=[({},item,upstream)]
+                    seen={item['id']}
+                    self.assertEqual(reconcile_666_campaigns(e,c,'stockping',[({},dict(item,price='CNY 299/year'),upstream)],seen,now),0)
+                    self.assertEqual(reconcile_666_campaigns(e,c,'stockping',good+good,seen,now),0)
+                    self.assertEqual(reconcile_666_campaigns(e,c,'stockping',good,seen,now),1)
+                    self.assertIsNone(c.execute('SELECT id FROM products WHERE id=?',(archive,)).fetchone())
+                    self.assertEqual(c.execute('SELECT product FROM subs WHERE chat=42').fetchone()[0],item['id'])
+                    self.assertEqual(c.execute('SELECT count(*) FROM events').fetchone()[0],0)
+        finally:app.DB=old

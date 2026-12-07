@@ -175,6 +175,40 @@ def reconcile_exact_catalogue(e,c,now):
     return merged
 
 
+def reconcile_666_campaigns(e,c,source,good,seen,now):
+    if source!='stockping':return 0
+    def family(url,require_variant=False):
+        try:
+            u=urllib.parse.urlsplit(str(url or ''));q=urllib.parse.parse_qs(u.query)
+            m=re.fullmatch(r'/shop/(\d+)/?',u.path)
+            if u.scheme!='https' or u.hostname not in ('666clouds.com','www.666clouds.com') or u.username or u.password or u.port not in (None,443) or not m:return None
+            if require_variant and (len(q.get('planSubId',[]))!=1 or not q['planSubId'][0].isdigit() or q.get('cycle') not in (['annually'],['year'],['yearly'])):return None
+            return m[1]
+        except ValueError:return None
+    families=defaultdict(list)
+    for _,item,upstream in good:
+        if item['merchant']=='666clouds':
+            key=family(item.get('url'),True)
+            if key:families[key].append((item,upstream))
+    merged=0
+    for r in c.execute("SELECT id,payload FROM products WHERE id LIKE '666clouds:archive:shop-%-annual'").fetchall():
+        p=json.loads(r['payload']);offer=p.get('promotion_offer') or {};key=family(offer.get('family_url'))
+        candidates=families.get(key,[])
+        if len(candidates)!=1:continue
+        item,upstream=candidates[0];name=name_key(p);variant=str(offer.get('variant_name') or '').casefold().strip()
+        accepted={name}
+        if variant:accepted.update(name+sep+variant for sep in (' ',' · ',' - '))
+        if name_key(item) not in accepted:continue
+        historical=price_fields(offer.get('published_price'));current=price_fields(item.get('price'))
+        if not historical or historical.get('cycle')!='year' or current!=historical:continue
+        mapping=c.execute('SELECT product FROM source_ids WHERE source=? AND upstream=?',(source,upstream)).fetchone()
+        if not mapping or mapping[0] not in seen or mapping[0]==r['id']:continue
+        target=mapping[0];o=c.execute('SELECT * FROM observations WHERE product=? AND source=?',(target,source)).fetchone()
+        if not o or o['status'] not in ('in','out') or not fresh(o['observed'],now,o['ttl']):continue
+        if merge_existing(e,c,r['id'],target,now,{'catalog'}):merged+=1
+    return merged
+
+
 def reconcile_aggregate(e,c,source,good,seen,now,allow_name=True):
     """Resolve previously persisted official slugs only against a complete snapshot."""
     by_name,by_link=defaultdict(list),defaultdict(list)
@@ -216,7 +250,7 @@ def reconcile_aggregate(e,c,source,good,seen,now,allow_name=True):
             peers=c.execute("SELECT id,payload FROM products WHERE json_extract(payload,'$.merchant')=? AND id<>? AND id<>?",(m,r['id'],target))
             if any(name_key(json.loads(x['payload']))==name_key(p) and json.loads(x['payload']).get('pid') for x in peers):continue
         if merge_existing(e,c,r['id'],target,now,{'catalog','official','detail','whmcs','gap'}):merged+=1
-    return merged
+    return merged+reconcile_666_campaigns(e,c,source,good,seen,now)
 
 
 def reconcile_akile(e,c,item,uid,now):
@@ -284,7 +318,7 @@ class GapReview(Adapter):
         return result
     def snapshot(self):
         from discovery import parse_catalog, detail_state, direct_time, allowed_url
-        if self.merchant in self.e.config.get('disabled_merchants',[]) or not env_bool('DISCOVERY_ENABLED',True):return 0,'定向补测未启用'
+        if REGISTRY.get(self.merchant,{}).get('gap_disabled') or self.merchant in self.e.config.get('disabled_merchants',[]) or not env_bool('DISCOVERY_ENABLED',True):return 0,'定向补测未启用'
         candidates=self.candidates()
         groups=defaultdict(list)
         for p,link,url,group in candidates:groups[group or url].append((p,link,url,group))

@@ -24,7 +24,7 @@
         "https://feedbbs.com/nodeseek/177301",
         "https://t.me/s/hostmonit?after=43299"
       ],
-      "note": "13 周年、2222 与 1212 部分 PID 可追溯；其他地区需独立 URL，不推测 PID。"
+      "note": "13 周年、2222 与 1212 部分 PID 可追溯；其他地区需独立 URL，不推测 PID。 13周年活动目录实际未返回稳定商品身份；不反复请求该历史组。既有聚合源及受限补测政策保持不变。"
     },
     "ppflight": {
       "state": "confirmed",
@@ -65,9 +65,11 @@
       "state": "confirmed",
       "sources": [
         "https://hostdare.com/blackfriday.html",
-        "https://lowendtalk.com/discussion/202245/hostdares-spring-festival-deals-unbeatable-discounts-inside"
+        "https://lowendtalk.com/discussion/202245/hostdares-spring-festival-deals-unbeatable-discounts-inside",
+        "https://bill.hostdare.com/announcements/68?language=chinese",
+        "https://bill.hostdare.com/announcements/103/Update-Regarding-Promotional-VPS-Plans.html?language=spanish"
       ],
-      "note": "13 个独立活动 PID；优惠码折后金额不当现价。"
+      "note": "13 个独立活动 PID；优惠码折后金额不当现价。 2026-11-11 官方公告多款旧促销计划续费调整或降级，历史价格不能代表新购。"
     },
     "panstar": {
       "state": "confirmed",
@@ -100,7 +102,7 @@
         "https://www.nodeseek.com/post-616953-1",
         "https://t.me/s/hostcab/4391"
       ],
-      "note": "四个独立活动商品链接；官网组为空时不推断商品库存。"
+      "note": "四个独立活动商品链接；官网组为空时不推断商品库存。 联合实测目录与商品页均 HTTP 403；不再新增长期直连任务，保留精确地址供聚合源匹配。"
     },
     "flawlessnode": {
       "state": "confirmed_name_only",
@@ -191,12 +193,13 @@
       "note": "促销包含非 VPS 和附加服务；不把它们算作独立 VPS。"
     },
     "saltyfish": {
-      "state": "identity_incomplete",
+      "state": "confirmed_archive_only",
       "sources": [
-        "https://www.nodeseek.com/post-382495-1",
-        "https://vpshub.org/en/saltyfish/"
+        "https://www.nodeseek.com/post-590846-1",
+        "https://www.nodeseek.com/post-1089944-1",
+        "https://www.nodeseek.com/post-382495-1"
       ],
-      "note": "Nano/Mini 历史成交不能独立确认活动身份；保留原档案。"
+      "note": "FRA.E2.BF2023 独立历史型号；其他 Nano/Special、周年庆链接需进一步核对原始 PID，不猜测购买地址。"
     },
     "vps.taxi": {
       "state": "identity_incomplete",
@@ -271,79 +274,127 @@
       "note": "Debut 交易线索；未有官方独立活动身份，不直接分类。"
     },
     "blossom host": {
-      "state": "historical_review_incomplete",
-      "sources": [],
-      "note": "纳入本轮全源目录与库存验收；历史活动独立身份的公开证据尚不足，不能断言不存在特价。"
+      "state": "coupon_only_found",
+      "sources": [
+        "https://blossomhost.us/pricing/",
+        "https://idcflare.com/t/topic/138290?tl=en"
+      ],
+      "note": "官方按周期折扣和首期优惠码；未核实独立活动 SKU。"
     },
     "666clouds": {
-      "state": "historical_review_incomplete",
-      "sources": [],
-      "note": "纳入本轮全源目录与库存验收；历史活动独立身份的公开证据尚不足，不能断言不存在特价。"
+      "state": "confirmed",
+      "sources": [
+        "https://666clouds.com/shop/233",
+        "https://666clouds.com/shop/225",
+        "https://666clouds.com/shop/153",
+        "https://666clouds.com/shop/152",
+        "https://666clouds.com/shop/99",
+        "https://666clouds.com/shop/202",
+        "https://666clouds.com/shop/203",
+        "https://666clouds.com/shop/219",
+        "https://666clouds.com/shop/220",
+        "https://666clouds.com/shop/231",
+        "https://t.me/s/six_clouds?before=254"
+      ],
+      "note": "9个官网历史活动产品，德国两款已由聚合源监控。新商城父产品和子套餐 ID 分离；禁止猜测子套餐编号、旧商城默认现货字样不得采信。"
     },
     "moonvm": {
-      "state": "historical_review_incomplete",
-      "sources": [],
-      "note": "纳入本轮全源目录与库存验收；历史活动独立身份的公开证据尚不足，不能断言不存在特价。"
+      "state": "identity_incomplete",
+      "sources": [
+        "https://store.moonvm.com/index.php?rp=%2Fannouncements%2F101%2FSpring-Sale-is-here-Limited-time-20-off-HKT-and-HINET-limited-quantity-50-off-HGC.html",
+        "https://www.nodeseek.com/post-943930-1",
+        "https://www.nodeseek.com/post-600438-1"
+      ],
+      "note": "官方春季及秋季促销为限时券；2025黑五 HiNet 12刀有历史交易线索但未核对独立活动 PID/周期，不绑定30刀常规 Starter。"
     },
     "neburst": {
-      "state": "historical_review_incomplete",
-      "sources": [],
-      "note": "纳入本轮全源目录与库存验收；历史活动独立身份的公开证据尚不足，不能断言不存在特价。"
+      "state": "identity_incomplete",
+      "sources": [
+        "https://www.nodeseek.com/post-754734-1"
+      ],
+      "note": "香港首发及抽奖历史型号线索，缺独立 SKU，不能把抽奖资格和常规补货混同。"
     },
     "qq.pw": {
-      "state": "historical_review_incomplete",
-      "sources": [],
-      "note": "纳入本轮全源目录与库存验收；历史活动独立身份的公开证据尚不足，不能断言不存在特价。"
+      "state": "no_independent_offer_confirmed",
+      "sources": [
+        "https://www.nodeseek.com/post-1087293-1",
+        "https://www.nodeseek.com/post-534840-1"
+      ],
+      "note": "社区讨论及常规 NAT 年付款；没有可靠独立黑五 SKU 证据。"
     },
     "radonet": {
-      "state": "historical_review_incomplete",
-      "sources": [],
-      "note": "纳入本轮全源目录与库存验收；历史活动独立身份的公开证据尚不足，不能断言不存在特价。"
+      "state": "no_independent_offer_confirmed",
+      "sources": [
+        "https://radonet.co.uk/index.php/store/japan-yokohama-nuro-biz-vps",
+        "https://radonet.co.uk/index.php/store/japan-yokohama-ucom-biz-vps"
+      ],
+      "note": "可核对公开常规目录，未获得独立促销商品身份；不代表过去无活动。"
     },
     "sa.net": {
-      "state": "historical_review_incomplete",
-      "sources": [],
-      "note": "纳入本轮全源目录与库存验收；历史活动独立身份的公开证据尚不足，不能断言不存在特价。"
+      "state": "identity_incomplete",
+      "sources": [
+        "https://www.nodeseek.com/post-882589-1"
+      ],
+      "note": "RivenCloud 普通年付折扣讨论；没有独立活动身份。"
     },
     "sixtynet": {
-      "state": "historical_review_incomplete",
-      "sources": [],
-      "note": "纳入本轮全源目录与库存验收；历史活动独立身份的公开证据尚不足，不能断言不存在特价。"
+      "state": "identity_incomplete",
+      "sources": [
+        "https://www.nodeseek.com/post-746229-1"
+      ],
+      "note": "Wave 年付和线路升级的社区记录，非独立活动 SKU 证据。"
     },
     "tcscloud": {
-      "state": "historical_review_incomplete",
-      "sources": [],
-      "note": "纳入本轮全源目录与库存验收；历史活动独立身份的公开证据尚不足，不能断言不存在特价。"
+      "state": "coupon_only_found",
+      "sources": [
+        "https://www.nodeseek.com/post-765586-1",
+        "https://www.nodeseek.com/post-1073588-1"
+      ],
+      "note": "SeedNet 常规型号及优惠码线索；不把正常库存恢复认作特价。"
     },
     "yunyoo": {
-      "state": "historical_review_incomplete",
-      "sources": [],
-      "note": "纳入本轮全源目录与库存验收；历史活动独立身份的公开证据尚不足，不能断言不存在特价。"
+      "state": "coupon_only_found",
+      "sources": [
+        "https://vps-craft.com/provider/yunyoo",
+        "https://github.com/upbr/yunyoo"
+      ],
+      "note": "2025黑五和2026新年活动的公开资料为优惠码；无独立 SKU 依据。"
     },
     "zorocloud": {
-      "state": "historical_review_incomplete",
-      "sources": [],
-      "note": "纳入本轮全源目录与库存验收；历史活动独立身份的公开证据尚不足，不能断言不存在特价。"
+      "state": "coupon_only_found",
+      "sources": [
+        "https://vps100.net/?provider=zorocloud&tab=black_friday"
+      ],
+      "note": "第三方活动资料为常规套餐优惠码；未确认独立活动 SKU。"
     },
     "buyvm": {
       "state": "historical_review_incomplete",
-      "sources": [],
-      "note": "纳入本轮全源目录与库存验收；历史活动独立身份的公开证据尚不足，不能断言不存在特价。"
+      "sources": [
+        "https://my.frantech.ca/cart.php"
+      ],
+      "note": "实际官方目录审计已取得商品库存；历史活动搜索未找到充分的独立商品证据，不判定该商家不存在特价。"
     },
     "digitalvirt": {
       "state": "historical_review_incomplete",
-      "sources": [],
-      "note": "纳入本轮全源目录与库存验收；历史活动独立身份的公开证据尚不足，不能断言不存在特价。"
+      "sources": [
+        "https://www.digitalvirt.com/store/jp-vps-lite"
+      ],
+      "note": "实际官方目录审计已取得商品库存；历史活动搜索未找到充分的独立商品证据，不判定该商家不存在特价。"
     },
     "cubecloud": {
       "state": "historical_review_incomplete",
-      "sources": [],
-      "note": "纳入本轮全源目录与库存验收；历史活动独立身份的公开证据尚不足，不能断言不存在特价。"
+      "sources": [
+        "https://www.cubecloud.net/store/lax-lite?language=chinese"
+      ],
+      "note": "实际官方目录审计已取得商品库存；历史活动搜索未找到充分的独立商品证据，不判定该商家不存在特价。"
     },
     "matrixidc": {
-      "state": "historical_review_incomplete",
-      "sources": [],
-      "note": "纳入本轮全源目录与库存验收；历史活动独立身份的公开证据尚不足，不能断言不存在特价。"
+      "state": "confirmed",
+      "sources": [
+        "https://matrixidc.net/compare-plans",
+        "https://matrixidc.net/"
+      ],
+      "note": "Q1/Q2 洛杉矶活动款是独立库存表行；不把全站优惠码算成新 SKU。"
     }
   }
 }
