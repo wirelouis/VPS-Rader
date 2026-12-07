@@ -462,8 +462,19 @@ def structured_spec(raw):
 # reference values, not stock observations. Never overwrite conflicting values.
 _HOSTDARE_REFERENCE={"HDD1":["los-angeles-kvm-vps",140,1,1024,50,500,1000],"HDD2":["los-angeles-kvm-vps",141,2,2048,100,500,2000],"HDD3":["los-angeles-kvm-vps",142,3,4096,200,500,3000],"HDD4":["los-angeles-kvm-vps",143,4,8192,400,500,5000],"HDD5":["los-angeles-kvm-vps",144,5,16384,800,500,10000],"HDD6":["los-angeles-kvm-vps",145,1,1024,200,500,2000],"HDD7":["los-angeles-kvm-vps",146,2,2048,400,500,4000],"HDD8":["los-angeles-kvm-vps",147,3,4096,900,500,8000],"CKVM1":["premium-china-optimized-kvm-vps",74,1,756,35,50,500],"CKVM2":["premium-china-optimized-kvm-vps",75,2,1536,75,60,1000],"CKVM3":["premium-china-optimized-kvm-vps",76,3,4096,150,80,1500],"CKVM4":["premium-china-optimized-kvm-vps",83,4,8192,300,100,2500],"CKVM5":["premium-china-optimized-kvm-vps",84,5,16384,600,100,3500],"CKVM6":["premium-china-optimized-kvm-vps",93,1,756,150,50,500],"CKVM7":["premium-china-optimized-kvm-vps",92,2,1536,300,60,1000],"CKVM8":["premium-china-optimized-kvm-vps",91,3,4096,450,80,1500],"CAMD1":["premium-china-optimized-amd-kvm-vps-usa",177,1,1024,25,50,500],"CAMD2":["premium-china-optimized-amd-kvm-vps-usa",178,2,2048,50,60,1000],"CAMD3":["premium-china-optimized-amd-kvm-vps-usa",179,3,4096,100,80,1500],"CAMD4":["premium-china-optimized-amd-kvm-vps-usa",180,4,8192,200,100,2500],"CAMD5":["premium-china-optimized-amd-kvm-vps-usa",181,5,16384,400,100,3500],"CAMD6":["premium-china-optimized-amd-kvm-vps-usa",182,6,32768,800,100,5500]}
 
+try:
+    RESEARCHED_SPECS=json.loads((Path(__file__).resolve().parent/'data'/'researched-specs.json').read_text())['records']
+except (OSError,ValueError,KeyError,TypeError):
+    RESEARCHED_SPECS={}
+
 def spec_reference(p):
     merchant=p.get('merchant')
+    key=str(p.get('id') or '')
+    ref=RESEARCHED_SPECS.get(key)
+    if ref and key.split(':',1)[0]==merchant and clean(p.get('name')).casefold()==clean(ref.get('name')).casefold():
+        pid=str(p.get('pid') or '')
+        if not re.fullmatch(r'[^:]+:\d+',key) or pid in ('',key.split(':',1)[1]):
+            return structured_spec(ref.get('fields')),ref.get('source','')
     if p.get('kind')=='historical' or ':archive:' in str(p.get('id') or ''):
         return {},''
     if merchant=='ovh' and str(p.get('id') or '').startswith('ovh:official:'):
@@ -491,7 +502,7 @@ def spec_reference(p):
         return {},''
     return dict(cpu=cpu,ram_mb=ram,disk_gb=disk,port_mbps=port,traffic_gb=traffic),f'https://bill.hostdare.com/store/{group}'
 
-def product_specs(p):
+def product_specs(p, *, include_reference=True):
     result=dict(specs_for(str(p.get('name') or ''),str(p.get('specs') or ''),str(p.get('traffic') or '')))
     typed=structured_spec(p.get('spec_structured'))
     # Existing Buhuole NoSLA / VMRack records use exactly three cells:
@@ -517,7 +528,7 @@ def product_specs(p):
         result['traffic_unlimited']=True
     elif typed.get('traffic_gb') and result['traffic_unlimited']:
         result['traffic_unlimited']=False;result['traffic_gb']=None
-    reference,reference_url=spec_reference(p)
+    reference,reference_url=spec_reference(p) if include_reference else ({},'')
     if reference:
         raw=specs_for(str(p.get('name') or ''),str(p.get('specs') or ''),str(p.get('traffic') or ''))
         # A null display may conceal a disagreement between typed and raw data.
@@ -530,6 +541,7 @@ def product_specs(p):
                 if result.get(key) in (None,''):
                     result[key]=v
                     result['reference_url']=reference_url
+                    result.setdefault('reference_fields',[]).append(key)
     # DataWave plan names explicitly encode the transfer allowance, e.g. 4T.
     # Do not extrapolate other hardware or infer a value from the BF code.
     if p.get('merchant')=='datawave' and result['traffic_gb'] is None and not result['traffic_unlimited'] and not p.get('traffic') and not typed.get('traffic_gb'):

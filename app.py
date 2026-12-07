@@ -563,20 +563,23 @@ def product_gaps(rows, engine=None, checks=None):
   elif p.get('inventory_state')=='stale':group='expired_observation'
   else:group='no_valid_stock_signal'
   return {'id':key,'merchant':merchant,'name':p.get('name'),'kind':p.get('kind'),'inventory_state':p.get('inventory_state'),'last_checked':p.get('last_checked'),'last_observed':p.get('last_observed'),'pid':p.get('pid'),'region':p.get('region'),'product_url':public_url(p.get('url'),merchant),'archive_reference':archive,'reason_group':group,'source_bindings':mapped,'source_checks':entries}
- pending=[];missing=[]
+ pending=[];missing=[];assumed=[]
  for p in rows:
   specs=catalog_display.product_specs(p)
   fields=[k for k in ('cpu','ram_mb','disk_gb','bandwidth_mbps') if specs.get(k) is None]
   if specs.get('traffic_gb') is None and not specs.get('traffic_unlimited'):fields.append('traffic_gb')
   if p.get('status') in ('in','out') and not fields:continue
   item=evidence(p)
-  if p.get('status') not in ('in','out'):pending.append(item)
+  if p.get('status') not in ('in','out'):
+   item['availability_policy']=p.get('availability_policy','')
+   pending.append(item)
+   if p.get('availability_policy')=='assumed_out':assumed.append(item)
   if fields:
    # Structured and descriptive input are necessary to distinguish absent
    # source data from a parsing failure. Custom source strings are omitted.
    raw={} if any(x.get('source')=='custom' for x in p.get('sources',[])) else {'specs':str(p.get('specs') or '')[:1800],'traffic':str(p.get('traffic') or '')[:1000],'structured':catalog_display.structured_spec(p.get('spec_structured'))}
    missing.append(dict(item,fields=fields,raw_configuration=raw,parsed_configuration=specs))
- return {'schema_version':2,'pending_total':len(pending),'pending_active':sum(not p['archive_reference'] for p in pending),'pending_historical':sum(p['archive_reference'] for p in pending),'missing_specs_total':len(missing),'pending_by_reason':dict(Counter(p['reason_group'] for p in pending)),'pending_by_merchant':dict(Counter(p['merchant'] for p in pending)),'missing_specs_by_field':dict(Counter(f for p in missing for f in p['fields'])),'pending_products':pending,'missing_specs':missing}
+ return {'schema_version':3,'pending_total':len(pending),'pending_actionable':len(pending)-len(assumed),'assumed_out_total':len(assumed),'assumed_out_products':assumed,'pending_active':sum(not p['archive_reference'] for p in pending),'pending_historical':sum(p['archive_reference'] for p in pending),'missing_specs_total':len(missing),'pending_by_reason':dict(Counter(p['reason_group'] for p in pending)),'pending_by_merchant':dict(Counter(p['merchant'] for p in pending)),'missing_specs_by_field':dict(Counter(f for p in missing for f in p['fields'])),'pending_products':pending,'missing_specs':missing}
 
 def accepts_gzip(header):
  for item in str(header or '').lower().split(','):

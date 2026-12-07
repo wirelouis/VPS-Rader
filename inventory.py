@@ -177,19 +177,28 @@ class Engine:
         self._gate_lock = threading.Lock()
         self._merchant_locks = {}
         self._merchant_due = {}
+        self._merchant_blocked = {}
 
     def merchant_get(self, merchant, url, headers=None, timeout=20, allowed_hosts=None):
         """Serialize public page requests per merchant across all workers; honor Retry-After."""
         with self._gate_lock:
             lock = self._merchant_locks.setdefault(merchant, threading.Lock())
         with lock:
+            blocked=self._merchant_blocked.get(merchant)
+            if blocked and blocked[0]>time.monotonic():
+                raise FetchError(blocked[1],max(1,int(blocked[0]-time.monotonic())))
             if self.stop.wait(max(0, self._merchant_due.get(merchant,0)-time.monotonic())):
                 raise FetchError('monitor stopping')
             try:
                 with self.discovery_slots:
                     return self.client.get(url, headers, timeout=timeout, allowed_hosts=allowed_hosts)
             except Exception as ex:
-                self._merchant_due[merchant] = time.monotonic()+max(env_int('DISCOVERY_GAP',10,6),getattr(ex,'retry',0))
+                retry=getattr(ex,'retry',0)
+                if str(ex)=='HTTP 403':retry=max(900,retry)
+                if str(ex) in ('HTTP 403','HTTP 429','HTTP 503') or retry>60:
+                    self._merchant_blocked[merchant]=(time.monotonic()+max(60,retry),str(ex))
+                    raise FetchError(str(ex),max(60,retry)) from ex
+                self._merchant_due[merchant] = time.monotonic()+max(env_int('DISCOVERY_GAP',10,6),retry)
                 raise
             finally:
                 self._merchant_due[merchant] = max(self._merchant_due.get(merchant,0),time.monotonic()+env_int('DISCOVERY_GAP',10,6))
@@ -476,7 +485,7 @@ class Engine:
         row = catalog_quality.normalize(row)
         if source in ('catalog','official','vmrack','detail','buhuole','cubecloud','ovh','stockping','kunai','ppflight','akile') and (row.get('specs') or row.get('traffic')):
             from catalog_display import product_specs
-            parsed=product_specs(row)
+            parsed=product_specs(row,include_reference=False)
             typed=dict(row.get('spec_structured') or {})
             for k in ('cpu','ram_mb','disk_gb','disk_type','traffic_gb','bandwidth_mbps','traffic_unlimited'):
                 v=parsed.get(k)
@@ -608,6 +617,7 @@ class Engine:
         with self.core.db() as c:
             rows = c.execute('SELECT id,payload FROM products ORDER BY id').fetchall()
             observations = defaultdict(list)
+            bound={r[0] for r in c.execute("SELECT DISTINCT product FROM source_ids WHERE source<>'catalog'")}
             for o in c.execute('SELECT * FROM observations'):
                 observations[o['product']].append(o)
         result=[]
@@ -619,7 +629,16 @@ class Engine:
             latest=max(obs,key=lambda o:(o['received'],o['observed']),default=None)
             last_observed=max((o['observed'] for o in obs),default=0)
             inventory_state=('fresh' if w['status']!='unknown' else 'unavailable') if w else ('check_failed' if latest and latest['status']=='unknown' else 'stale' if latest else 'unverified')
-            p.update(id=r['id'], status=w['status'] if w else 'unknown', observed=w['observed'] if w else 0,
+            # No live identity: use the user's conservative purchase policy
+            # only for special/historical records, never for an HTTP failure.
+            archive=(':archive:' in r['id'] or p.get('kind')=='historical')
+            limited=archive or p.get('kind')=='special'
+            assumed_out=False
+            if not w and limited and not p.get('pid') and r['id'] not in bound and not obs:
+                from discovery import product_link
+                url=p.get('url') or ''
+                assumed_out=not (url and product_link(url,p['merchant'],hosts_for(p['merchant'])))
+            p.update(id=r['id'], availability_policy='assumed_out' if assumed_out else '', status=w['status'] if w else 'unknown', observed=w['observed'] if w else 0,
                      last_observed=last_observed,last_checked=latest['received'] if latest else 0,
                      stock_expires_at=w['observed']+w['ttl']+1 if w else 0,
                      inventory_source=w['source'] if w else '', inventory_source_label=LABELS.get(w['source'],w['source']) if w else '',
@@ -1282,6 +1301,8 @@ class WHMCS(Adapter):
         for m,items in list(queues.items()):
             items.sort(key=lambda x:(self.last_attempt.get(x[2]['id'],0),x[2]['id']))
             stats[m]['candidates']=len(items)
+            if self.next_due.get(m,0)-time.monotonic()>self.gap:
+                queues.pop(m,None);stats[m]['cooldown']=1;continue
             priority=next((x for x in items if x[2]['id'] in watched),None)
             queues[m]=([priority]+[x for x in items if x!=priority][:limit-1]) if priority else items[:limit]
         # Round robin across merchants; a 429/503 skips that merchant for this sweep.
@@ -1315,6 +1336,7 @@ class WHMCS(Adapter):
                     queues.pop(m,None)
 
         for m,s in stats.items():
+            if s['cooldown']:continue
             self.e.health('whmcs.merchant.'+m,'ok' if s['valid'] else 'error' if s['attempted'] else 'standby',f"{s['valid']}/{s['attempted']} 明确库存，{s['candidates']} 候选，{s['errors']} 请求失败")
         if attempted and not count:
             raise ValueError(f'{attempted} 个商品页未取得明确库存；'+('; '.join(errors)[:100] if errors else '页面规则待真实样本验证'))

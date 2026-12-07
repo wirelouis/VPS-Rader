@@ -126,3 +126,42 @@ class GapRepairs(unittest.TestCase):
         self.assertEqual(s['traffic_gb'],2000)
         self.assertEqual(s['bandwidth_mbps'],10000)
         self.assertEqual(catalog_display.product_specs({'traffic':'@ 1TB/月'})['traffic_gb'],1024)
+
+    def test_researched_exact_identity_reference_only(self):
+        p=dict(id='bwh:154',merchant='bwh',pid='154',name='SAKURABOX',status='unknown')
+        s=catalog_display.product_specs(p)
+        self.assertEqual((s['ram_mb'],s['disk_gb'],s['bandwidth_mbps']),(1024,30,1000))
+        self.assertIsNone(catalog_display.product_specs(p,include_reference=False)['bandwidth_mbps'])
+        self.assertIsNone(catalog_display.product_specs(dict(p,pid='155'))['bandwidth_mbps'])
+        self.assertIsNone(catalog_display.product_specs(dict(p,specs='2 vCPU'))['bandwidth_mbps'])
+        self.assertEqual(p['status'],'unknown')
+    def test_missing_limited_identity_policy_never_counts_as_live(self):
+        with tempfile.TemporaryDirectory() as d,patch.object(app,'DB',d+'/test.db'):
+            app.init();e=app.ENGINE;now=int(time.time())
+            row=dict(id='ppflight:archive:policy-test',merchant='ppflight',name='Test limited',kind='historical',pid='',url='')
+            direct=dict(row,id='bwh:987654',merchant='bwh',pid='987654',kind='special',url='https://bandwagonhost.com/cart.php?a=add&pid=987654')
+            with app.db(write=True) as c:
+                e.ingest(c,'catalog',row,row['id'],'unknown',None,now)
+                e.ingest(c,'catalog',direct,direct['id'],'unknown',None,now)
+            products={p['id']:p for p in e.products()}
+            a,b=products[row['id']],products[direct['id']]
+            self.assertEqual(a['availability_policy'],'assumed_out')
+            self.assertEqual(a['status'],'unknown')
+            self.assertEqual(b['availability_policy'],'')
+            gaps=app.product_gaps([a,b],e)
+            self.assertEqual((gaps['pending_total'],gaps['pending_actionable'],gaps['assumed_out_total']),(2,1,1))
+            with app.db(write=True) as c:
+                self.assertEqual(c.execute('SELECT COUNT(*) FROM observations WHERE product=?',(row['id'],)).fetchone()[0],0)
+    def test_access_denial_shared_cooldown(self):
+        class Client:
+            def __init__(self):self.calls=[]
+            def get(self,url,*a,**kw):
+                self.calls.append(url)
+                if 'dmit.io' in url:raise inventory.FetchError('HTTP 403')
+                return (200,{},b'OK',url)
+        client=Client();e=inventory.Engine(app,client)
+        for url in ('https://www.dmit.io/','https://www.dmit.io/cart.php?a=add&pid=179'):
+            with self.assertRaisesRegex(inventory.FetchError,'HTTP 403'):
+                e.merchant_get('dmit',url)
+        self.assertEqual(e.merchant_get('bwh','https://bandwagonhost.com/')[0],200)
+        self.assertEqual(len(client.calls),2)

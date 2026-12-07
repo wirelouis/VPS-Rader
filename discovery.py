@@ -448,7 +448,7 @@ def apply_official_metadata(c,merchant,rows,source,now):
         if p.get('merchant')!=merchant or p.get('kind')=='historical' or ':archive:' in key:continue
         typed=structured_spec(p.get('spec_structured'))
         raw=specs_for(str(p.get('name') or ''),str(p.get('specs') or ''),str(p.get('traffic') or ''))
-        known=product_specs(p)
+        known=product_specs(p,include_reference=False)
         if known.get('traffic_unlimited') or raw.get('traffic_unlimited'):continue
         if any(typed.get(k) not in (None,'',v) or raw.get('bandwidth_mbps' if k=='port_mbps' else k) not in (None,'',v) or known.get('bandwidth_mbps' if k=='port_mbps' else k) not in (None,'',v) for k,v in fields.items()):continue
         updates={k:v for k,v in fields.items() if known.get('bandwidth_mbps' if k=='port_mbps' else k) in (None,'') and typed.get(k) in (None,'')}

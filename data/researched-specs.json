@@ -1,0 +1,617 @@
+{
+  "schema_version": 1,
+  "records": {
+    "bwh:94": {
+      "name": "CN2 GIA-E 10G",
+      "fields": {
+        "port_mbps": 2500
+      },
+      "source": "https://stock.bwg.la/plans/limited",
+      "reviewed_on": "2026-12-07",
+      "level": "community_reference"
+    },
+    "bwh:104": {
+      "name": "OSAKA LE 10G",
+      "fields": {
+        "port_mbps": 1000
+      },
+      "source": "https://stock.bwg.la/plans/limited",
+      "reviewed_on": "2026-12-07",
+      "level": "community_reference"
+    },
+    "bwh:121": {
+      "name": "HK85 LE",
+      "fields": {
+        "port_mbps": 1000
+      },
+      "source": "https://stock.bwg.la/plans/limited",
+      "reviewed_on": "2026-12-07",
+      "level": "community_reference"
+    },
+    "bwh:129": {
+      "name": "THE PLAN",
+      "fields": {
+        "port_mbps": 2500
+      },
+      "source": "https://stock.bwg.la/plans/limited",
+      "reviewed_on": "2026-12-07",
+      "level": "community_reference"
+    },
+    "bwh:130": {
+      "name": "THE CHICKEN",
+      "fields": {
+        "port_mbps": 2500
+      },
+      "source": "https://stock.bwg.la/plans/limited",
+      "reviewed_on": "2026-12-07",
+      "level": "community_reference"
+    },
+    "bwh:131": {
+      "name": "THE PLAN v2",
+      "fields": {
+        "port_mbps": 2500
+      },
+      "source": "https://stock.bwg.la/plans/limited",
+      "reviewed_on": "2026-12-07",
+      "level": "community_reference"
+    },
+    "bwh:132": {
+      "name": "CN2 GIA-E 40G",
+      "fields": {
+        "port_mbps": 2500
+      },
+      "source": "https://stock.bwg.la/plans/limited",
+      "reviewed_on": "2026-12-07",
+      "level": "community_reference"
+    },
+    "bwh:145": {
+      "name": "The DC9 Plan",
+      "fields": {
+        "port_mbps": 1500
+      },
+      "source": "https://stock.bwg.la/plans/limited",
+      "reviewed_on": "2026-12-07",
+      "level": "community_reference"
+    },
+    "bwh:147": {
+      "name": "THE PLAN 2024",
+      "fields": {
+        "port_mbps": 2500
+      },
+      "source": "https://stock.bwg.la/plans/limited",
+      "reviewed_on": "2026-12-07",
+      "level": "community_reference"
+    },
+    "bwh:149": {
+      "name": "The DC6 Plan",
+      "fields": {
+        "port_mbps": 2500
+      },
+      "source": "https://stock.bwg.la/plans/limited",
+      "reviewed_on": "2026-12-07",
+      "level": "community_reference"
+    },
+    "bwh:151": {
+      "name": "MINIBOX",
+      "fields": {
+        "port_mbps": 1000
+      },
+      "source": "https://stock.bwg.la/plans/limited",
+      "reviewed_on": "2026-12-07",
+      "level": "community_reference"
+    },
+    "bwh:152": {
+      "name": "BIGGERBOX",
+      "fields": {
+        "port_mbps": 1000
+      },
+      "source": "https://stock.bwg.la/plans/limited",
+      "reviewed_on": "2026-12-07",
+      "level": "community_reference"
+    },
+    "bwh:153": {
+      "name": "POWERBOX",
+      "fields": {
+        "port_mbps": 1000
+      },
+      "source": "https://stock.bwg.la/plans/limited",
+      "reviewed_on": "2026-12-07",
+      "level": "community_reference"
+    },
+    "bwh:156": {
+      "name": "BIGGERBOX-PRO",
+      "fields": {
+        "port_mbps": 2500
+      },
+      "source": "https://stock.bwg.la/plans/limited",
+      "reviewed_on": "2026-12-07",
+      "level": "community_reference"
+    },
+    "bwh:157": {
+      "name": "MEGABOX-PRO",
+      "fields": {
+        "port_mbps": 2500
+      },
+      "source": "https://stock.bwg.la/plans/limited",
+      "reviewed_on": "2026-12-07",
+      "level": "community_reference"
+    },
+    "bwh:158": {
+      "name": "MINICHICKEN",
+      "fields": {
+        "port_mbps": 1000
+      },
+      "source": "https://stock.bwg.la/plans/limited",
+      "reviewed_on": "2026-12-07",
+      "level": "community_reference"
+    },
+    "bwh:159": {
+      "name": "The Amsterdam Plan",
+      "fields": {
+        "port_mbps": 2500
+      },
+      "source": "https://stock.bwg.la/plans/limited",
+      "reviewed_on": "2026-12-07",
+      "level": "community_reference"
+    },
+    "bwh:162": {
+      "name": "The Tokyo Plan",
+      "fields": {
+        "port_mbps": 2500
+      },
+      "source": "https://stock.bwg.la/plans/limited",
+      "reviewed_on": "2026-12-07",
+      "level": "community_reference"
+    },
+    "bwh:154": {
+      "name": "SAKURABOX",
+      "fields": {
+        "cpu": 1,
+        "ram_mb": 1024,
+        "disk_gb": 30,
+        "port_mbps": 1000,
+        "traffic_gb": 500
+      },
+      "source": "https://stock.bwg.la/plans/limited",
+      "reviewed_on": "2026-12-07",
+      "level": "community_reference"
+    },
+    "dmit:182": {
+      "name": "LAX.Pro.PalmSpring",
+      "fields": {
+        "port_mbps": 2000
+      },
+      "source": "https://www.nodeseek.com/post-306945-1",
+      "reviewed_on": "2026-12-07",
+      "level": "community_reference"
+    },
+    "dmit:186": {
+      "name": "LAX.Pro.MALIBU",
+      "fields": {
+        "port_mbps": 1000
+      },
+      "source": "https://www.nodeseek.com/post-306945-1",
+      "reviewed_on": "2026-12-07",
+      "level": "community_reference"
+    },
+    "dmit:188": {
+      "name": "LAX.EB.WEE",
+      "fields": {
+        "port_mbps": 1000
+      },
+      "source": "https://www.nodeseek.com/post-245168-1",
+      "reviewed_on": "2026-12-07",
+      "level": "community_reference"
+    },
+    "ppflight:archive:glide-s-founder": {
+      "name": "GLIDE S Founder",
+      "fields": {
+        "cpu": 1,
+        "ram_mb": 512,
+        "disk_gb": 10,
+        "port_mbps": 300
+      },
+      "source": "https://www.nodeseek.com/post-1099297-1",
+      "reviewed_on": "2026-12-07",
+      "level": "community_reference"
+    },
+    "ppflight:archive:global-l1": {
+      "name": "GLOBAL L1",
+      "fields": {
+        "cpu": 2,
+        "ram_mb": 4096,
+        "disk_gb": 60,
+        "port_mbps": 2000,
+        "traffic_gb": 10000
+      },
+      "source": "https://www.nodeseek.com/post-1099297-1",
+      "reviewed_on": "2026-12-07",
+      "level": "community_reference"
+    },
+    "ppflight:archive:global-m1": {
+      "name": "GLOBAL M1",
+      "fields": {
+        "cpu": 2,
+        "ram_mb": 2048,
+        "disk_gb": 40,
+        "port_mbps": 1000,
+        "traffic_gb": 5000
+      },
+      "source": "https://www.nodeseek.com/post-1099297-1",
+      "reviewed_on": "2026-12-07",
+      "level": "community_reference"
+    },
+    "ppflight:archive:global-max": {
+      "name": "GLOBAL MAX",
+      "fields": {
+        "cpu": 8,
+        "ram_mb": 16384,
+        "disk_gb": 200,
+        "port_mbps": 2000
+      },
+      "source": "https://www.nodeseek.com/post-1099297-1",
+      "reviewed_on": "2026-12-07",
+      "level": "community_reference"
+    },
+    "ppflight:archive:global-s-founder": {
+      "name": "GLOBAL S Founder",
+      "fields": {
+        "cpu": 1,
+        "ram_mb": 1024,
+        "disk_gb": 20,
+        "port_mbps": 1000,
+        "traffic_gb": 3000
+      },
+      "source": "https://www.nodeseek.com/post-1099297-1",
+      "reviewed_on": "2026-12-07",
+      "level": "community_reference"
+    },
+    "ppflight:archive:global-s1": {
+      "name": "GLOBAL S1",
+      "fields": {
+        "cpu": 1,
+        "ram_mb": 1024,
+        "disk_gb": 20,
+        "port_mbps": 1000,
+        "traffic_gb": 3000
+      },
+      "source": "https://www.nodeseek.com/post-1099297-1",
+      "reviewed_on": "2026-12-07",
+      "level": "community_reference"
+    },
+    "ppflight:archive:global-xl": {
+      "name": "GLOBAL XL",
+      "fields": {
+        "cpu": 4,
+        "ram_mb": 8192,
+        "disk_gb": 100,
+        "port_mbps": 2000,
+        "traffic_gb": 20000
+      },
+      "source": "https://www.nodeseek.com/post-1099297-1",
+      "reviewed_on": "2026-12-07",
+      "level": "community_reference"
+    },
+    "ppflight:archive:lift-l1": {
+      "name": "LIFT L1",
+      "fields": {
+        "cpu": 2,
+        "ram_mb": 4096,
+        "disk_gb": 20,
+        "port_mbps": 400,
+        "traffic_gb": 1800
+      },
+      "source": "https://www.nodeseek.com/post-1099297-1",
+      "reviewed_on": "2026-12-07",
+      "level": "community_reference"
+    },
+    "ppflight:archive:lift-l2": {
+      "name": "LIFT L2",
+      "fields": {
+        "cpu": 2,
+        "ram_mb": 2048,
+        "disk_gb": 20,
+        "port_mbps": 400,
+        "traffic_gb": 1800
+      },
+      "source": "https://www.nodeseek.com/post-1099297-1",
+      "reviewed_on": "2026-12-07",
+      "level": "community_reference"
+    },
+    "ppflight:archive:lift-l3": {
+      "name": "LIFT L3",
+      "fields": {
+        "cpu": 2,
+        "ram_mb": 2048,
+        "disk_gb": 20,
+        "port_mbps": 400,
+        "traffic_gb": 1800
+      },
+      "source": "https://www.nodeseek.com/post-1099297-1",
+      "reviewed_on": "2026-12-07",
+      "level": "community_reference"
+    },
+    "ppflight:archive:lift-m1": {
+      "name": "LIFT M1",
+      "fields": {
+        "cpu": 1,
+        "ram_mb": 2048,
+        "disk_gb": 20,
+        "port_mbps": 350,
+        "traffic_gb": 1200
+      },
+      "source": "https://www.nodeseek.com/post-1099297-1",
+      "reviewed_on": "2026-12-07",
+      "level": "community_reference"
+    },
+    "ppflight:archive:lift-m2": {
+      "name": "LIFT M2",
+      "fields": {
+        "cpu": 1,
+        "ram_mb": 2048,
+        "disk_gb": 20,
+        "port_mbps": 350,
+        "traffic_gb": 1200
+      },
+      "source": "https://www.nodeseek.com/post-1099297-1",
+      "reviewed_on": "2026-12-07",
+      "level": "community_reference"
+    },
+    "ppflight:upstream:ppf:US.LAX02 LIFT M2": {
+      "name": "US.LAX02 LIFT M2",
+      "fields": {
+        "cpu": 1,
+        "ram_mb": 2048,
+        "disk_gb": 20,
+        "port_mbps": 350,
+        "traffic_gb": 1200
+      },
+      "source": "https://www.nodeseek.com/post-1099297-1",
+      "reviewed_on": "2026-12-07",
+      "level": "community_reference"
+    },
+    "ppflight:archive:lift-m3": {
+      "name": "LIFT M3",
+      "fields": {
+        "cpu": 1,
+        "ram_mb": 2048,
+        "disk_gb": 20,
+        "port_mbps": 350,
+        "traffic_gb": 1200
+      },
+      "source": "https://www.nodeseek.com/post-1099297-1",
+      "reviewed_on": "2026-12-07",
+      "level": "community_reference"
+    },
+    "ppflight:archive:lift-max1": {
+      "name": "LIFT MAX1",
+      "fields": {
+        "cpu": 4,
+        "ram_mb": 8192,
+        "disk_gb": 90,
+        "port_mbps": 500,
+        "traffic_gb": 4500
+      },
+      "source": "https://www.nodeseek.com/post-1099297-1",
+      "reviewed_on": "2026-12-07",
+      "level": "community_reference"
+    },
+    "ppflight:archive:lift-minimo": {
+      "name": "LIFT MINIMO",
+      "fields": {
+        "cpu": 1,
+        "ram_mb": 1024,
+        "disk_gb": 10,
+        "port_mbps": 300,
+        "traffic_gb": 1000
+      },
+      "source": "https://www.nodeseek.com/post-1099297-1",
+      "reviewed_on": "2026-12-07",
+      "level": "community_reference"
+    },
+    "ppflight:archive:lift-minimo2": {
+      "name": "LIFT MINIMO2",
+      "fields": {
+        "cpu": 1,
+        "ram_mb": 1024,
+        "disk_gb": 10,
+        "port_mbps": 300,
+        "traffic_gb": 1000
+      },
+      "source": "https://www.nodeseek.com/post-1099297-1",
+      "reviewed_on": "2026-12-07",
+      "level": "community_reference"
+    },
+    "ppflight:archive:lift-s-founder": {
+      "name": "LIFT S Founder",
+      "fields": {
+        "cpu": 1,
+        "ram_mb": 1024,
+        "disk_gb": 10,
+        "port_mbps": 300,
+        "traffic_gb": 700
+      },
+      "source": "https://www.nodeseek.com/post-1099297-1",
+      "reviewed_on": "2026-12-07",
+      "level": "community_reference"
+    },
+    "ppflight:archive:lift-s1": {
+      "name": "LIFT S1",
+      "fields": {
+        "cpu": 1,
+        "ram_mb": 1024,
+        "disk_gb": 10,
+        "port_mbps": 300,
+        "traffic_gb": 700
+      },
+      "source": "https://www.nodeseek.com/post-1099297-1",
+      "reviewed_on": "2026-12-07",
+      "level": "community_reference"
+    },
+    "ppflight:archive:lift-s2": {
+      "name": "LIFT S2",
+      "fields": {
+        "cpu": 1,
+        "ram_mb": 768,
+        "disk_gb": 10,
+        "port_mbps": 300,
+        "traffic_gb": 500
+      },
+      "source": "https://www.nodeseek.com/post-1072795-1",
+      "reviewed_on": "2026-12-07",
+      "level": "community_reference"
+    },
+    "ppflight:upstream:ppf:US.LAX02 LIFT S2": {
+      "name": "US.LAX02 LIFT S2",
+      "fields": {
+        "cpu": 1,
+        "ram_mb": 768,
+        "disk_gb": 10,
+        "port_mbps": 300,
+        "traffic_gb": 500
+      },
+      "source": "https://www.nodeseek.com/post-1072795-1",
+      "reviewed_on": "2026-12-07",
+      "level": "community_reference"
+    },
+    "ppflight:archive:lift-s2+": {
+      "name": "LIFT S2+",
+      "fields": {
+        "cpu": 1,
+        "ram_mb": 1024,
+        "port_mbps": 300,
+        "traffic_gb": 800
+      },
+      "source": "https://www.nodeseek.com/post-1099297-1",
+      "reviewed_on": "2026-12-07",
+      "level": "community_reference"
+    },
+    "ppflight:upstream:ppf:US.LAX02 LIFT S2+": {
+      "name": "US.LAX02 LIFT S2+",
+      "fields": {
+        "cpu": 1,
+        "ram_mb": 1024,
+        "port_mbps": 300,
+        "traffic_gb": 800
+      },
+      "source": "https://www.nodeseek.com/post-1099297-1",
+      "reviewed_on": "2026-12-07",
+      "level": "community_reference"
+    },
+    "ppflight:archive:lift-s3": {
+      "name": "LIFT S3",
+      "fields": {
+        "cpu": 1,
+        "ram_mb": 768,
+        "disk_gb": 10,
+        "port_mbps": 300,
+        "traffic_gb": 500
+      },
+      "source": "https://www.nodeseek.com/post-1099297-1",
+      "reviewed_on": "2026-12-07",
+      "level": "community_reference"
+    },
+    "ppflight:archive:lift-s3+": {
+      "name": "LIFT S3+",
+      "fields": {
+        "cpu": 1,
+        "ram_mb": 1024,
+        "disk_gb": 10,
+        "port_mbps": 300,
+        "traffic_gb": 800
+      },
+      "source": "https://www.nodeseek.com/post-1099297-1",
+      "reviewed_on": "2026-12-07",
+      "level": "community_reference"
+    },
+    "ppflight:archive:lift-xl1": {
+      "name": "LIFT XL1",
+      "fields": {
+        "cpu": 4,
+        "ram_mb": 4096,
+        "disk_gb": 60,
+        "port_mbps": 500,
+        "traffic_gb": 3000
+      },
+      "source": "https://www.nodeseek.com/post-1099297-1",
+      "reviewed_on": "2026-12-07",
+      "level": "community_reference"
+    },
+    "ppflight:archive:lift-xl2": {
+      "name": "LIFT XL2",
+      "fields": {
+        "cpu": 4,
+        "ram_mb": 3072,
+        "port_mbps": 500,
+        "traffic_gb": 3000
+      },
+      "source": "https://www.nodeseek.com/post-1099297-1",
+      "reviewed_on": "2026-12-07",
+      "level": "community_reference"
+    },
+    "ppflight:upstream:ppf:US.LAX02 LIFT XL2": {
+      "name": "US.LAX02 LIFT XL2",
+      "fields": {
+        "cpu": 4,
+        "ram_mb": 3072,
+        "port_mbps": 500,
+        "traffic_gb": 3000
+      },
+      "source": "https://www.nodeseek.com/post-1099297-1",
+      "reviewed_on": "2026-12-07",
+      "level": "community_reference"
+    },
+    "ppflight:archive:lift-xl3": {
+      "name": "LIFT XL3",
+      "fields": {
+        "cpu": 4,
+        "ram_mb": 3072,
+        "disk_gb": 60,
+        "port_mbps": 500,
+        "traffic_gb": 3000
+      },
+      "source": "https://www.nodeseek.com/post-1099297-1",
+      "reviewed_on": "2026-12-07",
+      "level": "community_reference"
+    },
+    "ppflight:upstream:ppf:US.LAX02 GLOBAL S2": {
+      "name": "US.LAX02 GLOBAL S2",
+      "fields": {
+        "cpu": 1,
+        "ram_mb": 1024,
+        "disk_gb": 20,
+        "port_mbps": 1000,
+        "traffic_gb": 3000
+      },
+      "source": "https://www.nodeseek.com/post-1099297-1",
+      "reviewed_on": "2026-12-07",
+      "level": "community_reference"
+    },
+    "ppflight:upstream:ppf:US.LAX02 GLOBAL M2": {
+      "name": "US.LAX02 GLOBAL M2",
+      "fields": {
+        "cpu": 2,
+        "ram_mb": 2048,
+        "disk_gb": 40,
+        "port_mbps": 1000,
+        "traffic_gb": 5000
+      },
+      "source": "https://www.nodeseek.com/post-1099297-1",
+      "reviewed_on": "2026-12-07",
+      "level": "community_reference"
+    },
+    "ppflight:upstream:ppf:US.LAX02 GLOBAL L2": {
+      "name": "US.LAX02 GLOBAL L2",
+      "fields": {
+        "cpu": 2,
+        "ram_mb": 4096,
+        "disk_gb": 60,
+        "port_mbps": 2000,
+        "traffic_gb": 10000
+      },
+      "source": "https://www.nodeseek.com/post-1099297-1",
+      "reviewed_on": "2026-12-07",
+      "level": "community_reference"
+    }
+  }
+}

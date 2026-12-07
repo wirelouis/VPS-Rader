@@ -190,3 +190,6 @@ DediOne 详情页：仅精确商品 slug 跳转到同一商家、完整套餐名
 仅对 HostDare 官方商品路径/PID 与名称精确匹配的 22 款套餐，以及 OVH 2027 VPS-1 至 VPS-4 在 SG/AU/YNM 的全速月流量使用官方目录参考；参考值不代表库存，不覆盖已有冲突配置。OVH 旧款及历史套餐未作推断。解析结果附 `reference_url`。SpartanHost 的明确位置式配置和速率单位、DediOne 的 Unmetered Monthly Transfer 通过解析修复。
 
 V.PS 每小时读取官方地点页，仅按订单 ID 更新现有商品的缺失配置；SpartanHost 公开介绍页也按确切 PID/已验证别名补全。既不从介绍页读取库存，也不生成新商品。字段来源保存在 `spec_metadata`，已有配置不一致时跳过。
+
+### 公开资料补全与限量档案
+`data/researched-specs.json` 收录人工查证的精确 SKU 与公开出处（不含库存、价格或推广链接）。只补显示字段，不覆盖冲突、不产生库存事件；未查证字段不展示。已知限量/历史款若无 PID、无精确订购入口、无实时来源绑定且从未有库存观测，页面按默认缺货处理。库存 API 保留 unknown，诊断 `pending_total` 保留全部原始未确认数，`pending_actionable` 与 `assumed_out_total` 单独统计；实测库存与补货通知不使用默认缺货。403/429/503 进入跨采集器共享冷却，避免反复请求被拒站点；403 默认冷却至少15分钟，不绕过站点限制。
