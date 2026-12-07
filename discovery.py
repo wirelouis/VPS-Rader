@@ -290,7 +290,7 @@ def nosla_rows(html,base,hosts):
         st=next(iter(signals)) if len(signals)==1 else 'unknown'
         vals=dict(fields)
         specs=' / '.join(k+': '+v for k,v in fields if k not in ('位置','地区','地區','流量','带宽','頻寬'))
-        traffic=' / '.join(v for k,v in fields if k in ('流量','带宽','頻寬'))
+        traffic=' / '.join(k+': '+v for k,v in fields if k in ('流量','带宽','頻寬'))
         url=urllib.parse.urlunsplit(('https',u.netloc,u.path,urllib.parse.urlencode({'group_id':q['group_id'],**({'package_id':pkg} if pkg else {})}),''))
         # Billing option prices are not a single canonical price when several cycles exist.
         item=dict(id=key,merchant='nosla',pid='',name=name,region=vals.get('位置') or vals.get('地区') or vals.get('地區') or '',price='',specs=specs,traffic=traffic,kind='unclassified',source=base,url=url,note='Official Blesta package group; explicit package-level stock signal only.')
@@ -361,7 +361,7 @@ class OfficialStore(Adapter):
                         # A stale or absent stock signal only updates the catalogue. It never alerts.
                         if state=='unknown' or ts is None:
                             self.e.ingest(c,'catalog',item,item['id'],'unknown',None,now,notify=False,record_quote=True)
-                            if ts is not None and self.entry['adapter'] in ('whmcs','table'):
+                            if ts is not None and (self.entry['adapter'] in ('whmcs','table') or self.merchant in ('nosla','lightlayer')):
                                 key=item['id']
                                 if key not in pending_unknown or ts>=pending_unknown[key][1]:
                                     pending_unknown[key]=(item,ts)
