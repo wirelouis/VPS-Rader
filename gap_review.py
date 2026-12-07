@@ -5,6 +5,7 @@ low-frequency supplemental source. Products with fresh aggregate stock are never
 """
 import json
 import logging
+import radar_time as rt
 import re
 import time
 import urllib.parse
@@ -195,14 +196,15 @@ class GapReview(Adapter):
         self.last={};self.detail_next=set()
     def loop(self):
         while not self.e.stop.is_set():
+            self.begin_cycle(self.health_name)
             try:
                 count,detail=self.snapshot()
-                self.e.health(self.health_name,'ok' if count else 'standby',detail)
+                result='ok' if count else 'standby';self.e.health(self.health_name,result,detail)
                 delay=self.interval
             except Exception as ex:
                 self.e.health(self.health_name,'error',fetch_error_detail(ex))
-                delay=max(self.interval,getattr(ex,'retry',0))
-            self.e.stop.wait(delay)
+                result='error';delay=max(self.interval,getattr(ex,'retry',0))
+            self.finish_cycle(result,delay if result=='error' else None,self.health_name)
     def candidates(self):
         from discovery import product_link
         now=int(time.time())
@@ -238,7 +240,7 @@ class GapReview(Adapter):
         groups=defaultdict(list)
         for p,link,url,group in candidates:groups[group or url].append((p,link,url,group))
         now=int(time.time());mono=time.monotonic();valid=0;attempted=0
-        due=sorted((url for url in groups if mono-self.last.get(url,-1e10)>=(86400 if all(x[0].get('status')=='archived' for x in groups[url]) else self.interval)),key=lambda u:self.last.get(u,-1e10))
+        due=sorted((url for url in groups if mono-self.last.get(url,-1e10)>=(rt.ARCHIVE_INTERVAL_S if all(x[0].get('status')=='archived' for x in groups[url]) else self.interval)),key=lambda u:self.last.get(u,-1e10))
         for request in due[:BATCH]:
             if self.e.stop.is_set():break
             self.last[request]=time.monotonic();attempted+=1
