@@ -10,7 +10,7 @@ from types import MappingProxyType
 INTEGER_SETTINGS = {
     'POLL_INTERVAL': (30, 15), 'OBSERVATION_TTL': (120, 1),
     'KUNAI_INTERVAL': (60, 30), 'PPFLIGHT_INTERVAL': (30, 30),
-    'DMITEA_INTERVAL': (120,120), 'DMITQIXI_INTERVAL': (120,120), 'DMITDING_INTERVAL': (180,180), 'WHMCS_INTERVAL': (180, 60), 'WHMCS_REQUEST_GAP': (6, 6),
+    'DMITQIXI_INTERVAL': (300,300), 'DMITDING_INTERVAL': (300,300), 'WHMCS_INTERVAL': (180, 60), 'WHMCS_REQUEST_GAP': (6, 6),
     'WHMCS_MAX_PER_MERCHANT': (4, 1), 'VMRACK_INTERVAL': (120, 60),
     'CONFIRM_GAP': (20, 3), 'RESTOCK_COOLDOWN': (20, 0),
     'DISCOVERY_INTERVAL': (300, 180), 'DISCOVERY_GAP': (10, 6),
@@ -21,7 +21,7 @@ INTEGER_SETTINGS = {
     'AKILE_INTERVAL': (60, 30), 'CUBECLOUD_INTERVAL': (180, 120),
 }
 BOOLEAN_SETTINGS = {k+'_ENABLED': k not in ('BUHUOLE','SPACEVPS')
-                    for k in ('STOCKPING','KUNAI','SSE','PPFLIGHT','WHMCS','DMITEA','DMITQIXI','DMITDING',
+                    for k in ('STOCKPING','KUNAI','SSE','PPFLIGHT','WHMCS','DMITQIXI','DMITDING',
                               'VMRACK','DISCOVERY','OVH','BUHUOLE','SPACEVPS',
                               'AKILE','CUBECLOUD')}
 API_DEFAULTS = {
@@ -36,7 +36,6 @@ METADATA_INTERVAL = 3600
 # id -> (short label, detailed label, priority, interval setting, cadence)
 # Discovery/catalogue-only records never count as valid stock observations.
 SOURCE_ROWS = (
-    ('dmitea','DMITea','DMITea · 特价观测',350,'DMITEA_INTERVAL','fast'),
     ('dmitqixi','大鸟库存','大鸟库存 · 特价观测',340,'DMITQIXI_INTERVAL','fast'),
     ('dmitding','VPS叮','VPS叮 · 特价观测',330,'DMITDING_INTERVAL','fast'),
     ('stockping','StockPing','StockPing',300,'POLL_INTERVAL','fast'),
@@ -64,7 +63,7 @@ PRIORITY = {k:v['priority'] for k,v in SOURCES.items() if v['cadence']!='metadat
 LABELS = {k:v['label'] for k,v in SOURCES.items()}
 LOW_FREQUENCY = frozenset(k for k,v in SOURCES.items() if v['cadence']=='slow')
 AGGREGATES = frozenset(('stockping','kunai'))
-DMIT_SPECIAL_SOURCES=frozenset(('dmitea','dmitqixi','dmitding'))
+DMIT_SPECIAL_SOURCES=frozenset(('dmitqixi','dmitding'))
 DIRECT_STOCK_SOURCES = frozenset(('official','detail','whmcs','custom'))
 PUBLIC_SOURCES = frozenset(SOURCES)-{'custom'}
 PUBLIC_HEALTH_PREFIXES = PUBLIC_SOURCES-{'catalog','detail'}|{'details'}

@@ -1,5 +1,6 @@
 """Bounded public third-party DMIT snapshots; never fetch merchant checkout URLs."""
 import datetime as dt
+import json
 import re
 import time
 import urllib.parse
@@ -9,27 +10,10 @@ from discovery import Tree, CHALLENGE
 from radar_contract import resolve_alias
 
 SOURCES={
-    'dmitea':('https://stock.dmitea.com/',900),
     'dmitqixi':('https://stock.qixi.me/?region=special',900),
-    'dmitding':('https://vpsding.com/dmit/',360),
+    'dmitding':('https://vpsding.com/dmit/',900),
 }
-# Public labels are separately pinned to reviewed official identity. Hashes are
-# DMITea identifiers, not merchant PIDs. Never bind a similar-looking new SKU.
-SPECIAL={
- '587bce30':('183','洛杉矶 Pro Wee'),
- '55cda562':('186','洛杉矶 Pro Malibu'),
- 'c7705eb8':('182','洛杉矶 Pro PalmSpring'),
- 'c82a043c':('181','洛杉矶 Pro Irvine'),
- 'f2312182':('217','香港 Pro 旺角'),
- '0f8c3567':('233','香港 Pro 荃湾'),
- '6e4276bb':('178','香港 Pro 维多利亚'),
- '73b3893d':('187','香港 Pro 落马洲'),
- 'e5d0d409':('179','日本 Pro 品川'),
- '3314d516':('231','洛杉矶 EB Intro'),
- '73372a5d':('188','洛杉矶 EB Wee'),
- '9ca69fff':('218','洛杉矶 EB Corona'),
- 'a20d0092':('219','洛杉矶 EB Fontana'),
-}
+# Exact merchant PIDs and reviewed model names; PID 209 belongs to the aggregate.
 NAMES={'183':'LAX.Pro.WEE','186':'LAX.Pro.MALIBU','182':'LAX.Pro.PalmSpring',
  '181':'LAX.Pro.Irvine','217':'HKG.Pro.MongKok','233':'HKG.Pro.Tsuenwan',
  '178':'HKG.Pro.Victoria','187':'HKG.Pro.Lokmachau','179':'TYO.Pro.Shinagawa',
@@ -84,24 +68,13 @@ def parse(source,html):
     entries=list(rows(html))
     snapshot=ding_snapshot_time(html,entries) if source=='dmitding' else None
     for row,cells,values in entries:
-        if source=='dmitea':
-            if len(values)<4:continue
-            m=re.search(r'\bPID\s*[:：]\s*([a-zA-Z0-9_-]+)',values[0])
-            if not m or m.group(1) not in SPECIAL:continue
-            uid=m.group(1);pid,label=SPECIAL[uid]
-            if not values[0].casefold().startswith(label.casefold()+'-') and not values[0].casefold().startswith(label.casefold()+' '):continue
-            st=state(values[1]);ts=stamp(values[3])
-        else:
-            pid=official_pid(row)
-            if pid not in NAMES:continue
-            uid=pid
-            # Match an exact model cell or its first line, not substring.
-            if not any(re.search(r'(?<![\w.])'+re.escape(NAMES[pid])+r'(?![\w.])',v,re.I) for v in values):continue
-            states={state(v) for v in values}-{'unknown'}
-            st=next(iter(states)) if len(states)==1 else 'unknown'
-            # Neither a page footer nor relative "just now" is an item clock.
-            # Use only an explicit product-cell time. Otherwise catalogue only.
-            ts=next((t for t in (stamp(v) for v in values) if t),None) or snapshot
+        pid=official_pid(row)
+        if pid not in NAMES:continue
+        uid=pid
+        if not any(re.search(r'(?<![\w.])'+re.escape(NAMES[pid])+r'(?![\w.])',v,re.I) for v in values):continue
+        states={state(v) for v in values}-{'unknown'}
+        st=next(iter(states)) if len(states)==1 else 'unknown'
+        ts=next((t for t in (stamp(v) for v in values) if t),None) or snapshot
         item=(pid,uid,st,ts)
         if pid in out and out[pid]!=item:conflicts.add(pid)
         out[pid]=item
@@ -109,9 +82,10 @@ def parse(source,html):
 
 class DmitSpecial(Adapter):
     def __init__(self,e,name):
-        super().__init__(e,name,env_int({'dmitea':'DMITEA_INTERVAL','dmitqixi':'DMITQIXI_INTERVAL','dmitding':'DMITDING_INTERVAL'}[name]))
+        super().__init__(e,name,env_int({'dmitqixi':'DMITQIXI_INTERVAL','dmitding':'DMITDING_INTERVAL'}[name]))
         self.url,self.ttl=SOURCES[name];self.host=urllib.parse.urlsplit(self.url).hostname
         self.robots_until=0
+        self.last_report={}
     def robots(self):
         if time.monotonic()<self.robots_until:return
         from inventory import UA
@@ -141,17 +115,28 @@ class DmitSpecial(Adapter):
         if code!=200:raise ValueError('unexpected source response')
         parsed=parse(self.name,body.decode('utf-8','replace'))
         if not parsed:raise ValueError('no exact special product rows')
-        candidates=self.candidates();now=int(time.time());matched=valid=0
+        candidates=self.candidates();now=int(time.time());matched=valid=reference=0
+        ids=[]
         with self.e.core.db(write=True) as c:
             for pid,uid,st,ts in parsed:
                 p=candidates.get(pid)
                 if not p or model(p['name'])!=model(NAMES[pid]):continue
                 matched+=1
-                if st not in ('in','out') or not fresh(ts,now,self.ttl):
-                    self.e.check_product(c,p['id'],self.name,'missing_observation_time' if ts is None else 'expired_observation' if st in ('in','out') else 'no_explicit_stock_signal',now,ts)
+                if st not in ('in','out'):
+                    self.e.check_product(c,p['id'],self.name,'no_explicit_stock_signal',now,ts)
                     continue
-                self.e.ingest(c,self.name,p,uid,st,ts,now,ttl=self.ttl,record_quote=False,time_basis='source_snapshot' if self.name=='dmitding' else 'product_observation')
-                valid+=1
-        if not matched:raise ValueError('no matching special product identity')
-        if not valid:raise ValueError(f'{matched} 个匹配，缺少有效库存时间或库存信号')
-        return f'{matched} 个匹配；{valid} 个有效库存；{matched-valid} 个仅目录或过期（非实时）'
+                if ts is not None and ts>now+5:
+                    self.e.check_product(c,p['id'],self.name,'future_observation',now,ts);continue
+                if fresh(ts,now,self.ttl):
+                    self.e.ingest(c,self.name,p,uid,st,ts,now,ttl=self.ttl,record_quote=False,time_basis='source_snapshot' if self.name=='dmitding' else 'product_observation')
+                    valid+=1
+                else:
+                    # No upstream timestamp (or an old one): record an explicit
+                    # reference state, never create a verified observation.
+                    self.e.check_product(c,p['id'],self.name,'reference_stock',now,ts)
+                    reference+=1
+                self.e.reference_stock(c,p,self.name,st,ts,now,verified=fresh(ts,now,self.ttl))
+                ids.append(pid)
+        self.last_report={'matched':matched,'strict':valid,'reference':reference,'pids':sorted(ids)}
+        if not matched or not ids:raise ValueError('no matching explicit special stock state')
+        return f'{matched} 个匹配；{valid} 个有效库存；{reference} 个第三方参考状态'

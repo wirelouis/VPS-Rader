@@ -399,6 +399,8 @@ class Engine:
     def init(self,connection=None):
         with (nullcontext(connection) if connection is not None else self.core.db(write=True)) as c:
             radar_db.statements(c,'''
+            CREATE TABLE IF NOT EXISTS dmit_reference_stock(product TEXT NOT NULL,source TEXT NOT NULL,status TEXT NOT NULL,upstream_at INTEGER,received_at INTEGER NOT NULL,changed_at INTEGER NOT NULL,PRIMARY KEY(product,source));
+            CREATE TABLE IF NOT EXISTS dmit_reference_alerts(product TEXT PRIMARY KEY,active INTEGER NOT NULL,changed_at INTEGER NOT NULL);
             CREATE TABLE IF NOT EXISTS observations(
               product TEXT NOT NULL, source TEXT NOT NULL, status TEXT NOT NULL,
               observed INTEGER NOT NULL, received INTEGER NOT NULL, ttl INTEGER NOT NULL,
@@ -465,8 +467,8 @@ class Engine:
             self.migrate_dmit_special(c)
             # Retire only live direct DMIT claims; historical events and prices survive.
             for table in ('observations','pending','product_checks','observation_clock'):
-                c.execute(f"DELETE FROM {table} WHERE source IN ('dmitpid','official','detail','whmcs','gap','custom') AND product IN (SELECT id FROM products WHERE json_extract(payload,'$.merchant')='dmit')")
-            c.execute("DELETE FROM source_health WHERE name IN ('dmitpid.snapshot','gap.dmit','official.dmit','details.dmit','whmcs.merchant.dmit')")
+                c.execute(f"DELETE FROM {table} WHERE source IN ('dmitpid','dmitea','official','detail','whmcs','gap','custom') AND product IN (SELECT id FROM products WHERE json_extract(payload,'$.merchant')='dmit')")
+            c.execute("DELETE FROM source_health WHERE name IN ('dmitpid.snapshot','dmitea.snapshot','gap.dmit','official.dmit','details.dmit','whmcs.merchant.dmit')")
             from gap_review import reconcile_exact_catalogue
             reconcile_exact_catalogue(self,c,rt.now_s())
             self.migrate_lifecycle(c,rt.now_s())
@@ -688,7 +690,7 @@ class Engine:
         return {'transport':transport,'contracts':contracts,
                 'switches':{k:env_bool(k,default) for k,default in (
                     ('STOCKPING_ENABLED',True),('KUNAI_ENABLED',True),('SSE_ENABLED',True),('PPFLIGHT_ENABLED',True),
-                    ('WHMCS_ENABLED',True),('DMITEA_ENABLED',True),('DMITQIXI_ENABLED',True),('DMITDING_ENABLED',True),('VMRACK_ENABLED',True),('BUHUOLE_ENABLED',False),('DISCOVERY_ENABLED',True),('SPACEVPS_ENABLED',False),('OVH_ENABLED',True),('CUBECLOUD_ENABLED',True),('AKILE_ENABLED',True))},
+                    ('WHMCS_ENABLED',True),('DMITQIXI_ENABLED',True),('DMITDING_ENABLED',True),('VMRACK_ENABLED',True),('BUHUOLE_ENABLED',False),('DISCOVERY_ENABLED',True),('SPACEVPS_ENABLED',False),('OVH_ENABLED',True),('CUBECLOUD_ENABLED',True),('AKILE_ENABLED',True))},
                 'observation_ttl_s':self.ttl,'poll_interval_s':self.core.INTERVAL}
 
     def get_cursor(self, name):
@@ -718,6 +720,12 @@ class Engine:
     def move_stock_reference(c,origin,target):
         c.execute('INSERT OR IGNORE INTO sales_lifecycle_history SELECT ?,kind,ts,reason,evidence FROM sales_lifecycle_history WHERE product=?',(target,origin))
         c.execute('DELETE FROM sales_lifecycle_history WHERE product=?',(origin,))
+        for r in c.execute('SELECT * FROM dmit_reference_stock WHERE product=?',(origin,)).fetchall():
+            c.execute('INSERT INTO dmit_reference_stock VALUES(?,?,?,?,?,?) ON CONFLICT(product,source) DO UPDATE SET status=excluded.status,upstream_at=excluded.upstream_at,received_at=excluded.received_at,changed_at=excluded.changed_at WHERE excluded.received_at>dmit_reference_stock.received_at',(target,r['source'],r['status'],r['upstream_at'],r['received_at'],r['changed_at']))
+        c.execute('DELETE FROM dmit_reference_stock WHERE product=?',(origin,))
+        for r in c.execute('SELECT * FROM dmit_reference_alerts WHERE product=?',(origin,)).fetchall():
+            c.execute('INSERT INTO dmit_reference_alerts VALUES(?,?,?) ON CONFLICT(product) DO UPDATE SET active=MAX(active,excluded.active),changed_at=MAX(changed_at,excluded.changed_at)',(target,r['active'],r['changed_at']))
+        c.execute('DELETE FROM dmit_reference_alerts WHERE product=?',(origin,))
         old=c.execute('SELECT * FROM last_confirmed_stock WHERE product=?',(origin,)).fetchone()
         Engine.remember_stock(c,target,old)
         c.execute('DELETE FROM last_confirmed_stock WHERE product=?',(origin,))
@@ -783,9 +791,47 @@ class Engine:
                 attempted=excluded.attempted,observed=excluded.observed
                 WHERE excluded.attempted>=product_checks.attempted""",(key,source,reason,now,observed))
 
+    @staticmethod
+    def reference_choice(rows,now):
+        recent=[r for r in rows if 0<=now-r['received_at']<=1800]
+        choices=recent or rows
+        if not choices:return None
+        # For current reference conflicts prefer the positive lead, but do not
+        # present it as verified; preserve last received state on total failure.
+        r=max(choices,key=lambda x:(int(bool(recent) and x['status']=='in'),x['changed_at'],x['received_at'],x['source']))
+        return {'source':r['source'],'status':r['status'],'upstream_at':r['upstream_at'],'received_at':r['received_at'],'changed_at':r['changed_at'],'recent':bool(recent),'conflict':len({x['status'] for x in recent})>1}
+
+    def reference_stock(self,c,payload,source,state,upstream_at,now,verified=False):
+        if source not in policy.DMIT_SPECIAL_SOURCES or payload.get('merchant')!='dmit' or payload.get('kind')!='special' or str(payload.get('pid')) in ('209','220') or state not in ('in','out'):return False
+        key=contract.resolve_alias(c,payload['id'])
+        prior=c.execute('SELECT * FROM dmit_reference_stock WHERE product=? AND source=?',(key,source)).fetchone()
+        if prior and (now<prior['received_at'] or upstream_at is not None and prior['upstream_at'] is not None and (upstream_at<prior['upstream_at'] or upstream_at==prior['upstream_at'] and state!=prior['status'])):return False
+        transition=bool(prior and prior['status']!=state)
+        c.execute('INSERT OR REPLACE INTO dmit_reference_stock VALUES(?,?,?,?,?,?)',(key,source,state,upstream_at,now,now if transition or not prior else prior['changed_at']))
+        c.execute('INSERT OR REPLACE INTO source_ids VALUES(?,?,?)',(source,str(payload['pid']),key))
+        winner=self.winner(c,key,now)
+        refs=c.execute('SELECT * FROM dmit_reference_stock WHERE product=?',(key,)).fetchall()
+        current=self.reference_choice(refs,now)
+        if state=='out' and current and current['status']=='out' and not (winner and winner['status']=='in'):
+            c.execute('INSERT INTO dmit_reference_alerts VALUES(?,0,?) ON CONFLICT(product) DO UPDATE SET active=0,changed_at=excluded.changed_at WHERE active=1',(key,now))
+        if verified or not transition or state!='in' or winner:return False
+        latch=c.execute('SELECT active FROM dmit_reference_alerts WHERE product=?',(key,)).fetchone()
+        if latch and latch[0]:return False
+        c.execute('INSERT OR REPLACE INTO dmit_reference_alerts VALUES(?,1,?)',(key,now))
+        eid=c.execute('INSERT INTO events(product,kind,ts,source) VALUES(?,?,?,?)',(key,'reference_restock',now,source)).lastrowid
+        payload=dict(payload,id=key)
+        message=self.reference_message(c,payload,source,now,upstream_at)
+        for chat in features.eligible_chats(c,payload,now,source):
+            c.execute('INSERT OR IGNORE INTO outbox(event,chat,message,url,queued_at_ms) VALUES(?,?,?,?,?)',(eid,chat,message,payload.get('url',''),int(time.time()*1000)))
+        return True
+
+    def reference_message(self,c,payload,source,now,upstream_at=None):
+        msg=self.alert_message(c,payload,now,source).replace('🟢 补货提醒','🟡 第三方补货提醒',1)
+        return msg+'\n来源：'+LABELS.get(source,source)+'\n本地发现：'+rt.absolute(now)+' UTC+8\n上游观测：'+(rt.absolute(upstream_at)+' UTC+8' if upstream_at else '未提供')+'\n参考库存可能延迟或有误，请以购买页为准。'
+
     def ingest(self, c, source, row, upstream, state, observed, now, ttl=None, notify=True, record_quote=False, snapshot_cutoff=None, check_reason=None, time_basis=None):
         row = catalog_quality.normalize(row)
-        if row.get('merchant')=='dmit' and source in ('dmitpid','official','detail','whmcs','gap','custom'):return False
+        if row.get('merchant')=='dmit' and source in ('dmitpid','dmitea','official','detail','whmcs','gap','custom'):return False
         if source in ('catalog','official','vmrack','detail','buhuole','cubecloud','ovh','stockping','kunai','ppflight','akile') and (row.get('specs') or row.get('traffic')):
             from catalog_display import product_specs
             parsed=product_specs(row,include_reference=False)
@@ -795,7 +841,7 @@ class Engine:
                 if v not in (None,'',False):typed.setdefault('port_mbps' if k=='bandwidth_mbps' else k,v)
             if typed:row['spec_structured']=typed
         if row.get('merchant') in RETIRED or catalog_quality.non_vps(row):return False
-        for k in ('display','normalized','field_evidence','stock_checked_at','stock_received_at','stock_changed_at','stock_time_basis','last_processed_at','price_checked_at','stock_verified','classification_reason','archived_at','archive_reason','archive_evidence','status','observed','last_observed','last_checked','inventory_reason','inventory_source','inventory_source_label','inventory_state','availability_policy','availability_reason','availability_reference','availability_expires_at','last_known_stock','stock_fallbacks','sources','subscribe_url','quote','quotes','price_filter','reference_price_filter'):
+        for k in ('display','normalized','field_evidence','stock_checked_at','stock_received_at','stock_changed_at','stock_time_basis','last_processed_at','price_checked_at','stock_verified','classification_reason','archived_at','archive_reason','archive_evidence','status','observed','last_observed','last_checked','inventory_reason','inventory_source','inventory_source_label','inventory_state','availability_policy','availability_reason','availability_reference','availability_expires_at','last_known_stock','stock_fallbacks','reference_stock','sources','subscribe_url','quote','quotes','price_filter','reference_price_filter'):
             row.pop(k,None)
         ttl = self.ttl if ttl is None else ttl
         key = self.identity(c, source, row, upstream)
@@ -888,7 +934,7 @@ class Engine:
         self.check_product(c,key,source,'ok' if state in ('in','out') else 'sales_unavailable',now,observed)
         c.execute('INSERT OR REPLACE INTO observations VALUES(?,?,?,?,?,?)', (key, source, state, observed, now, ttl))
         if state in ('in','out'):
-            basis=time_basis or ('direct_check' if source in ('official','detail','whmcs','gap','akile','cubecloud','ovh','vmrack') else 'source_snapshot' if source in ('ppflight','spacevps','buhuole','dmitea','dmitqixi','dmitding') else 'legacy_unspecified')
+            basis=time_basis or ('direct_check' if source in ('official','detail','whmcs','gap','akile','cubecloud','ovh','vmrack') else 'source_snapshot' if source in ('ppflight','spacevps','buhuole','dmitqixi','dmitding') else 'legacy_unspecified')
             c.execute('INSERT OR REPLACE INTO observation_clock VALUES(?,?,?,?)',(key,source,observed,basis))
         archived=c.execute('SELECT archived_at FROM product_lifecycle WHERE product=?',(key,)).fetchone()
         winner = self.winner(c, key, now)
@@ -908,6 +954,10 @@ class Engine:
         if not notify or not winner or winner['source']!=source or winner['status'] not in ('in','out') or not (changed or reopened or direct_restock):
             return False
         kind = 'restock' if winner['status'] == 'in' else 'soldout'
+        if payload.get('merchant')=='dmit' and payload.get('kind')=='special':
+            latch=c.execute('SELECT active FROM dmit_reference_alerts WHERE product=?',(key,)).fetchone()
+            if kind=='restock' and latch and latch[0]:return False
+            c.execute('INSERT OR REPLACE INTO dmit_reference_alerts VALUES(?,?,?)',(key,int(kind=='restock'),now))
         eid = c.execute('INSERT INTO events(product,kind,ts,source) VALUES(?,?,?,?)', (key, kind, observed, source)).lastrowid
         if kind == 'restock':
             last_alert = c.execute("SELECT MAX(ts) FROM events WHERE product=? AND kind='restock' AND id<>?", (key, eid)).fetchone()[0]
@@ -955,6 +1005,9 @@ class Engine:
             for o in c.execute('SELECT * FROM observations'):
                 if o['product'] in keys:observations[o['product']].append(o)
             remembered={r['product']:r for r in c.execute('SELECT * FROM last_confirmed_stock') if r['product'] in keys}
+            references=defaultdict(list)
+            for ref in c.execute('SELECT * FROM dmit_reference_stock'):
+                if ref['product'] in keys and ref['source'] in policy.DMIT_SPECIAL_SOURCES:references[ref['product']].append(ref)
             lifecycle={r['product']:r for r in c.execute('SELECT * FROM product_lifecycle') if r['product'] in keys}
             clocks={(r['product'],r['source'],r['observed']):r['basis'] for r in c.execute('SELECT * FROM observation_clock') if r['product'] in keys}
             changed={r['product']:r['changed'] for r in c.execute("SELECT product,MAX(ts) changed FROM events WHERE kind IN ('restock','soldout') AND ts<=? GROUP BY product",(now+rt.FUTURE_TOLERANCE_S,)) if r['product'] in keys}
@@ -978,9 +1031,12 @@ class Engine:
             failed=bool(last_attempt and (not latest or last_attempt>=latest['received'])) or bool(latest and latest['status']=='unknown')
             inventory_state=('fresh' if w['status']!='unknown' else 'unavailable') if w else ('check_failed' if failed else 'stale' if latest or stock_reference else 'unverified')
             classification,verified=contract.classify(w,bool(archived))
-            classification_reason='observed_stock' if verified else archived['reason'] if archived else 'no_current_purchase_evidence'
+            reference=self.reference_choice(references[r['id']],now) if p.get('merchant')=='dmit' and p.get('kind')=='special' and str(p.get('pid')) not in ('209','220') else None
+            if reference and not verified:
+                classification=reference['status']
+            classification_reason='observed_stock' if verified else 'third_party_reference' if reference else archived['reason'] if archived else 'no_current_purchase_evidence'
             p.update(id=r['id'],status=classification,stock_verified=verified,
-                     classification_reason=classification_reason,
+                     classification_reason=classification_reason,reference_stock=reference,
                      archived_at=archived['archived_at'] if archived else 0,
                      archive_reason=archived['reason'] if archived else '',
                      archive_evidence=archived['evidence'] if archived else '',
@@ -1072,7 +1128,7 @@ class Engine:
         self.adapters = [
             Aggregate(self,'stockping',policy.api_url('STOCKPING_API'),self.core.INTERVAL),
             Aggregate(self,'kunai',policy.api_url('KUNAI_API'),env_int('KUNAI_INTERVAL')),
-            PPFlight(self), WHMCS(self), DmitSpecial(self,'dmitea'), DmitSpecial(self,'dmitqixi'), DmitSpecial(self,'dmitding'), VMRack(self), OVH(self), Buhuole(self), SpaceVPS(self), Akile(self), CubeCloud(self)]
+            PPFlight(self), WHMCS(self), DmitSpecial(self,'dmitqixi'), DmitSpecial(self,'dmitding'), VMRack(self), OVH(self), Buhuole(self), SpaceVPS(self), Akile(self), CubeCloud(self)]
         for adapter in self.adapters:
             enabled = env_bool(adapter.name.upper()+'_ENABLED', adapter.name not in ('buhuole','spacevps')) and (adapter.name not in ('akile','cubecloud','ppflight','ovh','vmrack') or adapter.name not in self.config.get('disabled_merchants',[])) and (adapter.name not in policy.DMIT_SPECIAL_SOURCES or 'dmit' not in self.config.get('disabled_merchants',[]))
             if not enabled:
