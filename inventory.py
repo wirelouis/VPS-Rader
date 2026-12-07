@@ -126,7 +126,7 @@ class Client:
             request=urllib.request.Request(url, headers={'User-Agent': UA, **(headers or {})})
             if allowed_hosts is not None:
                 if u.hostname not in allowed_hosts or u.port not in (None,443):raise ValueError('URL outside approved public hosts')
-                return urllib.request.build_opener(RestrictedRedirect(allowed_hosts)).open(request,timeout=timeout)
+                return urllib.request.build_opener(RestrictedRedirect(allowed_hosts), urllib.request.HTTPCookieProcessor(__import__('http.cookiejar',fromlist=['CookieJar']).CookieJar())).open(request,timeout=timeout)
             return urllib.request.urlopen(request, timeout=timeout)
         except urllib.error.HTTPError as e:
             if e.code == 304:
@@ -1171,14 +1171,23 @@ class PageParser(HTMLParser):
         if self.cell is not None: self.cell.append(text)
 
 
-def whmcs_state(html,url,pid,hosts):
+def whmcs_state(html,url,pid,hosts,requested_url=None,expected_name=None):
     u=urllib.parse.urlsplit(url)
     if u.scheme!='https' or u.hostname not in hosts or not u.path.endswith('/cart.php'):
         return 'unknown'
     p=PageParser();p.feed(html)
     query=dict(urllib.parse.parse_qsl(u.query))
     inputs={a.get('name'):a.get('value') for a in p.inputs if a.get('type','').lower()=='hidden'}
-    if (query.get('pid') and query['pid']!=pid) or (inputs.get('pid') and inputs['pid']!=pid) or (query.get('pid')!=pid and inputs.get('pid')!=pid):return 'unknown'
+    if (query.get('pid') and query['pid']!=pid) or (inputs.get('pid') and inputs['pid']!=pid):return 'unknown'
+    identified=query.get('pid')==pid or inputs.get('pid')==pid
+    if not identified and requested_url and expected_name:
+        start=urllib.parse.urlsplit(requested_url);sq=dict(urllib.parse.parse_qsl(start.query))
+        if start.scheme=='https' and start.hostname==u.hostname and start.path.endswith('/cart.php') and sq.get('a')=='add' and sq.get('pid')==pid and query.get('a') in ('confproduct','configureproduct'):
+            from discovery import Tree
+            root=Tree();root.feed(html)
+            name=' '.join(str(expected_name).split()).casefold()
+            identified=any(' '.join(n.text().split()).casefold()==name for n in root.nodes if n.tag in ('h1','h2','h3','h4','h5','strong','label'))
+    if not identified:return 'unknown'
     text=' '.join(' '.join(p.text).split()).lower()
     if re.search(r'captcha|verify you are human|checking your browser|just a moment|access denied|cloudflare ray id|temporarily unavailable|maintenance mode|invalid product|product not found|no such product',text):
         return 'unknown'
@@ -1188,8 +1197,8 @@ def whmcs_state(html,url,pid,hosts):
     # A product configuration page with matching PID and explicit configure action.
     query=dict(urllib.parse.parse_qsl(u.query))
     inputs={a.get('name'):a.get('value') for a in p.inputs if a.get('type','').lower()=='hidden'}
-    form_config=any('configureproduct' in (a.get('action') or '').lower() for a in p.forms) or inputs.get('a')=='confproduct' or inputs.get('a')=='configureproduct'
-    if (query.get('pid')==pid or inputs.get('pid')==pid) and form_config and re.search(r'configure (?:product|your server)|product configuration|配置产品|配置您的',text):
+    form_config=any(re.search(r'configureproduct|(?:[?&])a=confproduct', (a.get('action') or '').lower()) for a in p.forms) or inputs.get('a')=='confproduct' or inputs.get('a')=='configureproduct'
+    if identified and form_config and re.search(r'configure (?:product|your server)|product configuration|配置产品|配置您的',text):
         return 'in'
     return 'unknown'
 
@@ -1244,7 +1253,7 @@ class WHMCS(Adapter):
                 url=urllib.parse.urlunsplit(('https',u.netloc,u.path,urllib.parse.urlencode({'a':'add','pid':pid}),''))
                 try:
                     code,h,body,final=self.e.merchant_get(m,url,{'Accept':'text/html','Cache-Control':'no-cache'},timeout=15,allowed_hosts=HOSTS[m])
-                    st=whmcs_state(body.decode('utf-8',errors='replace'),final,pid,HOSTS[m]) if code==200 else 'unknown'
+                    st=whmcs_state(body.decode('utf-8',errors='replace'),final,pid,HOSTS[m],url,r.get('name')) if code==200 else 'unknown'
                     now=int(time.time())
                     from discovery import direct_time
                     ttl=max(self.e.ttl,self.interval*3);ts=direct_time(h,now,ttl)
