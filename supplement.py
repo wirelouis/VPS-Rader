@@ -180,7 +180,7 @@ def merge_nosla_exact(e,c,item,upstream,now):
 
 class Buhuole(Adapter):
     def __init__(self,e):
-        super().__init__(e,'buhuole',env_int('BUHUOLE_INTERVAL',600,300))
+        super().__init__(e,'buhuole',env_int('BUHUOLE_INTERVAL'))
         selected=e.config.get('buhuole_merchants',list(DEFAULT_TARGETS))
         if isinstance(selected,list):selected=[x for x in selected if not isinstance(x,str) or x not in RETIRED]
         if not isinstance(selected,list) or not all(isinstance(x,str) and x in REGISTRY for x in selected):
