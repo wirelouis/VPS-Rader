@@ -1,7 +1,7 @@
 FROM python:3.12-alpine
 WORKDIR /app
 LABEL org.opencontainers.image.title="VPS Radar"
-COPY app.py db_gate.py inventory.py registry.py discovery.py catalog_quality.py features.py subscriptions.py supplement.py akile.py cubecloud.py version.py /app/
+COPY app.py db_gate.py inventory.py registry.py discovery.py catalog_quality.py catalog_display.py features.py subscriptions.py supplement.py akile.py cubecloud.py version.py /app/
 COPY web /app/web
 COPY tools /app/tools
 COPY data/seed.json data/official-seed.json data/archive-extra.json data/monitor.json data/merchants.json data/sources.json /app/data/

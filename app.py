@@ -3,6 +3,7 @@ import csv, io, json, os, re, sqlite3, threading, time, urllib.request, urllib.p
 from inventory import Engine, Aggregate
 from version import VERSION
 import features
+import catalog_display
 import subscriptions
 import registry
 from contextlib import contextmanager, nullcontext
@@ -172,7 +173,7 @@ def sync_once():
  return Aggregate(ENGINE,'stockping',API,INTERVAL).snapshot()
 
 def products():
- return ENGINE.products()
+ return [catalog_display.decorate(p) for p in ENGINE.products()]
 
 class TelegramError(RuntimeError):
  def __init__(self,code,retry=0):super().__init__('Telegram HTTP '+str(code));self.code=code;self.retry=retry

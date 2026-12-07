@@ -1,0 +1,32 @@
+import unittest,catalog_display as d,features
+class PresentationTests(unittest.TestCase):
+    def check(self,spec,traffic='',**expect):
+        p=d.decorate({'id':'keep:1','name':'Plan A','specs':spec,'traffic':traffic,'status':'out','route':'p15'})
+        self.assertEqual(p['id'],'keep:1');self.assertEqual(p['status'],'out');self.assertEqual(p['specs'],spec)
+        for k,v in expect.items():self.assertEqual(p['display']['specs'][k],v,(k,spec,p['display']['specs']))
+        self.assertEqual(p['display']['route_labels'],[])
+    def test_compact(self):
+        self.check('1C1G15GB 1Gbps@1TB/月','1000 Mbps · 1024 GB/月',cpu=1,ram_mb=1024,disk_gb=15,traffic_gb=1024,bandwidth_mbps=1000)
+        self.check('1C / 512MB / 10GB','500GB',cpu=1,ram_mb=512,disk_gb=10,traffic_gb=500)
+        self.check('12C64G1.25TB 10Gbps@15TB/月','10000 Mbps · 15360 GB/月',cpu=12,ram_mb=65536,disk_gb=1280,traffic_gb=15360,bandwidth_mbps=10000)
+    def test_long_descriptions(self):
+        self.check('4 vCPU / 8192 MB RAM / 20 GB disk / 1000 Mbps','Unlimited',cpu=4,ram_mb=8192,disk_gb=20,bandwidth_mbps=1000,traffic_unlimited=True)
+        self.check('2GB DDR4 RAM / 1 CPU Core @ 3.9Ghz+ / 40GB NVME Storage / 1 IPv4 / 1000Mbit Unmetered BW','',cpu=1,ram_mb=2048,disk_gb=40,disk_type='NVMe',bandwidth_mbps=1000,traffic_unlimited=True)
+        self.check('8 CPU vCores / 16GB RAM / 160GB SSD Storage / 200Mbps Unmetered Bandwidth','',cpu=8,ram_mb=16384,disk_gb=160,bandwidth_mbps=200,traffic_unlimited=True)
+        self.check('4核 CPU / 4G 内存 / 40G 高性能NVMe固态 硬盘 / 1000Mbps 带宽 / 20000GB 月流量','',cpu=4,ram_mb=4096,disk_gb=40,traffic_gb=20000,bandwidth_mbps=1000)
+        self.check('6 vCPU / 10 GiB / 100 GiB SSD / 1 个 IPv4','60Mbps / 3000GB 双向合计',cpu=6,ram_mb=10240,disk_gb=100,traffic_gb=3000,bandwidth_mbps=60,traffic_direction='both')
+    def test_unknown_conflict(self):
+        self.check('vps-2027-model1','',cpu=None,ram_mb=None,disk_gb=None,traffic_gb=None,traffic_unlimited=False)
+        self.check('2C2G20GB 1Gbps@1TB/月','500 Mbps · 2048 GB/月',cpu=2,traffic_gb=None,bandwidth_mbps=None)
+        self.check('E3-1230 16G1024GB HDD 20Mbps','20 Mbps',cpu=None,ram_mb=None,traffic_gb=None,bandwidth_mbps=20)
+    def test_network_region(self):
+        p=d.decorate({'merchant':'ppflight','name':'US.LAX02 LIFT S3','route':'CN2-GIA/CUGVIP/CMIN2','region':'US-LAX'})
+        self.assertEqual(p['display']['route_labels'],['CN2 GIA','CMIN2','CUGVIP'])
+        self.assertEqual(p['display']['country'],'US')
+        self.assertTrue(features.match({'route':['cn2 gia']},p))
+        self.assertEqual(d.route_labels('Standard','premium-kvm-sale','gd#8'),())
+        self.assertEqual(d.route_labels('US.LA.9929.Pro','AS9929',''),('9929',))
+        self.assertEqual(d.route_labels('CN2-GT','CN2 GT',''),('CN2 GT',))
+        self.assertEqual(d.location_for('JP','TYO','Plan'),('JP','东京','JP-TYO'))
+        self.assertEqual(d.location_for('EU-WEST-LZ-BRU','','Plan'),('BE','布鲁塞尔','BE-BRU'))
+        self.assertEqual(d.location_for('','','Plan'),('','',''))
