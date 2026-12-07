@@ -20,7 +20,8 @@ docker compose exec -T radar python tools/backup-db.py /state/radar-preupgrade.d
 docker compose cp radar:/state/radar-preupgrade.db ./radar-preupgrade.db
 chmod 600 ./radar-preupgrade.db
 # 发行包：在同一项目目录将 compose.yaml 的 image 改为已发布版本
-# 源码项目：使用 -f compose.release.yaml 直接拉镜像，或构建新源码
+# 主分支默认 compose.yaml 直接拉取已发布的预览镜像；需要源码构建时使用 -f compose.build.yaml
+# 可在 .env 中通过 RADAR_IMAGE 指定已发布镜像
 docker compose pull
 docker compose up -d --no-build
 curl -fsS http://127.0.0.1:8080/api/version

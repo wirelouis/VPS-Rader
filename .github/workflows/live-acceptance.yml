@@ -8,6 +8,7 @@ on:
       - "tools/**"
       - "Dockerfile"
       - "compose.yaml"
+      - "compose.build.yaml"
       - ".env.example"
       - ".github/workflows/live-acceptance.yml"
   workflow_dispatch:
@@ -20,6 +21,8 @@ jobs:
   live:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    env:
+      COMPOSE_FILE: compose.build.yaml
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

@@ -28,13 +28,15 @@ docker compose logs -f radar
 
 发行部署包的 `compose.yaml` 使用 `ghcr.io/wirelouis/vps-rader:1.0.0`，支持 AMD64 与 ARM64；默认 `127.0.0.1:8080`。远程服务器推荐 SSH 转发 `ssh -L 8080:127.0.0.1:8080 user@server` 或可信 HTTPS 反向代理。若 GHCR 包要求权限，请使用你自己的有 `read:packages` 权限的凭据登录后拉取。不要公开 Bot Token、数据库或配对码。
 
+仓库主分支默认 `compose.yaml` 使用已经发布并通过构建检查的双架构预览镜像（含 PR #9 的商品级诊断修复）：`ghcr.io/wirelouis/vps-rader:preview-e9944213ac87769111ca38fb765372ba2afcb7b8`。不需要本地构建，可在原项目目录保留 `.env`、`data/monitor.json` 及数据卷，执行 `docker compose pull && docker compose up -d --no-build`。可通过 `.env` 中的 `RADAR_IMAGE` 指定其他已发布的镜像。固定预览标签不会自动跟随之后的提交；正式发行的 `latest` 标签不随预览更新。
+
 从源码运行（例如开发调试）：
 
 ```sh
 git clone https://github.com/wirelouis/VPS-Rader.git
 cd VPS-Rader
 cp .env.example .env
-docker compose up -d --build
+docker compose -f compose.build.yaml up -d --build
 ```
 
 在已检出的仓库直接拉发行镜像：`docker compose -f compose.release.yaml up -d`。完整安装、升级、备份、回滚、故障排查见 [INSTALL.md](INSTALL.md)；开发与具体适配器说明见 [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)（保留 v1.0 前历史开发记录）。

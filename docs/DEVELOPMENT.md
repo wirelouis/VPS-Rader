@@ -20,11 +20,11 @@
 cp .env.example .env
 # 可选：填写 TG_BOT_TOKEN、TG_BOT_USERNAME
 # 可选：按需修改 data/monitor.json
-docker compose up -d --build
+docker compose -f compose.build.yaml up -d --build
 docker compose logs -f radar
 ```
 
-升级已有 Compose 部署：先备份原 SQLite 数据和 `.env`，在**同一 Compose 项目目录**覆盖代码文件，保留原 `.env`、原项目名和 `radar-data` 卷，不要执行 `docker compose down -v`。新增环境变量未填写时使用默认值。再执行 `docker compose up -d --build`。迁移保留商品档案、订阅和历史事件；旧版未经验证的缓存库存归为待核实，旧版尚未发送的通知清除，避免升级误报。配置文件 `data/monitor.json` 被只读挂载；修改后重启服务。
+升级已有 Compose 部署：先备份原 SQLite 数据和 `.env`，在**同一 Compose 项目目录**覆盖代码文件，保留原 `.env`、原项目名和 `radar-data` 卷，不要执行 `docker compose down -v`。新增环境变量未填写时使用默认值。再执行 `docker compose -f compose.build.yaml up -d --build`。迁移保留商品档案、订阅和历史事件；旧版未经验证的缓存库存归为待核实，旧版尚未发送的通知清除，避免升级误报。配置文件 `data/monitor.json` 被只读挂载；修改后重启服务。
 
 网页默认只绑定 `127.0.0.1:8080`，通过 SSH 转发或自己的 HTTPS 反向代理访问。套餐库无需绑定；订阅管理需要在 Telegram 私聊发送 `/web` 获得一次性配对码，有效期 5 分钟。绑定后的网页会话有效期 24 小时，可编辑、暂停、删除、预览条件订阅、关注单品及主动发送测试通知；`/webstop` 撤销网页授权。可设置 `TG_ALLOWED_CHAT_IDS` 限制 Bot 和网页访问。不要公开 `.env`、SQLite 数据库或 Bot Token。`/healthz` 只表示 HTTP 服务存活，不能证明库存源正常。`/readyz` 在没有有效实时库存时返回 503，至少有一项有效库存时返回 200；全覆盖验收另外执行 `tools/verify-running.py`。库存状态看 `/api/status` 或网页「监控状态」。
 
