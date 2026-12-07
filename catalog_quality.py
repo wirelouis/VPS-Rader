@@ -54,6 +54,10 @@ def group_from_url(url):
 def non_vps(p):
     # Confirmed pollution in the production export. Do not broadly delete
     # names containing "free" or "software": legitimate VPS may contain these.
+    # LisaHost mixes VPS/VDS and explicitly labelled dedicated physical servers.
+    # Do not infer product type from price or CPU model alone.
+    if p.get('merchant')=='lisahost' and re.search(r'物理机|物理機|母鸡服务器|母雞伺服器|裸金属|bare[ -]metal|dedicated servers?',str(p.get('name') or '')+' '+str(p.get('category') or ''),re.I):
+        return True
     return p.get('merchant')=='buyvm' and (
         str(p.get('pid') or '')=='1444' and str(p.get('name') or '').casefold().startswith('free software')
         or str(p.get('name') or '').casefold().startswith('free software. powerful software'))

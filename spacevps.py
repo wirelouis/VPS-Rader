@@ -4,7 +4,7 @@ Never infer inventory from a catalog entry or the local receipt time.
 import collections, hashlib, json, re, time, urllib.parse
 from inventory import Adapter, env_int, fresh, unix
 from registry import REGISTRY, hosts_for
-from catalog_quality import region_value
+from catalog_quality import region_value, non_vps
 from catalog_display import structured_spec, product_specs
 from features import price_fields
 from discovery import product_link
@@ -33,7 +33,7 @@ def parse(raw, merchant, now):
     for r in raw['items']:
         if not isinstance(r,dict) or r.get('provider')!=merchant:raise ValueError('unexpected provider')
         name=text(r.get('name'));region=text(r.get('region'));line=text(r.get('line'))
-        if not name or not region or not line:continue
+        if not name or not region or not line or non_vps({'merchant':merchant,'name':name,'category':line}):continue
         amount=r.get('price')
         price=f"{text(r.get('currency'))} {amount} {text(r.get('cycle'))}" if isinstance(amount,(int,float)) and not isinstance(amount,bool) else ''
         spec=structured_spec({'cpu':r.get('cpuCores'),'ram_mb':r['ramGb']*1024 if isinstance(r.get('ramGb'),(int,float)) and not isinstance(r.get('ramGb'),bool) else None,'disk_gb':r.get('diskGb'),'port_mbps':r.get('bandwidthMbps'),'traffic_gb':r.get('trafficGb'),'traffic_unlimited':r.get('trafficUnlimited') is True})
@@ -103,10 +103,12 @@ def apply_rows(engine,c,rows,now):
         # Catalogue-only rows enrich existing products. Exact LisaHost PIDs also
         # seed official probes; importing their metadata does not prove stock.
         # The low-priority observation is never eligible for instant alerts.
-        key=engine.identity(c,'spacevps',item,uid)
+        source='catalog' if state=='unknown' else 'spacevps'
+        upstream='spacevps:'+uid if source=='catalog' else uid
+        key=engine.identity(c,source,item,upstream)
         if old and key!=old['id']:continue
-        engine.ingest(c,'spacevps',item,uid,state,ts,now,ttl=TTL,notify=False,record_quote=False)
-        seen.add(key)
+        engine.ingest(c,source,item,upstream,state,ts,now,ttl=TTL,notify=False,record_quote=False)
+        if state!='unknown':seen.add(key)
         updated+=1
         verified+=int(state!='unknown')
     return verified,updated,seen

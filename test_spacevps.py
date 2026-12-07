@@ -39,6 +39,9 @@ class SpaceVPSTests(unittest.TestCase):
             self.assertEqual(p['status'],'unknown')
             self.assertEqual(p['spec_structured']['ram_mb'],1024)
             self.assertEqual(p['pid'],'987654')
+    def test_filter_physical_servers(self):
+        r=dict(self.row,name='美国9929线路-252个双ISP住宅IP物理机',line='双ISP住宅IP物理机')
+        self.assertEqual(spacevps.parse({'stockUpdatedAt':self.now,'items':[r]},'lisahost',self.now),[])
     def test_old_config_retired_supplement_targets(self):
         from supplement import Buhuole
         from types import SimpleNamespace

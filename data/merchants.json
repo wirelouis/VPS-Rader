@@ -656,7 +656,10 @@
     "aggregate": false,
     "pages": [
       "https://lisahost.com/cart.php",
-      "https://lisahost.com/cart.php?gid=13"
+      "https://lisahost.com/cart.php?gid=13",
+      "https://lisahost.com/cart.php?gid=12",
+      "https://lisahost.com/cart.php?gid=29",
+      "https://lisahost.com/cart.php?gid=35"
     ],
     "hosts": [
       "lisahost.com",
@@ -678,7 +681,8 @@
       "https://ccp.nosla.cloud/order/main/packages/sjc-winter26/?group_id=66",
       "https://ccp.nosla.cloud/order/main/packages/tyo-winter26/?group_id=67",
       "https://ccp.nosla.cloud/order/main/packages/tyo-pre-nor/?group_id=32",
-      "https://ccp.nosla.cloud/order/main/packages/sjc-pre-mon/?group_id=56"
+      "https://ccp.nosla.cloud/order/main/packages/sjc-pre-mon/?group_id=56",
+      "https://ccp.nosla.cloud/order/main/packages/fra-winter26/?group_id=65"
     ],
     "hosts": [
       "ccp.nosla.cloud",
