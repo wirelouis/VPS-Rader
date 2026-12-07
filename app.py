@@ -528,9 +528,11 @@ def product_gaps(rows, engine=None, checks=None):
   if adapter in ('whmcs','links','table'):candidates.add('official')
   if entry.get('check_product_pages'):candidates.add('detail')
   if adapter in ('vmrack','ppflight','ovh','akile','cubecloud'):candidates.add(adapter)
+  if merchant=='cubecloud':candidates.add('cubecloud')
   if engine is not None:
    if merchant in engine.config.get('whmcs_merchants',[]):candidates.add('whmcs')
    if merchant in engine.config.get('buhuole_merchants',['vmrack','nosla','spartanhost']):candidates.add('buhuole')
+   if merchant in engine.config.get('disabled_merchants',[]):candidates.update(x['source'] for x in mapped)
   status_by_source={o['source']:o for o in observations}
   entries=[]
   for source in sorted(candidates):

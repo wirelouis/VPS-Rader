@@ -190,6 +190,20 @@ def parse_catalog(html,base,merchant,hosts,allow_stock=True):
                 card=parent;name=h
                 if re.search(r'\b(?:CPU|vCPU|RAM|memory|storage|SSD|NVMe|HDD)\b|内存|硬盘',parent.text(),re.I) and len(parent.text())<3000:break
             parent=parent.parent
+        # DigitalVirt's public Tokyo storefront uses custom div titles rather
+        # than h2/h3. Identify the card by its one exact PID, title and fields.
+        # A visible CTA alone remains catalog evidence, never positive stock.
+        if merchant=='digitalvirt' and pid:
+            parent=n.parent
+            for _ in range(8):
+                if not parent or parent.tag in ('body','html',''):break
+                text_card=parent.text()
+                ids={anchors[a][0] for a in parent.walk() if a in anchors}
+                if ids!={key} or len(text_card)>1800:break
+                titles=set(re.findall(r'\b(?:JP-L\d+|Z\d+)-\d+C\d+G\b',text_card,re.I))
+                if len(titles)==1 and all(x in text_card for x in ('内存','系统盘','流量包')):
+                    name=next(iter(titles));card=parent;break
+                parent=parent.parent
         title_stock='unknown'
         # WHMCS can render quantity inline with the product title rather than
         # as a separate label. Match the explicit numeric suffix only.
@@ -217,6 +231,11 @@ def parse_catalog(html,base,merchant,hosts,allow_stock=True):
                 if x.tag not in ('p','div','span','td','dd') or any(isinstance(y,Node) for y in x.children):continue
                 value=x.text()
                 if 0<len(value)<180 and re.search(r'\b(?:vCPU|CPU|RAM|memory|storage|disk|NVMe|SSD|HDD|transfer|bandwidth|Gbps|Mbps)\b|内存|內存|硬盘|硬碟|月流量|带宽|帶寬|\d+\s*核',value,re.I):spec.append(value)
+            if merchant=='digitalvirt':
+                desc=card.text()
+                for pat,label in ((r'核心\s*(\d+\s*核)','核心'),(r'内存\s*(\d+(?:\.\d+)?\s*(?:GB|MB|G|M))','内存'),(r'系统盘\s*(\d+(?:\.\d+)?\s*(?:GB|TB|G|T)\s*(?:NVMe|SSD|HDD)?)','系统盘'),(r'峰值\s*(\d+(?:\.\d+)?\s*(?:Gbps|Mbps))','峰值'),(r'流量包\s*(\d+(?:\.\d+)?\s*(?:GB|TB|G|T)\s*/\s*月)','流量包')):
+                    matches=set(re.findall(pat,desc,re.I))
+                    if len(matches)==1:spec.append(label+': '+next(iter(matches)))
             if merchant=='hostdare':
                 # Actual HostDare theme places specs in a product description
                 # with nested markup. Match the bounded card, not the whole page.
@@ -231,6 +250,9 @@ def parse_catalog(html,base,merchant,hosts,allow_stock=True):
                 cycle=re.search(r'每月|每季|每半年|每年|月付|季付|半年付|年付',card.text())
                 if amount and cycle:price='CNY '+amount.group(1)+' '+cycle.group(0)
         item={'id':key,'merchant':merchant,'pid':pid,'name':name,'region':'','price':price,'specs':specs,'traffic':'','url':url,'source':base,'kind':'unclassified','note':'Official public catalogue; no cross-location availability inferred.'}
+        if merchant=='digitalvirt' and card:
+            from catalog_display import explicit_spec_fields
+            item['spec_structured']=explicit_spec_fields([x.split(': ',1) for x in spec if ': ' in x])
         if catalog_quality.non_vps(item):continue
         old=links.get(key)
         if old:
@@ -519,7 +541,7 @@ def detail_state(html,url,merchant,expected_key,hosts,requested_url=None,expecte
     if not allowed_url(url,hosts):return 'unknown'
     link=product_link(url,merchant,hosts)
     original=product_link(requested_url,merchant,hosts) if requested_url else None
-    if original and original[0]==expected_key and original[1] and REGISTRY.get(merchant,{}).get('adapter')=='whmcs' and merchant!='digitalvirt':
+    if original and original[0]==expected_key and original[1] and (REGISTRY.get(merchant,{}).get('adapter')=='whmcs' or merchant=='digitalvirt') and urllib.parse.urlsplit(requested_url).path.endswith('/cart.php'):
         from inventory import whmcs_state
         return whmcs_state(html,url,original[1],hosts,requested_url,expected_name)
     if not link or link[0]!=expected_key:return 'unknown'

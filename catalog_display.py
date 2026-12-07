@@ -19,7 +19,7 @@ BW=re.compile(r'(?<![\d.])'+NUM+r'\s*(Gbps|Mbps|Gbp/s|Mbp/s|Gb/s|Mb/s|Gbit(?:/s)
 TRAFFIC=re.compile(SIZE+r'\s*(?:/\s*(?:mo(?:nth)?|月)|每月|月流量|流量|(?:monthly\s+)?(?:data\s+)?transfer|(?:monthly\s+)?bandwidth)(?![A-Za-z])',re.I)
 TRAFFIC_FIRST=re.compile(r'(?:流量|transfer|monthly\s+traffic|monthly\s+bandwidth)\s*[:：]\s*'+SIZE+r'(?![A-Za-z0-9])',re.I)
 AFTER_AT=re.compile(r'@\s*'+SIZE+r'(?![A-Za-z0-9])',re.I)
-UNLIMITED=re.compile(r'不限\s*(?:月)?\s*流量|无限\s*流量|無限\s*流量|unmetered\s*(?:bandwidth|bw|transfer|traffic)|unlimited\s*(?:bandwidth|bw|transfer|traffic)|(?:bandwidth|traffic|transfer)\s*[:：]?\s*(?:unmetered|unlimited)|@\s*不限',re.I)
+UNLIMITED=re.compile(r'不限\s*(?:月)?\s*流量|无限\s*流量|無限\s*流量|unmetered\s*(?:bandwidth|bw|transfer|traffic)|unlimited\s*(?:monthly\s+)?(?:bandwidth|bw|transfer|traffic)|(?:bandwidth|traffic|transfer)\s*[:：]?\s*(?:unmetered|unlimited)|@\s*不限',re.I)
 TYPE=re.compile(r'\b(?:NVMe|SSD|HDD)\b|固态|固態',re.I)
 
 def clean(x):return re.sub(r'(?<=\d),(?=\d{3}(?:\D|$))','',unicodedata.normalize('NFKC',str(x or ''))[:16000]).strip()
@@ -418,7 +418,7 @@ def explicit_spec_fields(pairs):
     for row in pairs:
         if not isinstance(row,(list,tuple)) or len(row)!=2 or not all(isinstance(v,str) for v in row):continue
         key=clean(row[0]).casefold();value=clean(row[1])
-        field={'vcpu':'cpu','vcpus':'cpu','cpu':'cpu','处理器':'cpu','核心':'cpu','核心数':'cpu','内存':'ram_mb','ram':'ram_mb','memory':'ram_mb','系统盘':'disk_gb','硬盘':'disk_gb','storage':'disk_gb','disk':'disk_gb','月流量':'traffic_gb','流量':'traffic_gb','monthly transfer':'traffic_gb','transfer':'traffic_gb','带宽':'port_mbps','頻寬':'port_mbps','峰值':'port_mbps','bandwidth':'port_mbps'}.get(key)
+        field={'vcpu':'cpu','vcpus':'cpu','cpu':'cpu','处理器':'cpu','核心':'cpu','核心数':'cpu','内存':'ram_mb','ram':'ram_mb','memory':'ram_mb','系统盘':'disk_gb','硬盘':'disk_gb','storage':'disk_gb','disk':'disk_gb','月流量':'traffic_gb','流量':'traffic_gb','流量包':'traffic_gb','monthly transfer':'traffic_gb','transfer':'traffic_gb','带宽':'port_mbps','頻寬':'port_mbps','峰值':'port_mbps','bandwidth':'port_mbps'}.get(key)
         if field is None:continue
         parsed=None
         if field=='cpu':

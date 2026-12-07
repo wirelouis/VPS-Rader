@@ -39,3 +39,14 @@ class GapRepairs(unittest.TestCase):
     def test_archive_separate_but_not_deleted(self):
         row={'id':'ppflight:archive:lift-s3','merchant':'ppflight','name':'LIFT S3','kind':'regular','status':'unknown'}
         d=app.product_gaps([row]);self.assertEqual((d['pending_total'],d['pending_active'],d['pending_historical']),(1,0,1))
+
+    def test_digitalvirt_single_pid_card(self):
+        html='<div><div>JP-L1-1C1G</div><div>核心 1核（EPYC） 内存 1GB 系统盘 20G NVMe 峰值 1Gbps 流量包 1000G/月</div><a href="/cart.php?a=add&pid=42">立即订购</a></div>'
+        rows,_=discovery.parse_catalog(html,'https://www.digitalvirt.com/store/jp-vps-lite','digitalvirt',{'www.digitalvirt.com'})
+        item,state=rows[0]
+        self.assertEqual(item['name'],'JP-L1-1C1G');self.assertEqual(state,'unknown')
+        self.assertEqual(item['spec_structured']['disk_gb'],20)
+        self.assertEqual(item['spec_structured']['port_mbps'],1000)
+        self.assertEqual(item['spec_structured']['traffic_gb'],1000)
+    def test_unlimited_monthly_transfer(self):
+        self.assertTrue(catalog_display.product_specs({'specs':'Unlimited Monthly Transfer / 10Mbps Port Speed'})['traffic_unlimited'])

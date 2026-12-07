@@ -513,6 +513,15 @@ class Engine:
                 payload['spec_structured']=structured
             if source=='cubecloud' and row.get('url') and row.get('pid')==payload.get('pid'):
                 payload['url']=row['url']
+            # Upgrade an old category link only when the new exact official
+            # product link resolves to this same canonical identity.
+            if source in ('catalog','official','detail') and row.get('url') and row.get('pid') and str(row['pid'])==str(payload.get('pid') or ''):
+                from discovery import product_link
+                merchant=row['merchant'];hosts=hosts_for(merchant)
+                new_link=product_link(row['url'],merchant,hosts)
+                old_link=product_link(payload.get('url') or '',merchant,hosts)
+                if new_link and new_link[0]==key and (not old_link or old_link[0]!=key):
+                    payload['url']=new_link[2]
             if source in ('stockping','kunai') and row.get('upstream_delay_s') is not None:
                 payload['upstream_delay_s']=row['upstream_delay_s']
         else:
@@ -538,6 +547,8 @@ class Engine:
         if last and observed < last['observed']:
             return False
         if last and observed == last['observed']:
+            if last['status'] == state and state in ('in','out'):
+                self.check_product(c,key,source,'ok',now,observed)
             if last['status'] != state:
                 self.check_product(c,key,source,'conflicting_same_timestamp',now,observed)
                 c.execute("UPDATE observations SET status='unknown', received=? WHERE product=? AND source=?", (now,key,source))
