@@ -1165,7 +1165,7 @@ class Engine:
         # All registered merchant pages have independent workers and failures are isolated.
         for key,entry in REGISTRY.items():
             if key=='dmit':continue
-            if key in AGGREGATE_STOCK_ONLY and key not in AGGREGATE_METADATA_ONLY:continue
+            if key in AGGREGATE_STOCK_ONLY and key not in AGGREGATE_METADATA_ONLY and not entry.get('promotion_pages'):continue
             if key=='cubecloud':
                 self.invalidate_merchant('official',key);self.invalidate_merchant('detail',key)
                 continue

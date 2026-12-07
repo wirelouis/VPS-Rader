@@ -134,7 +134,7 @@ def classify_promotion(p, incoming=None):
     if decision is None:
         for row in rows:
             saved=row.get('promotion_evidence')
-            if row.get('is_special') is True and isinstance(saved,dict) and saved.get('decision') is True:
+            if isinstance(saved,dict) and type(saved.get('decision')) is bool and saved['decision']==row.get('is_special'):
                 decision=dict(saved);break
     if decision is None:
         for row in rows:

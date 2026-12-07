@@ -7,7 +7,7 @@
       "merchant": "bwh",
       "decision": false,
       "name_regex": "^(?:SPECIAL\\s+\\d+[GT]\\s+KVM\\s+PROMO\\s+V\\d+\\s+-|\\d+[GT]\\s+KVM\\s+-\\s+PROMO\\b)",
-      "category_regex": "^gd#9$",
+      "category_regex": "^gd#(?:8|9)$",
       "source": "https://bandwagonhost.com/order/catalog.json",
       "note": "Ordinary catalogue variants; PROMO is the long-standing family title, not limited deal identity."
     },
@@ -56,7 +56,7 @@
       "id": "greencloud-birthday-skus",
       "merchant": "greencloud",
       "decision": true,
-      "name_regex": "^(?:2222|6666|8888|9999|1010|1111|1212)\\s+(?:JP|SG|HK|AU|UK|DE|NL|US|CA|VN|TH|MY|KR|TW|LA|LAX|SJC|SEA|NYC|CHI|DAL|ATL|PHX|MIA|BUF|SLC|FRA|AMS|SYD|TYO|OSA|HKG|SIN)(?:\\s|\\(|$)",
+      "name_regex": "^(?:2222|6666|8888|9999|1010|1111|1212)\\s+(?:JP|SG|HK|AU|UK|DE|NL|US|CA|CAN|VN|TH|MY|KR|TW|LA|LAX|SJC|SEA|NY|NYC2?|CHI|IL2?|MO|TX|DAL|ATL|PHX|MIA|BUF|SLC|FRA|AMS|SYD|TYO|OSA|HKG|SIN)(?:\\s|\\(|$)",
       "source": "https://blog.greencloudvps.com/celebrating-12-years-of-greencloud.php",
       "note": "Provider-announced independent 12th anniversary and earlier SKU series."
     },
@@ -64,7 +64,7 @@
       "id": "greencloud-13th-birthday-skus",
       "merchant": "greencloud",
       "decision": true,
-      "name_regex": "^1313\\s+(?:JP|SG|HK|AU|UK|DE|NL|US|CA|VN|TH|MY|KR|TW|LA|LAX|SJC|SEA|NYC|CHI|DAL|ATL|PHX|MIA|BUF|SLC|FRA|AMS|SYD|TYO|OSA|HKG|SIN)(?:\\s|\\(|$)",
+      "name_regex": "^1313\\s+(?:JP|SG|HK|AU|UK|DE|NL|US|CA|CAN|VN|TH|MY|KR|TW|LA|LAX|SJC|SEA|NY|NYC2?|CHI|IL2?|MO|TX|DAL|ATL|PHX|MIA|BUF|SLC|FRA|AMS|SYD|TYO|OSA|HKG|SIN)(?:\\s|\\(|$)",
       "source": "https://blog.greencloudvps.com/celebrating-13-years-of-greencloud.php",
       "note": "Provider-announced 13th anniversary distinct SKU series."
     },
@@ -108,6 +108,195 @@
       "category_regex": "^(?:bf-(?:lax|fra|sjc|tyo)|lax-promo|(?:lax|sjc|tyo|fra)-winter26)$",
       "source": "https://ccp.nosla.cloud/order/forms/",
       "note": "Reviewed Blesta campaign groups; ordinary pre-mon/std-mon excluded."
+    },
+    {
+      "id": "panstar-festival",
+      "merchant": "panstar",
+      "decision": true,
+      "name_regex": "^(?:DEPro|HKPro)[\\s_-]+Festival$",
+      "source": "https://idcflare.com/t/topic/148825",
+      "note": "Independent Festival orders; do not match the ordinary Pro line."
+    },
+    {
+      "id": "cloudcone-anniversary",
+      "merchant": "cloudcone",
+      "decision": true,
+      "name_regex": "^(?:BDAY\\d{2}[- ]VPS|CCTURNS\\d+[- ]STOR[- ]VPS)[- ]\\d+$",
+      "source": "https://pull.hello.cloudcone.com/cc-turns-9-sale-yearly-vps/",
+      "note": "Distinct anniversary campaign names; exact official checkout link required by discovery."
+    },
+    {
+      "id": "cloudcone-halloween",
+      "merchant": "cloudcone",
+      "decision": true,
+      "name_regex": "^Frankenstein[- ]\\d{2}[- ]SSD[- ]VPS[- ]\\d+$",
+      "source": "https://pull.hello.cloudcone.com/halloween-vps-sale-2026/",
+      "note": "Distinct seasonal product series."
+    },
+    {
+      "id": "cloudcone-sc2-bf",
+      "merchant": "cloudcone",
+      "decision": true,
+      "name_regex": "^BF[- ]\\d{2,4}[- ]SC2[- ]\\d+$",
+      "source": "https://hello.cloudcone.com/bf-2026-premuim-sc2-sale/",
+      "note": "Independent premium campaign."
+    },
+    {
+      "id": "hostdare-promo-183",
+      "merchant": "hostdare",
+      "decision": true,
+      "pid_regex": "^183$",
+      "name_regex": "^CAMD0[-\\s]*Promo$",
+      "source": "https://hostdare.com/blackfriday.html",
+      "note": "Reviewed independent order PID and model; advertised coupon savings are not current prices."
+    },
+    {
+      "id": "hostdare-promo-184",
+      "merchant": "hostdare",
+      "decision": true,
+      "pid_regex": "^184$",
+      "name_regex": "^CAMD1[-\\s]*Promo$",
+      "source": "https://hostdare.com/blackfriday.html",
+      "note": "Reviewed independent order PID and model; advertised coupon savings are not current prices."
+    },
+    {
+      "id": "hostdare-promo-185",
+      "merchant": "hostdare",
+      "decision": true,
+      "pid_regex": "^185$",
+      "name_regex": "^CAMD2[-\\s]*Promo$",
+      "source": "https://hostdare.com/blackfriday.html",
+      "note": "Reviewed independent order PID and model; advertised coupon savings are not current prices."
+    },
+    {
+      "id": "hostdare-promo-186",
+      "merchant": "hostdare",
+      "decision": true,
+      "pid_regex": "^186$",
+      "name_regex": "^CAMD3[-\\s]*Promo$",
+      "source": "https://hostdare.com/blackfriday.html",
+      "note": "Reviewed independent order PID and model; advertised coupon savings are not current prices."
+    },
+    {
+      "id": "hostdare-promo-151",
+      "merchant": "hostdare",
+      "decision": true,
+      "pid_regex": "^151$",
+      "name_regex": "^CSSD0[-\\s]*Promo$",
+      "source": "https://lowendtalk.com/discussion/202245/hostdares-spring-festival-deals-unbeatable-discounts-inside",
+      "note": "Reviewed independent order PID and model; advertised coupon savings are not current prices."
+    },
+    {
+      "id": "hostdare-promo-148",
+      "merchant": "hostdare",
+      "decision": true,
+      "pid_regex": "^148$",
+      "name_regex": "^CSSD1[-\\s]*Promo$",
+      "source": "https://lowendtalk.com/discussion/202245/hostdares-spring-festival-deals-unbeatable-discounts-inside",
+      "note": "Reviewed independent order PID and model; advertised coupon savings are not current prices."
+    },
+    {
+      "id": "hostdare-promo-149",
+      "merchant": "hostdare",
+      "decision": true,
+      "pid_regex": "^149$",
+      "name_regex": "^CSSD2[-\\s]*Promo$",
+      "source": "https://lowendtalk.com/discussion/202245/hostdares-spring-festival-deals-unbeatable-discounts-inside",
+      "note": "Reviewed independent order PID and model; advertised coupon savings are not current prices."
+    },
+    {
+      "id": "hostdare-promo-150",
+      "merchant": "hostdare",
+      "decision": true,
+      "pid_regex": "^150$",
+      "name_regex": "^CSSD3[-\\s]*Promo$",
+      "source": "https://lowendtalk.com/discussion/202245/hostdares-spring-festival-deals-unbeatable-discounts-inside",
+      "note": "Reviewed independent order PID and model; advertised coupon savings are not current prices."
+    },
+    {
+      "id": "hostdare-promo-123",
+      "merchant": "hostdare",
+      "decision": true,
+      "pid_regex": "^123$",
+      "name_regex": "^768[-\\s]*MB[-\\s]*Promo$",
+      "source": "https://hostdare.com/blackfriday.html",
+      "note": "Reviewed independent order PID and model; advertised coupon savings are not current prices."
+    },
+    {
+      "id": "hostdare-promo-124",
+      "merchant": "hostdare",
+      "decision": true,
+      "pid_regex": "^124$",
+      "name_regex": "^1[-\\s]*GB[-\\s]*Promo$",
+      "source": "https://hostdare.com/blackfriday.html",
+      "note": "Reviewed independent order PID and model; advertised coupon savings are not current prices."
+    },
+    {
+      "id": "hostdare-promo-125",
+      "merchant": "hostdare",
+      "decision": true,
+      "pid_regex": "^125$",
+      "name_regex": "^2[-\\s]*GB[-\\s]*Promo$",
+      "source": "https://hostdare.com/blackfriday.html",
+      "note": "Reviewed independent order PID and model; advertised coupon savings are not current prices."
+    },
+    {
+      "id": "hostdare-promo-126",
+      "merchant": "hostdare",
+      "decision": true,
+      "pid_regex": "^126$",
+      "name_regex": "^3[-\\s]*GB[-\\s]*Promo$",
+      "source": "https://hostdare.com/blackfriday.html",
+      "note": "Reviewed independent order PID and model; advertised coupon savings are not current prices."
+    },
+    {
+      "id": "hostdare-promo-127",
+      "merchant": "hostdare",
+      "decision": true,
+      "pid_regex": "^127$",
+      "name_regex": "^4[-\\s]*GB[-\\s]*Promo$",
+      "source": "https://hostdare.com/blackfriday.html",
+      "note": "Reviewed independent order PID and model; advertised coupon savings are not current prices."
+    },
+    {
+      "id": "vps-tokyo-friendship-2026",
+      "merchant": "vps",
+      "decision": true,
+      "id_regex": "^vps:archive:tokyo-friendship-2026$",
+      "source": "https://www.nodeseek.com/post-932028-1",
+      "note": "Separate historical offer identity; no live mapping, no implied checkout availability."
+    },
+    {
+      "id": "akile-bf2024-5-9-898",
+      "merchant": "akile",
+      "decision": true,
+      "id_regex": "^akile:archive:bf2024-5-9-898$",
+      "source": "https://www.nodeseek.com/post-197174-1",
+      "note": "Separate historical offer identity; no live mapping, no implied checkout availability."
+    },
+    {
+      "id": "akile-bf2024-3-1-896",
+      "merchant": "akile",
+      "decision": true,
+      "id_regex": "^akile:archive:bf2024-3-1-896$",
+      "source": "https://www.nodeseek.com/post-197174-1",
+      "note": "Separate historical offer identity; no live mapping, no implied checkout availability."
+    },
+    {
+      "id": "akile-bf2024-2-12-897",
+      "merchant": "akile",
+      "decision": true,
+      "id_regex": "^akile:archive:bf2024-2-12-897$",
+      "source": "https://www.nodeseek.com/post-197174-1",
+      "note": "Separate historical offer identity; no live mapping, no implied checkout availability."
+    },
+    {
+      "id": "akile-bf2024-plan908",
+      "merchant": "akile",
+      "decision": true,
+      "id_regex": "^akile:archive:bf2024-plan908$",
+      "source": "https://www.nodeseek.com/post-207208-1",
+      "note": "Separate historical offer identity; no live mapping, no implied checkout availability."
     }
   ]
 }

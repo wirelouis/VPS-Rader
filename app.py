@@ -52,7 +52,7 @@ def init():
  with db(write=True) as c:
   radar_db.statements(c,'''CREATE TABLE IF NOT EXISTS products(id TEXT PRIMARY KEY, payload TEXT NOT NULL, status TEXT DEFAULT 'unknown', observed INTEGER DEFAULT 0); CREATE TABLE IF NOT EXISTS subs(chat INTEGER, product TEXT, PRIMARY KEY(chat,product)); CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY AUTOINCREMENT, product TEXT, kind TEXT, ts INTEGER); CREATE TABLE IF NOT EXISTS outbox(event INTEGER, chat INTEGER, message TEXT, url TEXT, sent INTEGER DEFAULT 0, PRIMARY KEY(event,chat)); CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT);''')
   aliases={r[0] for r in c.execute('SELECT old_id FROM product_aliases')} if c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='product_aliases'").fetchone() else set()
-  for r in json.loads((ROOT/'data/seed.json').read_text())+json.loads((ROOT/'data/official-seed.json').read_text())+json.loads((ROOT/'data/archive-extra.json').read_text()):
+  for r in json.loads((ROOT/'data/seed.json').read_text())+json.loads((ROOT/'data/official-seed.json').read_text())+json.loads((ROOT/'data/archive-extra.json').read_text())+json.loads((ROOT/'data/promotion-catalog.json').read_text()):
    if r['id'] not in aliases:c.execute('INSERT OR IGNORE INTO products(id,payload) VALUES(?,?)',(r['id'],json.dumps(r,ensure_ascii=False)))
   engine.init(c);subscriptions.init(c);bot_link.init(c);radar_db.finish(c)
  ENGINE=engine
@@ -539,7 +539,7 @@ def outbox_loop():
 
 # Compact browser view keeps every raw field used by search/detail/price, but
 # omits repeated source observations and quote history (full API unchanged).
-BROWSE_FIELDS=frozenset('id merchant name pid kind is_special promotion_evidence region region_raw route route_raw category specs traffic price quote price_filter url status stock_verified stock_checked_at stock_received_at stock_changed_at stock_time_basis last_processed_at price_checked_at classification_reason archived_at archive_reason archive_evidence observed last_checked last_observed inventory_source inventory_source_label inventory_state inventory_reason stock_expires_at quote_expires_at display supplement_key subscribe_url availability_policy availability_reason availability_reference availability_expires_at last_known_stock stock_fallbacks reference_stock'.split())
+BROWSE_FIELDS=frozenset('id merchant name pid kind is_special promotion_evidence promotion_offer region region_raw route route_raw category specs traffic price quote price_filter url status stock_verified stock_checked_at stock_received_at stock_changed_at stock_time_basis last_processed_at price_checked_at classification_reason archived_at archive_reason archive_evidence observed last_checked last_observed inventory_source inventory_source_label inventory_state inventory_reason stock_expires_at quote_expires_at display supplement_key subscribe_url availability_policy availability_reason availability_reference availability_expires_at last_known_stock stock_fallbacks reference_stock'.split())
 def public_product_aliases():
  with db() as c:return {r['old_id']:r['product'] for r in c.execute('SELECT old_id,product FROM product_aliases')}
 

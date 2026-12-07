@@ -336,6 +336,9 @@
       "greencloudvps.com",
       "www.greencloudvps.com",
       "billing.greencloudvps.com"
+    ],
+    "promotion_pages": [
+      "https://greencloudvps.com/billing/store/13TH-Birthday-Sale?language=italian"
     ]
   },
   {
@@ -781,7 +784,9 @@
       "cloudcone.com",
       "www.cloudcone.com",
       "app.cloudcone.com",
-      "app.cloudcone.com.cn"
+      "app.cloudcone.com.cn",
+      "hello.cloudcone.com",
+      "pull.hello.cloudcone.com"
     ],
     "adapter": "links",
     "evidence": "official_page_reference",
@@ -793,6 +798,14 @@
       "cloudcone.com",
       "www.cloudcone.com",
       "app.cloudcone.com"
+    ],
+    "promotion_pages": [
+      "https://pull.hello.cloudcone.com/bf-2026-ssd-vps-sale/",
+      "https://hello.cloudcone.com/bf-2026-storage-vps-sale/",
+      "https://hello.cloudcone.com/bf-2026-premuim-sc2-sale/",
+      "https://pull.hello.cloudcone.com/halloween-vps-sale-2026/",
+      "https://pull.hello.cloudcone.com/cc-turns-9-sale-storage-vps/",
+      "https://pull.hello.cloudcone.com/cc-turns-9-sale-yearly-vps/"
     ]
   },
   {
@@ -925,7 +938,14 @@
       "hostdare.com",
       "www.hostdare.com",
       "bill.hostdare.com"
-    ]
+    ],
+    "promotion_pages": [
+      "https://hostdare.com/blackfriday.html"
+    ],
+    "product_aliases": {
+      "/store/premium-china-optimized-amd-kvm-vps-usa/camd0-promo": "183",
+      "/store/los-angeles-ssd-kvm/768mbpromo": "123"
+    }
   },
   {
     "id": "digitalvirt",
