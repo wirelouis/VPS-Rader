@@ -1,0 +1,61 @@
+import time,tempfile,unittest,json
+from unittest.mock import patch
+import app,inventory,discovery,cubecloud,catalog_display
+class GapRepairs(unittest.TestCase):
+    def test_offline_reason_and_no_fabrication(self):
+        with tempfile.TemporaryDirectory() as d,patch.object(app,'DB',d+'/test.db'):
+            app.init();e=app.ENGINE;now=int(time.time())
+            row=dict(id='datawave:upstream:sample',merchant='datawave',name='Test',kind='regular',specs='1 vCPU',pid='')
+            with app.db(write=True) as c:
+                e.ingest(c,'stockping',row,'sample','out',now-1,now)
+                e.ingest(c,'stockping',row,'sample','unknown',None,now,check_reason='offline')
+            p=next(p for p in app.products() if p['id']==row['id'])
+            gap=app.product_gaps([p],e)
+            self.assertEqual(gap['pending_total'],1)
+            self.assertEqual(gap['pending_by_reason'],{'upstream_merchant_offline':1})
+            self.assertEqual(p['status'],'unknown')
+            self.assertEqual(gap['pending_products'][0]['source_bindings'][0]['upstream_id'],'sample')
+            self.assertEqual(gap['missing_specs'][0]['raw_configuration']['specs'],'1 vCPU')
+            with app.db(write=True) as c:e.ingest(c,'stockping',row,'sample','in',now,now+1)
+            self.assertEqual(next(p for p in app.products() if p['id']==row['id'])['status'],'in')
+    def test_explicit_resource_cells(self):
+        typed=catalog_display.explicit_spec_fields([['vCPU','2 vCore'],['内存','1GB DDR4'],['系统盘','30GB NVMe'],['月流量','400GB'],['带宽','50Mbps']])
+        self.assertEqual(typed,{'cpu':2,'ram_mb':1024,'disk_gb':30,'disk_type':'NVMe','traffic_gb':400,'port_mbps':50})
+        typed=catalog_display.explicit_spec_fields([['带宽','300 Mbps（共享端口）'],['流量','600 GB / 月 双向，耗尽后限速 1 Mbps']])
+        self.assertEqual((typed['port_mbps'],typed['traffic_gb']),(300,600))
+    def test_cubecloud_live_shape(self):
+        plan={'pid':92,'name':'香港CN2 GIA - 1G','stock':'有货','url':'https://www.cubecloud.net/store/hk-pro/1g','specs':[['vCPU','2 vCore'],['内存','1GB DDR4'],['系统盘','30GB NVMe'],['月流量','400GB'],['带宽','50Mbps']]}
+        raw={'regions':[{'label':'香港','tiers':[{'label':'香港 Pro','plans':[plan]}]}]}
+        rows=cubecloud.parse_catalogue('<script id="cc-deploy" type="application/json">'+json.dumps(raw,ensure_ascii=False)+'</script>')
+        item,_,st=rows[0]
+        self.assertEqual(st,'in');self.assertEqual(item['spec_structured']['ram_mb'],1024);self.assertEqual(item['spec_structured']['port_mbps'],50)
+        self.assertTrue(item['url'].endswith('/hk-pro/1g'))
+    def test_ovh_exact_plan_join(self):
+        plan={'product':'model-x'}
+        products={'model-x':{'blobs':{'technical':{'cpu':{'cores':2},'memory':{'size':4},'storage':{'disks':[{'capacity':40,'interface':'NVMe','technology':'SSD'}]},'bandwidth':{'level':500,'unlimited':True}}}}}
+        self.assertEqual(discovery.ovh_plan_specs(plan,products,'gra'),{'cpu':2,'ram_mb':4096,'disk_gb':40,'port_mbps':500,'disk_type':'NVMe','traffic_unlimited':True})
+        self.assertNotIn('traffic_unlimited',discovery.ovh_plan_specs(plan,products,'ap-southeast-sgp'))
+        self.assertEqual(discovery.ovh_plan_specs({'product':'unknown'},products,'gra'),{})
+    def test_archive_separate_but_not_deleted(self):
+        row={'id':'ppflight:archive:lift-s3','merchant':'ppflight','name':'LIFT S3','kind':'regular','status':'unknown'}
+        d=app.product_gaps([row]);self.assertEqual((d['pending_total'],d['pending_active'],d['pending_historical']),(1,0,1))
+
+    def test_digitalvirt_single_pid_card(self):
+        html='<div><div>JP-L1-1C1G</div><div>核心 1核（EPYC） 内存 1GB 系统盘 20G NVMe 峰值 1Gbps 流量包 1000G/月</div><a href="/cart.php?a=add&pid=42">立即订购</a></div>'
+        rows,_=discovery.parse_catalog(html,'https://www.digitalvirt.com/store/jp-vps-lite','digitalvirt',{'www.digitalvirt.com'})
+        item,state=rows[0]
+        self.assertEqual(item['name'],'JP-L1-1C1G');self.assertEqual(state,'unknown')
+        self.assertEqual(item['spec_structured']['disk_gb'],20)
+        self.assertEqual(item['spec_structured']['port_mbps'],1000)
+        self.assertEqual(item['spec_structured']['traffic_gb'],1000)
+    def test_unlimited_monthly_transfer(self):
+        self.assertTrue(catalog_display.product_specs({'specs':'Unlimited Monthly Transfer / 10Mbps Port Speed'})['traffic_unlimited'])
+
+    def test_dedione_exact_configuration_redirect(self):
+        u='https://dedione.com/store/special-vps-plans/20250927-kc-special-2099'
+        key=discovery.product_link(u,'dedione',{'dedione.com'})[0]
+        h='<h1>Configure</h1><h2>Special VPS Plans - 20250927-KC-Special-20.99</h2><h3>Configure Server</h3><h3>Configuration Summary</h3><form id="frmConfigureProduct"></form>'
+        dest='https://dedione.com/cart.php?a=confproduct&i=0'
+        self.assertEqual(discovery.detail_state(h,dest,'dedione',key,{'dedione.com'},u,'20250927-KC-Special-20.99'),'in')
+        self.assertEqual(discovery.detail_state(h,dest,'dedione',key,{'dedione.com'},u,'Other VPS'),'unknown')
+        self.assertEqual(discovery.detail_state(h.replace('<form id="frmConfigureProduct"></form>',''),dest,'dedione',key,{'dedione.com'},u,'20250927-KC-Special-20.99'),'unknown')

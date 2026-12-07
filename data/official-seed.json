@@ -7,11 +7,19 @@
     "kind": "unclassified",
     "region": "JP",
     "price": "CNY 54/month",
-    "specs": "",
-    "traffic": "",
-    "url": "https://www.digitalvirt.com/stores/jp-vps-lite",
-    "source": "https://www.digitalvirt.com/stores/jp-vps-lite",
-    "note": "Official public reference; no live stock or current price asserted."
+    "specs": "1 vCPU / 1 GB RAM / 20 GB NVMe",
+    "traffic": "1 Gbps / 1000 GB/月",
+    "url": "https://www.digitalvirt.com/cart.php?a=add&pid=42",
+    "source": "https://www.digitalvirt.com/store/jp-vps-lite",
+    "note": "Official public reference; no live stock or current price asserted.",
+    "spec_structured": {
+      "cpu": 1,
+      "ram_mb": 1024,
+      "disk_gb": 20,
+      "disk_type": "NVMe",
+      "port_mbps": 1000,
+      "traffic_gb": 1000
+    }
   },
   {
     "id": "digitalvirt:43",
@@ -21,11 +29,19 @@
     "kind": "unclassified",
     "region": "JP",
     "price": "CNY 87/month",
-    "specs": "",
-    "traffic": "",
-    "url": "https://www.digitalvirt.com/stores/jp-vps-lite",
-    "source": "https://www.digitalvirt.com/stores/jp-vps-lite",
-    "note": "Official public reference; no live stock or current price asserted."
+    "specs": "1 vCPU / 2 GB RAM / 30 GB NVMe",
+    "traffic": "1 Gbps / 2000 GB/月",
+    "url": "https://www.digitalvirt.com/cart.php?a=add&pid=43",
+    "source": "https://www.digitalvirt.com/store/jp-vps-lite",
+    "note": "Official public reference; no live stock or current price asserted.",
+    "spec_structured": {
+      "cpu": 1,
+      "ram_mb": 2048,
+      "disk_gb": 30,
+      "disk_type": "NVMe",
+      "port_mbps": 1000,
+      "traffic_gb": 2000
+    }
   },
   {
     "id": "digitalvirt:44",
@@ -35,11 +51,19 @@
     "kind": "unclassified",
     "region": "JP",
     "price": "CNY 153/month",
-    "specs": "",
-    "traffic": "",
-    "url": "https://www.digitalvirt.com/stores/jp-vps-lite",
-    "source": "https://www.digitalvirt.com/stores/jp-vps-lite",
-    "note": "Official public reference; no live stock or current price asserted."
+    "specs": "2 vCPU / 2 GB RAM / 40 GB NVMe",
+    "traffic": "1 Gbps / 3000 GB/月",
+    "url": "https://www.digitalvirt.com/cart.php?a=add&pid=44",
+    "source": "https://www.digitalvirt.com/store/jp-vps-lite",
+    "note": "Official public reference; no live stock or current price asserted.",
+    "spec_structured": {
+      "cpu": 2,
+      "ram_mb": 2048,
+      "disk_gb": 40,
+      "disk_type": "NVMe",
+      "port_mbps": 1000,
+      "traffic_gb": 3000
+    }
   },
   {
     "id": "digitalvirt:45",
@@ -49,11 +73,19 @@
     "kind": "unclassified",
     "region": "JP",
     "price": "CNY 186/month",
-    "specs": "",
-    "traffic": "",
-    "url": "https://www.digitalvirt.com/stores/jp-vps-lite",
-    "source": "https://www.digitalvirt.com/stores/jp-vps-lite",
-    "note": "Official public reference; no live stock or current price asserted."
+    "specs": "2 vCPU / 4 GB RAM / 50 GB NVMe",
+    "traffic": "1 Gbps / 5000 GB/月",
+    "url": "https://www.digitalvirt.com/cart.php?a=add&pid=45",
+    "source": "https://www.digitalvirt.com/store/jp-vps-lite",
+    "note": "Official public reference; no live stock or current price asserted.",
+    "spec_structured": {
+      "cpu": 2,
+      "ram_mb": 4096,
+      "disk_gb": 50,
+      "disk_type": "NVMe",
+      "port_mbps": 1000,
+      "traffic_gb": 5000
+    }
   },
   {
     "id": "cloudcone:official:243b523421dd70fe44194494",

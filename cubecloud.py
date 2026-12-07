@@ -100,9 +100,16 @@ def parse_catalogue(html):
                 state = stock_value(stock) if isinstance(stock, str) else 'unknown'
                 # This is the merchant's displayed plan identity; a configuration-page
                 # URL is safer than manufacturing a checkout link from an unknown template.
+                # Public cc-deploy publishes a labelled configuration array.
+                from catalog_display import explicit_spec_fields
+                pairs=plan.get('specs') or []
+                typed=explicit_spec_fields(pairs)
+                desc=' / '.join(str(x[0])+': '+str(x[1]) for x in pairs if isinstance(x,list) and len(x)==2 and all(isinstance(v,str) for v in x))[:1200]
+                from catalog_display import clean_product_url
+                product_url=clean_product_url(plan.get('url'),'cubecloud') or URL
                 item = dict(id='cubecloud:'+str(pid), merchant='cubecloud', pid=str(pid),
-                            name=title, region=name, route=route, specs='', traffic='',
-                            price=quote(plan), kind='unclassified', url=URL, source=URL,
+                            name=title, region=name, route=route, specs=desc, traffic='', spec_structured=typed,
+                            price=quote(plan), kind='unclassified', url=product_url, source=URL,
                             note='CubeCloud 官方定价配置页；独立 PID 库存，报价优先月付，其次年付。')
                 rows.append((item, str(pid), state))
     if not rows:

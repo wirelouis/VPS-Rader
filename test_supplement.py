@@ -40,3 +40,16 @@ class SupplementalTests(unittest.TestCase):
     def test_archive_reference_is_not_observed_quote(self):
         rows=app.products();archive=[r for r in rows if r['id'] in ('vmrack:archive:l3-community-49-year','saltyfish:archive:p1-nano-community-40-year')];self.assertEqual(len(archive),2)
         for row in archive:self.assertEqual(row['status'],'unknown');self.assertFalse(row['price_filter'])
+
+    def test_nosla_group_and_exact_name_hardware_binding(self):
+        from discovery import digest
+        url='https://ccp.nosla.cloud/order/main/packages/fra-pre-nor/?group_id=30'
+        name='法兰克福精品优化-S'
+        key='nosla:official:'+digest('/order/main/packages/fra-pre-nor|30|'+name)
+        old=dict(id=key,merchant='nosla',name=name,pid='',kind='regular',url=url,region='法兰克福',specs='1 vCPU / 1GB RAM / 20GB NVMe')
+        with app.db(write=True) as c:
+            self.e.ingest(c,'catalog',old,key,'unknown',None,self.now)
+            row=dict(old,id='nosla:buhuole:sample')
+            self.assertEqual(supplement.bind_exact_product_links([(row,'opaque','in',self.now)],c)[0][0]['id'],key)
+            row['specs']='2 vCPU / 1GB RAM / 20GB NVMe'
+            self.assertEqual(supplement.bind_exact_product_links([(row,'opaque','in',self.now)],c)[0][0]['id'],row['id'])

@@ -487,16 +487,96 @@ def dashboard_snapshot_loop():
   except Exception as ex:logging.getLogger(__name__).warning('Dashboard rebuild failed: %s',type(ex).__name__)
   ENGINE.stop.wait(max(1,12-(time.monotonic()-started)))
 
-def product_gaps(rows):
+def product_gaps(rows, engine=None, checks=None):
+ """Every unresolved product has identity, source observations and configuration evidence.
+ Old databases have no past per-attempt reason: explicitly label that case.
+ No raw HTTP bodies, custom endpoints, credentials, Telegram IDs or env values.
+ """
+ from collections import Counter,defaultdict
+ public={'stockping','kunai','ppflight','akile','cubecloud','ovh','vmrack','whmcs','official','detail','buhuole','spacevps','catalog'}
+ byobs=defaultdict(list);bymap=defaultdict(list);bycheck=defaultdict(dict)
+ keys={p.get('id') for p in rows}
+ now=int(time.time())
+ if engine is not None:
+  with engine.core.db() as c:
+   for r in c.execute('SELECT * FROM observations'):
+    if r['product'] in keys and r['source'] in public:
+     byobs[r['product']].append(dict(r))
+   for r in c.execute('SELECT product,source,upstream FROM source_ids'):
+    if r['product'] in keys and r['source'] in public:
+     bymap[r['product']].append({'source':r['source'],'upstream_id':str(r['upstream'])[:300]})
+   for r in c.execute('SELECT * FROM product_checks'):
+    if r['product'] in keys and r['source'] in public:
+     bycheck[r['product']][r['source']]={k:r[k] for k in ('reason','attempted','observed')}
+ health={h['name']:h for h in (checks or [])}
+ switches=engine.diagnostics()['switches'] if engine is not None else {}
+ def public_url(value,merchant):
+  # Only official merchant-owned URLs, and known product identity parameters.
+  try:
+   u=urllib.parse.urlsplit(value or '')
+   if u.scheme!='https' or u.hostname not in catalog_display.merchant_hosts(merchant) or u.username or u.password or u.port not in (None,443):return ''
+   q=[(k,v) for k,v in urllib.parse.parse_qsl(u.query,keep_blank_values=True) if k in ('a','pid','rp','gid','id','group_id','package_id','pricing_id','planId','areaId','nodeId') and len(v)<=200 and re.fullmatch(r'[A-Za-z0-9_/.-]+',v)]
+   return urllib.parse.urlunsplit(('https',u.netloc,u.path,urllib.parse.urlencode(q),''))
+  except (ValueError,TypeError):return ''
+ def evidence(p):
+  key=p.get('id') or '';merchant=p.get('merchant') or ''
+  mapped=bymap[key];observations=byobs[key];attempts=bycheck[key]
+  entry=registry.REGISTRY.get(merchant,{})
+  candidates={x['source'] for x in mapped if x['source']!='catalog'}|{x['source'] for x in observations}|set(attempts)
+  if entry.get('aggregate'):candidates.update(('stockping','kunai'))
+  adapter=entry.get('adapter')
+  if adapter in ('whmcs','links','table'):candidates.add('official')
+  if entry.get('check_product_pages'):candidates.add('detail')
+  if adapter in ('vmrack','ppflight','ovh','akile','cubecloud'):candidates.add(adapter)
+  if merchant=='cubecloud':candidates.add('cubecloud')
+  if engine is not None:
+   if merchant in engine.config.get('whmcs_merchants',[]):candidates.add('whmcs')
+   if merchant in engine.config.get('buhuole_merchants',['vmrack','nosla','spartanhost']):candidates.add('buhuole')
+   if merchant in engine.config.get('disabled_merchants',[]):candidates.update(x['source'] for x in mapped)
+  status_by_source={o['source']:o for o in observations}
+  entries=[]
+  for source in sorted(candidates):
+   refs=[source+'.merchant.'+merchant,('details.' if source=='detail' else source+'.')+merchant,source+'.snapshot']
+   h=next((health[x] for x in refs if x in health),{})
+   o=status_by_source.get(source);a=attempts.get(source,{})
+   disabled=h.get('status')=='disabled' or (source in ('whmcs','vmrack','ppflight','buhuole','stockping','kunai','spacevps','ovh','akile','cubecloud') and switches.get(source.upper()+'_ENABLED') is False) or (source in ('official','detail') and switches.get('DISCOVERY_ENABLED') is False)
+   if disabled:reason='source_disabled'
+   elif a and (not o or a['attempted']>=o['received']):reason=a['reason']
+   elif o and o['status']=='unknown':reason='unknown_legacy_observation'
+   elif o and not o['observed']<=now+5:reason='future_observation'
+   elif o and o['observed']+o['ttl']<now:reason='expired_observation'
+   elif o:reason='verified'
+   elif h.get('status')=='error':reason='source_error_no_product_observation'
+   elif not any(x['source']==source for x in mapped):reason='no_product_identity_in_source'
+   else:reason='not_observed'
+   entries.append(dict(source=source,reason=reason,health_ref=h.get('name',''),health_status=h.get('status','unknown'),
+                       observed=o['observed'] if o else None,received=o['received'] if o else None,ttl=o['ttl'] if o else None,
+                       observation_state=o['status'] if o else None,last_attempt=a.get('attempted'),attempt_observed=a.get('observed')))
+  archive=(':archive:' in key or p.get('kind')=='historical') and p.get('status') not in ('in','out') and not any(o['status'] in ('in','out') for o in observations)
+  reasons={e['reason'] for e in entries}
+  if p.get('status') in ('in','out'):group='verified_inventory'
+  elif 'offline' in reasons:group='upstream_merchant_offline'
+  elif archive:group='archive_without_live_observation'
+  elif 'source_disabled' in reasons and not observations:group='disabled_source_or_unbound_product'
+  elif p.get('inventory_state')=='unverified' and not observations:group='no_product_observation'
+  elif 'identity_conflict' in reasons:group='identity_conflict'
+  elif p.get('inventory_state')=='stale':group='expired_observation'
+  else:group='no_valid_stock_signal'
+  return {'id':key,'merchant':merchant,'name':p.get('name'),'kind':p.get('kind'),'inventory_state':p.get('inventory_state'),'last_checked':p.get('last_checked'),'last_observed':p.get('last_observed'),'pid':p.get('pid'),'region':p.get('region'),'product_url':public_url(p.get('url'),merchant),'archive_reference':archive,'reason_group':group,'source_bindings':mapped,'source_checks':entries}
  pending=[];missing=[]
  for p in rows:
-  item={k:p.get(k) for k in ('id','merchant','name','kind','inventory_state','last_checked')}
-  if p.get('status') not in ('in','out'):pending.append(item)
   specs=catalog_display.product_specs(p)
   fields=[k for k in ('cpu','ram_mb','disk_gb','bandwidth_mbps') if specs.get(k) is None]
   if specs.get('traffic_gb') is None and not specs.get('traffic_unlimited'):fields.append('traffic_gb')
-  if fields:missing.append(dict(item,fields=fields))
- return {'pending_total':len(pending),'pending_active':sum(p.get('kind')!='historical' for p in pending),'pending_historical':sum(p.get('kind')=='historical' for p in pending),'missing_specs_total':len(missing),'pending_products':pending,'missing_specs':missing}
+  if p.get('status') in ('in','out') and not fields:continue
+  item=evidence(p)
+  if p.get('status') not in ('in','out'):pending.append(item)
+  if fields:
+   # Structured and descriptive input are necessary to distinguish absent
+   # source data from a parsing failure. Custom source strings are omitted.
+   raw={} if any(x.get('source')=='custom' for x in p.get('sources',[])) else {'specs':str(p.get('specs') or '')[:1800],'traffic':str(p.get('traffic') or '')[:1000],'structured':catalog_display.structured_spec(p.get('spec_structured'))}
+   missing.append(dict(item,fields=fields,raw_configuration=raw,parsed_configuration=specs))
+ return {'schema_version':2,'pending_total':len(pending),'pending_active':sum(not p['archive_reference'] for p in pending),'pending_historical':sum(p['archive_reference'] for p in pending),'missing_specs_total':len(missing),'pending_by_reason':dict(Counter(p['reason_group'] for p in pending)),'pending_by_merchant':dict(Counter(p['merchant'] for p in pending)),'missing_specs_by_field':dict(Counter(f for p in missing for f in p['fields'])),'pending_products':pending,'missing_specs':missing}
 
 def accepts_gzip(header):
  for item in str(header or '').lower().split(','):
@@ -676,7 +756,7 @@ class Handler(BaseHTTPRequestHandler):
    def safe_check(h):
     return {k:h[k] for k in ('name','status','last_success','failures','detail')}
    checks=[safe_check(h) for h in health['sources'] if h['name'].split('.')[0] in prefixes]
-   return self.respond({'version':VERSION,'server_time':int(time.time()),'coverage':{k:v for k,v in cov.items() if k!='merchants'},'sources':checks,'inventory_states':health['inventory_states'],'product_gaps':product_gaps(rows),'runtime':dict(ENGINE.diagnostics(),database=WRITE_GATE.stats(),clock=ENGINE.clock_status(),dashboard=DASHBOARD_CACHE.stats()),'merchants':[{k:m[k] for k in ('id','name','products','fresh','fast_fresh','direct_fresh','monitor_state','sources','catalog_only','check_failed','stale')} for m in cov['merchants']]})
+   return self.respond({'version':VERSION,'server_time':int(time.time()),'coverage':{k:v for k,v in cov.items() if k!='merchants'},'sources':checks,'inventory_states':health['inventory_states'],'product_gaps':product_gaps(rows,ENGINE,checks),'runtime':dict(ENGINE.diagnostics(),database=WRITE_GATE.stats(),clock=ENGINE.clock_status(),dashboard=DASHBOARD_CACHE.stats()),'merchants':[{k:m[k] for k in ('id','name','products','fresh','fast_fresh','direct_fresh','monitor_state','sources','catalog_only','check_failed','stale')} for m in cov['merchants']]})
   if path=='/api/status':return self.respond(dict(ENGINE.status(),delivery=delivery_status(),database=WRITE_GATE.stats(),clock=ENGINE.clock_status()))
   if path=='/api/merchants':
    rows=products();return self.respond(registry.coverage(rows,ENGINE.status(rows)['sources'],ENGINE.config))
