@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Browser test of real HTTP sessions/rule CRUD, with only Telegram transport mocked."""
-import argparse,pathlib,sys,tempfile,threading
+import argparse,pathlib,sys,tempfile,threading,urllib.parse
 from unittest.mock import patch
 sys.path.insert(0,str(pathlib.Path(__file__).resolve().parents[1]))
 import app,subscriptions
@@ -27,6 +27,22 @@ def main():
                     if a.screenshots:a.screenshots.mkdir(parents=True,exist_ok=True);page.screenshot(path=str(a.screenshots/f'subscriptions-{width}.png'),full_page=True)
                     page.on('dialog',lambda dialog:dialog.accept());page.get_by_role('button',name='删除',exact=True).click();expect(page.locator('#rule-list')).to_contain_text('还没有条件订阅');page.get_by_role('button',name='取消关注',exact=True).click();expect(page.locator('#item-list')).to_contain_text('还没有关注单品');page.locator('#logout').click();expect(page.locator('#pair')).to_be_visible();assert not errors,errors
                     context.close();print(f'PASS: subscription browser {width}x{height}, session, rule CRUD, follow, simulated Telegram transport',flush=True)
-                assert transport.call_count==2;browser.close()
+                assert transport.call_count==2
+                # Public linking through the real browser API, simulated Telegram update only.
+                app.BOT='RadarTestBot'
+                for width,height in [(1440,900),(390,844)]:
+                    context=browser.new_context(viewport={'width':width,'height':height});page=context.new_page();errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
+                    page.goto(base+'/subscriptions?product=dmit%3A186&min_cpu=2&merchant=dmit');expect(page.locator('#connect-start')).to_be_enabled()
+                    page.evaluate('window.open=()=>null');page.locator('#connect-start').click();expect(page.locator('#connect-code')).to_be_visible()
+                    key=urllib.parse.parse_qs(urllib.parse.urlsplit(page.locator('#open-bot').get_attribute('href')).query)['start'][0][5:]
+                    code=page.locator('#connect-number').inner_text();page.reload();expect(page.locator('#connect-number')).to_have_text(code)
+                    with patch.object(app,'send'),patch.object(app,'tg'):
+                        app.handle({'callback_query':{'id':'test','from':{'id':width+10000},'message':{'chat':{'id':width+10000,'type':'private'}},'data':'link:'+key}})
+                    expect(page.locator('#manage')).to_be_visible(timeout=12000);expect(page.locator('#chosen-merchant')).to_contain_text('DMIT');expect(page.locator('[data-field="min_cpu"]')).to_have_value('2')
+                    page.locator('#follow').click();expect(page.locator('#item-list')).to_contain_text('MALIBU');page.reload();expect(page.locator('#item-list')).to_contain_text('MALIBU')
+                    assert page.evaluate('document.documentElement.scrollWidth <= innerWidth+1');assert not errors,errors
+                    if a.screenshots:page.screenshot(path=str(a.screenshots/f'public-subscriptions-{width}.png'),full_page=True)
+                    context.close();print(f'PASS: public linking browser {width}x{height}, reload, cookie and follow',flush=True)
+                browser.close()
         finally:server.shutdown();server.server_close()
 if __name__=='__main__':main()

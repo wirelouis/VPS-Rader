@@ -263,7 +263,7 @@ def networks_for(p):
 
 def compact_name(p):
     n=re.sub(r'\s+',' ',clean(p.get('name')))
-    n=re.sub(r'\s*[（(]论坛档案[）)]
+    n=re.sub(r'\s*[（(]论坛档案[）)]$','',n)
     if p.get('merchant')=='bwh':
         # The long BandwagonHost listing names repeat the exact same product
         # family wording and facility name; retain size, V-version, network
@@ -337,114 +337,6 @@ def product_location(p):
     if len({LOCATIONS[x][0] for x in hints})>1:return ('','','')
     prefixes={'HKG':'HK','HK':'HK','JPN':'JP','JP':'JP','TYO':'JP-TYO','TKY':'JP-TYO','NRT':'JP-TYO','OSA':'JP-OSA','KIX':'JP-OSA','SG':'SG','SGP':'SG','SIN':'SG','TW':'TW','TPE':'TW-TPE','KR':'KR','ICN':'KR-SEL','DE':'DE','FRA':'DE-FRA','NL':'NL','AMS':'NL-AMS','UK':'UK','GB':'UK','AU':'AU','US':'US','USA':'US','LAX':'US-LAX','SJC':'US-SJC','SEA':'US-SEA','DAL':'US-DAL','NYC':'US-NYC','LAS':'US-LAS','LUX':'LU','FR':'FR','TH':'TH','VN':'VN','ID':'ID','MY':'MY','PH':'PH','CA':'CA','TR':'TR'}
     for field in (name,*group.split(' / ')):
-        # A standalone region prefix followed by a separator or digit and
-        # network identifier, not a substring of arbitrary words.
-        hit=re.match(r'^([A-Z]{2,3})(?:[._ -]|(?=9929|4837|CN2|CMIN2))',clean(field),re.I)
-        if hit and hit.group(1).upper() in prefixes:hints.add(prefixes[hit.group(1).upper()])
-    # Explicit location labels in specifications, excluding sales copy.
-    for match in re.finditer(r'(?:datacenter|data center|server location|机房|機房|地区|地區|位置)\s*[:：]\s*([^/\n;；|]{1,80})',clean(p.get('specs')),re.I):
-        v=match.group(1);code=ALIASES.get(v.casefold()) or infer_location(v)
-        if code:hints.add(code)
-    countries={LOCATIONS[k][0] for k in hints}
-    if len(countries)==1:
-        country=next(iter(countries));cities={k for k in hints if '-' in k}
-        code=next(iter(cities)) if len(cities)==1 else next((k for k,v in LOCATIONS.items() if '-' not in k and v[0]==country),'')
-        if code:return LOCATIONS[code][0],LOCATIONS[code][1],code
-    return ('','','')
-
-def region_match(term,p):
-    """Canonical country/city/group filters; None means custom raw search."""
-    q=clean(term).casefold()
-    country,city,code=product_location(p)
-    if q in ('eu','europe','欧洲'):return country in EUROPE
-    if q in ('other','其他地区'):return country_group(country)=='OTHER'
-    if q in ('unknown','地区未标注','未知地区'):return not country
-    if q.upper() in COUNTRY_CODES:return country==q.upper()
-    key=ALIASES.get(q)
-    if key:
-        if '-' in key:return code==key
-        return country==LOCATIONS[key][0]
-    return None
-
-def decorate(row):
-    p=dict(row);n,s,t=map(str,(p.get('name') or '',p.get('specs') or '',p.get('traffic') or ''))
-    country,city,code=product_location(p)
-    labels=networks_for(p)
-    p['display']={'name':compact_name(p),'specs':dict(specs_for(n,s,t)),'route_labels':list(labels),'country':country,'location':city,'location_code':code,'region_group':country_group(country)}
-    return p
-def route_match(term,p):
-    q=clean(term).casefold()
-    labels=networks_for(p)
-    # Exact canonical label prevents CMI matching CMIN2 and CN2 GIA matching GT.
-    # Preserve legacy custom text conditions if not a canonical route.
-    if q=='cn2':return any(x.startswith('CN2') for x in labels)
-    known={k.casefold() for k,_ in NETWORKS}
-    aliases={'as9929':'9929','as4837':'4837','cn2-gia':'cn2 gia','cn2gia':'cn2 gia','cn2-gt':'cn2 gt','三網優化':'三网优化'}
-    q=aliases.get(q,q)
-    if q in known:return q in {x.casefold() for x in labels}
-    return q in route_search(p)
-
-def route_search(p):
-    labels=networks_for(p)
-    return (' '.join((str(p.get('route') or ''),*labels))).casefold()
-,'',n)
-    if p.get('merchant')=='bwh':
-        # The long BandwagonHost listing names repeat the exact same product
-        # family wording and facility name; retain size, V-version, network
-        # family, HIBW traffic variant, and explicit datacenter suffix.
-        n=re.sub(r'^SPECIAL (\d+[GT]) KVM PROMO (V\d+) - ',r'SPECIAL \1 · \2 · ',n,flags=re.I)
-        n=re.sub(r'\b(?:Los Angeles|Tokyo|Osaka|Amsterdam|Vancouver|San Jose)\s+(?:Digital Realty|Coresite|Equinix|Iron Mountain|Cologix)\s+([A-Z]{2,5}\d{1,3})\b',r'\1',n,flags=re.I)
-    return n
-
-# GreenCloud's location naming and product families correspond to its public
-# https://greencloudvps.com/budget-kvm-vps.php and product catalogues.
-# Ambiguous CA/O/RO codes and non-specific promo/resource names stay unknown.
-GREEN_CODES={'TX':'US-DAL','VA':'US-IAD','ASH':'US-IAD','IL':'US-CHI','IL2':'US-CHI',
- 'SJC':'US-SJC','SJCVF':'US-SJC','LA':'US-LAX','UT':'US-OGD','AZ':'US-PHX','JAX':'US-JAX',
- 'MO':'US-KC','NY':'US-NY-STATE','NYC':'US-NYC','UK':'UK','CUK':'UK-COV','CUKVF':'UK-COV',
- 'NL':'NL-AMS','NLVF':'NL-AMS','DE':'DE-FRA','DEVF':'DE-FRA',
- 'SG':'SG','SG1':'SG','SG2':'SG','SGDC1':'SG','SGDC2':'SG',
- 'HK':'HK','HK1':'HK','HK2':'HK','HKDC1':'HK','HKDC2':'HK',
- 'JP':'JP-TYO','JPVF':'JP-TYO','JPSB':'JP-TYO','HN':'VN-HAN','HNVF':'VN-HAN','HCM':'VN-SGN'}
-GREEN_FAMILY=re.compile(r'^(?:BudgetKVM|EPYCVDS|EPYC|RyzenKVM|Ryzen|KVM)([A-Z0-9]+)-\d+(?:\s|$)',re.I)
-def product_location(p):
-    raw=str(p.get('region_raw') or '');region=str(p.get('region') or '');name=str(p.get('name') or '');m=p.get('merchant')
-    # Placeholder/unknown/other is not an actual location. Try the structured
-    # country/city, then product/category evidence. Explicit location wins.
-    explicit=location_for(region,raw,'')
-    if explicit[0]:
-        return location_for(region,raw,name)
-    if m=='greencloud':
-        hit=GREEN_FAMILY.search(clean(name))
-        if hit and (code:=GREEN_CODES.get(hit.group(1).upper())):
-            return (LOCATIONS[code][0],LOCATIONS[code][1],code)
-        hit=re.match(r'^(JP|SG|IL|UT|NY)10Gbps?Storage',clean(name),re.I)
-        if hit and (code:=GREEN_CODES.get(hit.group(1).upper())):
-            return (LOCATIONS[code][0],LOCATIONS[code][1],code)
-    if m=='buyvm':
-        hit=re.match(r'^(LV|NY|LUX|MIA)\s+RYZEN\s+KVM\b',clean(name),re.I)
-        if hit:
-            code={'LV':'US-LAS','NY':'US-NYC','MIA':'US-MIA','LUX':'LU'}.get(hit.group(1).upper())
-            if code:return (LOCATIONS[code][0],LOCATIONS[code][1],code)
-    # Public merchant family identifiers and exact regional prefix aliases.
-    # Do not assume every SKU of a multinational merchant is in its HQ country.
-    if m=='vmiss':
-        hit=re.match(r'^(US[.]LA|JP[.](?:TKY|TYO)|JP[.]OSA|HK|KR[.]SEL)(?:[.]|$)',clean(name),re.I)
-        if hit:
-            code={'US.LA':'US-LAX','JP.TKY':'JP-TYO','JP.TYO':'JP-TYO','JP.OSA':'JP-OSA','HK':'HK','KR.SEL':'KR-SEL'}[hit.group(1).upper()]
-            return LOCATIONS[code][0],LOCATIONS[code][1],code
-    if m=='ppflight' and re.search(r'(?<![A-Za-z0-9])(?:LIFT|GLIDE|GLOBAL)(?![A-Za-z0-9])',name,re.I):
-        return ('US','洛杉矶','US-LAX')
-    if m=='bwh':
-        # DC6/DC9 are Los Angeles; only fixed named plans here. Multi-location
-        # KVM promos and migratable BOX plans are not assigned a single city.
-        if re.fullmatch(r'The DC[69] Plan',clean(name),re.I):return ('US','洛杉矶','US-LAX')
-    # Structured region embedded in merchant category/store slug or product
-    # prefix. Require unambiguous location across the available hints.
-    group=product_group(p)
-    hints={infer_location(name),infer_location(group)}-{''}
-    prefixes={'HKG':'HK','HK':'HK','JPN':'JP','JP':'JP','TYO':'JP-TYO','TKY':'JP-TYO','NRT':'JP-TYO','OSA':'JP-OSA','KIX':'JP-OSA','SG':'SG','SGP':'SG','SIN':'SG','TW':'TW','TPE':'TW-TPE','KR':'KR','ICN':'KR-SEL','DE':'DE','FRA':'DE-FRA','NL':'NL','AMS':'NL-AMS','UK':'UK','GB':'UK','AU':'AU','US':'US','USA':'US','LAX':'US-LAX','SJC':'US-SJC','SEA':'US-SEA','DAL':'US-DAL','NYC':'US-NYC','LAS':'US-LAS','LUX':'LU'}
-    for field in (name,group):
         # A standalone region prefix followed by a separator or digit and
         # network identifier, not a substring of arbitrary words.
         hit=re.match(r'^([A-Z]{2,3})(?:[._ -]|(?=9929|4837|CN2|CMIN2))',clean(field),re.I)

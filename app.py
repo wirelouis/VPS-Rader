@@ -298,7 +298,7 @@ def handle(update):
  cb=update.get('callback_query')
  if cb:
   chat=cb.get('message',{}).get('chat',{});data=cb.get('data','')
-  if chat.get('type')!='private' or not chat_allowed(chat.get('id')):return
+  if chat.get('type')!='private' or not chat_allowed(chat.get('id')) or (cb.get('from',{}).get('id') is not None and cb['from']['id']!=chat.get('id')):return
   tg('answerCallbackQuery',{'callback_query_id':cb['id']})
   op,_,tok=data.partition(':')
   cid=chat['id']
@@ -603,6 +603,15 @@ class Handler(BaseHTTPRequestHandler):
    if data is None:return self.send_error(404)
    return self.respond(data,'image/png',cache='public, max-age=86400')
   if path=='/api/telegram':return self.respond({'enabled':bool(TOKEN),'connect':bool(bot_username()),'username':bot_username()})
+  if path=='/api/product':
+   key=urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).get('id',[''])[0]
+   if not 0<len(key)<=500:return self.respond({'error':'套餐不存在。'},status=404)
+   with db() as c:
+    row=c.execute('SELECT payload FROM products WHERE id=?',(key,)).fetchone()
+   if not row:return self.respond({'error':'套餐不存在。'},status=404)
+   p=catalog_display.decorate(json.loads(row['payload']));m=p.get('merchant','')
+   if m in registry.RETIRED:return self.respond({'error':'套餐已停止监控。'},status=404)
+   return self.respond({'id':key,'name':p.get('name',''),'merchant_name':registry.REGISTRY.get(m,{}).get('name',m),'display':p['display']})
   if path=='/api/subscription-options':
    return self.respond({'merchants':[{'id':k,'name':v['name']} for k,v in registry.REGISTRY.items()],'regions':[{'id':k,'name':v[1]} for k,v in catalog_display.LOCATIONS.items()]+[{'id':'EU','name':'欧洲'},{'id':'OTHER','name':'其他地区'}],'routes':[x[0] for x in catalog_display.NETWORKS]})
   if path=='/api/brand-assets':return self.respond(brand_assets.manifest(),cache='public, max-age=3600')
