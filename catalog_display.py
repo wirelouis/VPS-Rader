@@ -18,7 +18,7 @@ DISK_FIRST=re.compile(r'(?:disk|storage|硬盘|硬碟)\s*[:：]\s*'+SIZE+r'(?![A
 BW=re.compile(r'(?<![\d.])'+NUM+r'\s*(Gbps|Mbps|Gbp/s|Mbp/s|Gb/s|Mb/s|Gbit(?:/s)?|Mbit(?:/s)?)(?![A-Za-z])',re.I)
 TRAFFIC=re.compile(SIZE+r'\s*(?:/\s*(?:mo(?:nth)?|月)|每月|月流量|流量|(?:monthly\s+)?(?:data\s+)?transfer|(?:monthly\s+)?bandwidth)(?![A-Za-z])',re.I)
 TRAFFIC_FIRST=re.compile(r'(?:流量|transfer|monthly\s+traffic|monthly\s+bandwidth)\s*[:：]\s*'+SIZE+r'(?![A-Za-z0-9])',re.I)
-AFTER_AT=re.compile(r'@\s*'+SIZE+r'(?![A-Za-z0-9])',re.I)
+AFTER_AT=re.compile(r'@\s*'+SIZE+r'(?![A-Za-z0-9]|/\s*s\b)',re.I)
 UNLIMITED=re.compile(r'不限\s*(?:月)?\s*流量|无限\s*流量|無限\s*流量|unmetered\s*(?:monthly\s+)?(?:bandwidth|bw|transfer|traffic)|unlimited\s*(?:monthly\s+)?(?:bandwidth|bw|transfer|traffic)|(?:bandwidth|traffic|transfer)\s*[:：]?\s*(?:unmetered|unlimited)|@\s*不限',re.I)
 TYPE=re.compile(r'\b(?:NVMe|SSD|HDD)\b|固态|固態',re.I)
 

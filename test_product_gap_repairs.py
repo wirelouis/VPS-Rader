@@ -120,3 +120,9 @@ class GapRepairs(unittest.TestCase):
         self.assertEqual(rows['spartanhost:317']['ram_mb'],1024)
         self.assertEqual(rows['spartanhost:317']['traffic_gb'],2000)
         self.assertEqual(rows['spartanhost:317']['port_mbps'],10000)
+
+    def test_transfer_and_at_speed_distinguished(self):
+        s=catalog_display.product_specs({'specs':'2000GB Transfer @ 10Gb/s'})
+        self.assertEqual(s['traffic_gb'],2000)
+        self.assertEqual(s['bandwidth_mbps'],10000)
+        self.assertEqual(catalog_display.product_specs({'traffic':'@ 1TB/月'})['traffic_gb'],1024)
