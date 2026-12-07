@@ -523,7 +523,16 @@ def product_specs(p, *, include_reference=True):
         v=typed.get('port_mbps' if k=='bandwidth_mbps' else k)
         if v is None:continue
         if result[k] is None or result[k]=='':result[k]=v
-        elif result[k]!=v:result[k]=None if k!='disk_type' else ''
+        elif result[k]!=v:
+            # DMIT AS3 legacy catalog represents whole TB as decimal GB,
+            # while the typed source uses binary GB. Only reconcile exact
+            # equivalent whole-TB values for the known AS3 product family.
+            if (k=='traffic_gb' and p.get('merchant')=='dmit'
+                and re.fullmatch(r'TYO\.AS3\.(?:T1|Pro)\.[A-Z]+',str(p.get('name') or ''),re.I)
+                and re.fullmatch(r'\d+\s*GB',clean(p.get('traffic')),re.I)
+                and result[k]%1000==0 and v==result[k]/1000*1024):
+                result[k]=v
+            else:result[k]=None if k!='disk_type' else ''
     if typed.get('traffic_unlimited') and not result['traffic_gb']:
         result['traffic_unlimited']=True
     elif typed.get('traffic_gb') and result['traffic_unlimited']:
