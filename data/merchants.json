@@ -564,6 +564,7 @@
     "name": "SpartanHost",
     "aggregate": false,
     "pages": [
+      "https://billing.spartanhost.net/store/cmin2-premium-kvm-vps-seattle",
       "https://billing.spartanhost.net/",
       "https://spartanhost.org/vps"
     ],
@@ -576,7 +577,14 @@
     "evidence": "official_page_reference",
     "live_verified": false,
     "check_product_pages": true,
-    "note": "Catalogue PID discovery observed; exact public product detail stock requires live validation."
+    "note": "The billing categories publish per-product quantities. Storage aliases match the billing order-button IDs and the marketing catalogue PID links.",
+    "product_aliases": {
+      "/store/storage-kvm-vps-dallas/1000gb-kvm": "88",
+      "/store/storage-kvm-vps-dallas/1250gb-kvm": "97",
+      "/store/storage-kvm-vps-dallas/1500gb-kvm": "98",
+      "/store/storage-kvm-vps-dallas/1750gb-kvm": "99",
+      "/store/storage-kvm-vps-dallas/2000gb-kvm": "100"
+    }
   },
   {
     "id": "hostdare",

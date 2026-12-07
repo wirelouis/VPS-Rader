@@ -12,6 +12,31 @@ class RoundTwo(unittest.TestCase):
         u='https://billing.spartanhost.net/cart.php?a=add&pid=99';h=registry.hosts_for('spartanhost')
         self.assertEqual(discovery.detail_state('<p>This product is out of stock</p>',u,'spartanhost','spartanhost:99',h),'out')
         self.assertEqual(discovery.detail_state('<p>This product is out of stock</p>',u,'spartanhost','spartanhost:98',h),'unknown')
+    def test_spartanhost_category_stock_preserves_existing_product_identity(self):
+        category='https://billing.spartanhost.net/store/cmin2-premium-kvm-vps-seattle'
+        path='/store/cmin2-premium-kvm-vps-seattle/4096mb-seakvm-cmin2'
+        adapter=discovery.OfficialStore(self.e,'spartanhost');adapter.gap=0
+        self.assertIn(category,adapter.entry['pages'])
+        previous=f'<a href="{category}/4096mb-seakvm-cmin2">Order Now</a>'
+        [(old,state)],_=discovery.parse_catalog(previous,'https://spartanhost.org/vps','spartanhost',adapter.hosts)
+        self.assertEqual(state,'unknown')
+        with app.db() as c:self.e.ingest(c,'catalog',old,old['id'],state,None,self.now)
+        html=f'''<div id="product426" class="product clearfix">
+            <header><span id="product426-name">4096MB SEAKVM</span><span class="qty">0 Available</span></header>
+            <a href="{path}">Order Now</a></div>
+            <div id="product427" class="product clearfix">
+            <header><span id="product427-name">6144MB SEAKVM</span><span class="qty">3 Available</span></header>
+            <a href="/store/cmin2-premium-kvm-vps-seattle/6144mb-seakvm-cmin2">Order Now</a></div>'''
+        with patch.object(self.e,'merchant_get',side_effect=lambda merchant,url,*args,**kw:
+                (200,{},(html if url==category else previous).encode(),url)):
+            self.assertIn('2 条明确库存观测',adapter.snapshot())
+        rows={row['id']:row for row in self.e.products() if row['merchant']=='spartanhost'}
+        self.assertEqual(rows[old['id']]['status'],'out')
+        self.assertEqual(rows[old['id']]['name'],'4096MB SEAKVM')
+        self.assertTrue(any(row['status']=='in' and row['url'].endswith('6144mb-seakvm-cmin2') for row in rows.values()))
+        storage='https://billing.spartanhost.net/store/storage-kvm-vps-dallas'
+        self.assertEqual(discovery.product_link(storage+'/1000gb-kvm','spartanhost',adapter.hosts)[:2],('spartanhost:88','88'))
+        self.assertNotEqual(discovery.product_link(storage+'/1000gb-kvm-ssd','spartanhost',adapter.hosts)[0],'spartanhost:88')
     def test_detail_error_isolated(self):
         urls=['https://app.cloudcone.com/vps/551/create','https://app.cloudcone.com/vps/552/create']
         for u in urls:
