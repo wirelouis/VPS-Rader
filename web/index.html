@@ -385,9 +385,9 @@ function draw(){
  const focusedProduct=focusedAction&&focused.closest('tr[data-product]')?.dataset.product;
  let s=$('stock').value,f=$('source-filter').value;const cur=$('currency').value,cycle=$('cycle').value,budget=$('max-price').value;const names=new Map(merchantRows.map(r=>[r.id,r.name]));
  // Shared catalogue rules, excluding facet dimensions until their own counts.
- const rule=readRule(false);
+ const rule=readRule(false),fullRule=readRule(true);
  let base=all.filter(r=>visibleCatalog(r)&&RadarQuery.matches(rule,r)&&(!quickPinned||pins.has(r.id))&&(!f||(f==='none'?!r.inventory_source:r.inventory_source===f)));
- let stockBase=base.filter(r=>RadarQuery.matches(readRule(true),r)),counts=countStats(stockBase);
+ let stockBase=base.filter(r=>RadarQuery.matches(fullRule,r)),counts=countStats(stockBase);
  updateCounters();updateQuickCounts(counts);
  $('incomplete-count').textContent='('+all.filter(r=>!hasMetadata(r)).length+')';
  let eligible=base.filter(r=>!s||displayStock(r)===s),routeFacet=eligible.filter(r=>merchantAny(r)&&regionAny(r));
@@ -542,6 +542,7 @@ if(includeFacets)for(const id of multiIds)if(choices(id).length)rule[id]=choices
 function renderChips(){let root=$('active-filters');root.replaceChildren();const count=filterIds.filter(id=>id!=='query').reduce((n,id)=>n+(multiIds.includes(id)?choices(id).length:Number(Boolean($(id).value))),Number($('include-incomplete').checked)+Number(quickPinned));$('drawer-count').textContent=count?' '+count:'';for(let id of filterIds){let el=$(id);if(!el.value)continue;
  if(multiIds.includes(id)){for(let value of choices(id)){let b=elem('button','',choiceName(id,value)+' ×');b.dataset.facet=id==='region'&&isCity(value)?'city':id;b.setAttribute('aria-label','移除 '+choiceName(id,value));b.onclick=()=>toggleChoice(id,value);root.append(b)}continue}
  let b=elem('button','',filterNames[id]+'：'+(el.tagName==='SELECT'?el.selectedOptions[0]?.textContent||el.value:el.value)+' ×');b.onclick=()=>{el.value='';page=0;draw()};root.append(b)}
+ if($('include-incomplete').checked){let b=elem('button','','仅完整资料 ×');b.onclick=()=>{$('include-incomplete').checked=false;page=0;draw()};root.append(b)}
  if(quickPinned){let b=elem('button','','收藏 ×');b.onclick=()=>{quickPinned=false;page=0;draw()};root.append(b)}
 }
 $('export-products').onclick=e=>{

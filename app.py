@@ -568,7 +568,7 @@ def product_gaps(rows, engine=None, checks=None, now=None):
    entries.append(dict(source=source,reason=reason,health_ref=h.get('name',''),health_status=h.get('status','unknown'),
                        observed=o['observed'] if o else None,received=o['received'] if o else None,ttl=o['ttl'] if o else None,
                        observation_state=o['status'] if o else None,last_attempt=a.get('attempted'),attempt_observed=a.get('observed')))
-  archive=(':archive:' in key or p.get('kind')=='historical') and p.get('status') not in ('in','out') and not any(o['status'] in ('in','out') for o in observations)
+  archive=bool(p.get('archived_at') or (':archive:' in key or p.get('kind')=='historical') and not any(o['status'] in ('in','out') for o in observations))
   reasons={e['reason'] for e in entries}
   if p.get('stock_verified'):group='verified_inventory'
   elif p.get('archived_at'):group='historical_withdrawal'
@@ -585,7 +585,7 @@ def product_gaps(rows, engine=None, checks=None, now=None):
   specs=catalog_display.product_specs(p)
   fields=[k for k in ('cpu','ram_mb','disk_gb','bandwidth_mbps') if specs.get(k) is None]
   if specs.get('traffic_gb') is None and not specs.get('traffic_unlimited'):fields.append('traffic_gb')
-  if p.get('stock_verified') and not fields:continue
+  if p.get('stock_verified') and not fields and not p.get('archived_at'):continue
   item=evidence(p)
   if p.get('archived_at'):
    archives.append(dict(item,archive_reason=p.get('archive_reason'),archived_at=p.get('archived_at')))

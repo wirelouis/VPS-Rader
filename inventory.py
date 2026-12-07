@@ -1819,10 +1819,10 @@ class DmitPID(Adapter):
         return sorted(out.values(),key=lambda p:int(p['pid']))
 
     def snapshot(self):
-        from discovery import direct_time,Tree
+        from discovery import direct_time,Tree,CHALLENGE
         rows=self.candidates()
         if not rows:raise ValueError('No reviewed DMIT special PID')
-        started=time.monotonic();valid=attempted=0
+        started=time.monotonic();valid=attempted=transport_ok=0
         ttl=max(self.e.ttl,self.interval*3,len(rows)*(self.e._dmit_pid_gap+5)*2)
         for p in rows:
             if self.e.stop.is_set():break
@@ -1831,6 +1831,10 @@ class DmitPID(Adapter):
             try:
                 code,h,body,final=self.e.merchant_get('dmit',url,{'Accept':'text/html'},timeout=15,allowed_hosts=HOSTS['dmit'])
                 html=body.decode('utf-8',errors='replace');now=int(time.time())
+                if CHALLENGE.search(Tree(html).root.text()[:6000]):
+                    self.e._dmit_pid_gap=20;self.e._dmit_pid_clean_rounds=0
+                    raise FetchError('DMIT challenge; stopped',900)
+                if code==200:transport_ok+=1
                 st=whmcs_state(html,final,pid,HOSTS['dmit'],url,p.get('name')) if code==200 else 'unknown'
                 if st=='in':
                     # A reassigned PID is not the same special offer. Match an
@@ -1851,13 +1855,13 @@ class DmitPID(Adapter):
                 self.e._dmit_pid_clean_rounds=0;self.e._dmit_pid_gap=20
                 if getattr(ex,'retry',0):raise
             finally:self.e.release_stock_check(p['id'])
-        if attempted==len(rows) and valid==attempted:
+        if attempted==len(rows) and transport_ok==attempted and valid>0:
             self.e._dmit_pid_clean_rounds+=1
             if self.e._dmit_pid_clean_rounds>=3:
                 self.e._dmit_pid_gap=max(env_int('WHMCS_REQUEST_GAP'),self.e._dmit_pid_gap-2)
                 self.e._dmit_pid_clean_rounds=0
         else:self.e._dmit_pid_clean_rounds=0
-        if not valid:raise ValueError(f'{attempted}/{len(rows)} PID checked; no explicit stock evidence')
+        if valid!=len(rows):raise ValueError(f'{valid}/{len(rows)} 明确库存；{attempted} 个已检查；请求间隔 {self.e._dmit_pid_gap} 秒')
         elapsed=round(time.monotonic()-started)
         return f'{valid}/{len(rows)} 明确库存；{attempted} 个已检查；本轮 {elapsed} 秒；请求间隔 {self.e._dmit_pid_gap} 秒'
 

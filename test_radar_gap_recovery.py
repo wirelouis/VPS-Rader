@@ -105,8 +105,8 @@ class GapRecoveryTests(unittest.TestCase):
         # A backward wall-clock jump cannot make a future snapshot valid.
         with patch('dashboard_cache.time.time',return_value=now-rt.FUTURE_TOLERANCE_S-1), patch('dashboard_cache.time.monotonic',return_value=101):
             self.assertIsNone(cache.get())
-        rows=[{'id':'old','status':'archived','kind':'historical'},{'id':'new','status':'out','kind':'regular'}]
+        rows=[{'id':'old','status':'out','kind':'historical','archived_at':100},{'id':'new','status':'out','kind':'regular'}]
         gaps=product_gaps(rows)
-        self.assertEqual((gaps['classified_total'],gaps['fallback_out_total'],gaps['archived_total'],gaps['missing_specs_total']),(2,1,1,2))
+        self.assertEqual((gaps['classified_total'],gaps['fallback_out_total'],gaps['archived_total'],gaps['missing_specs_total']),(2,2,1,2))
 
 if __name__=='__main__':unittest.main()

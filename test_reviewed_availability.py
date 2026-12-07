@@ -32,7 +32,7 @@ class ReviewedAvailabilityTests(unittest.TestCase):
             app.init();e=app.ENGINE
             with app.db(write=True) as c:e.ingest(c,'catalog',r,r['id'],'unknown',None,now)
             p=next(p for p in e.products(now) if p['id']==r['id'])
-            self.assertEqual((p['status'],p['stock_verified']),('archived',False))
+            self.assertEqual((p['status'],p['stock_verified']),('out',False))
             with app.db(write=True) as c:
                 self.assertEqual(c.execute('SELECT COUNT(*) FROM observations WHERE product=?',(r['id'],)).fetchone()[0],0)
                 e.ingest(c,'whmcs',r,'bwh:151','in',now+1,now+1)

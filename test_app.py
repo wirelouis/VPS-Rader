@@ -28,7 +28,7 @@ class TestRadar(unittest.TestCase):
         with app.db() as c:return c.execute('SELECT count(*) FROM '+table).fetchone()[0]
     def prod(self,key='dmit:186',now=None):return next(x for x in self.e.products(now) if x['id']==key)
     def test_seed(self):
-        self.assertEqual(len(app.products()),85);self.assertEqual(sum(bool(x['pid']) for x in app.products()),43);self.assertTrue(all(x['status'] in ('out','archived') and not x['stock_verified'] for x in app.products()))
+        self.assertEqual(len(app.products()),85);self.assertEqual(sum(bool(x['pid']) for x in app.products()),49);self.assertTrue(all(x['status']=='out' and not x['stock_verified'] for x in app.products()))
     def test_no_default_subscription(self):self.assertEqual(self.count('subs'),0)
     def test_restock_preserves_seed_and_deduplicates(self):
         app.add_sub(42,'dmit:186');self.obs('stockping','out');self.obs('stockping','in',self.n+1);self.obs('stockping','in',self.n+2);self.obs('stockping','in',self.n+2)
@@ -84,7 +84,7 @@ class TestRadar(unittest.TestCase):
         def raw(ts,sales=True,available=True,state='available'):
             return {'schema':'ppflight.public-stock.v1','updated_at':ts,'sales_open':sales,'data':[{'pid':63,'name':'LIFT S2','region':'us','available':available,'state':state}]}
         self.e.client=FakeClient([(200,{'ETag':'abc'},raw(self.n,True,False,'sold_out')),(304,{},None),(200,{'ETag':'def'},raw(self.n+1)),(200,{},raw(self.n+2,False,False,'sold_out'))]);a=inv.PPFlight(self.e)
-        a.snapshot();self.assertEqual(self.prod('ppflight:63')['status'],'out');a.snapshot();self.assertEqual(self.e.client.calls[1][1],{'If-None-Match':'abc'});self.assertEqual(self.prod('ppflight:63')['observed'],self.n);a.snapshot();self.assertEqual(self.count('events'),1);a.snapshot();self.assertEqual(self.prod('ppflight:63')['status'],'out');self.assertEqual(self.count('events'),1);self.assertEqual(self.prod('ppflight:archive:lift-s2')['status'],'archived')
+        a.snapshot();self.assertEqual(self.prod('ppflight:63')['status'],'out');a.snapshot();self.assertEqual(self.e.client.calls[1][1],{'If-None-Match':'abc'});self.assertEqual(self.prod('ppflight:63')['observed'],self.n);a.snapshot();self.assertEqual(self.count('events'),1);a.snapshot();self.assertEqual(self.prod('ppflight:63')['status'],'out');self.assertEqual(self.count('events'),1);self.assertEqual(self.prod('ppflight:archive:lift-s2')['status'],'out')
     def test_ppflight_invalid_snapshot(self):
         self.e.client=FakeClient([{'schema':'wrong','data':[]}]);a=inv.PPFlight(self.e)
         with self.assertRaises(ValueError):a.snapshot()
@@ -100,7 +100,7 @@ class TestRadar(unittest.TestCase):
         self.assertEqual(inv.whmcs_state('<p>This product is out of stock</p>','https://example.org/cart.php','186',hosts),'unknown')
     def test_vmrack_table_not_purchase_button(self):
         a=inv.VMRack(self.e);html='<table><tr><td>已售罄 L3.VPS.2C2G.Base</td><td>洛杉矶</td><td>2 CPU</td><td>2GB</td><td>$13.99/月</td><td>立即购买</td></tr><tr><td>L3.VPS.2C4G.Base</td><td>洛杉矶</td><td>2 CPU</td><td>4GB</td><td>$19.99/月</td><td>立即购买</td></tr></table>'
-        rows=a.parse(html);self.assertEqual([x[2] for x in rows],['out','in']);self.assertNotEqual(rows[0][0]['id'],'vmrack:archive:l3.vps.2c2g.base')
+        rows=a.parse(html);self.assertEqual([x[2] for x in rows],['out','unknown']);self.assertNotEqual(rows[0][0]['id'],'vmrack:archive:l3.vps.2c2g.base')
     def test_legacy_migration(self):
         with app.db() as c:
             c.execute("DELETE FROM meta WHERE key='inventory_v2'");c.execute("UPDATE products SET status='in',observed=? WHERE id='dmit:186'",(self.n,));c.execute("INSERT INTO subs VALUES(42,'dmit:186')")
