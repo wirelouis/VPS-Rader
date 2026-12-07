@@ -110,6 +110,8 @@ LOCATIONS.update({
  'EE-TLL':('EE','塔林','Tallinn','TLL','塔林'),'EE':('EE','爱沙尼亚','Estonia','爱沙尼亚'),
  'DE-FSN':('DE','法尔肯施泰因','Falkenstein','FSN','法尔肯施泰因'),
  'US-NJ':('US','新泽西','New Jersey','New-Jersey','Piscataway','新泽西'),
+ 'US-FMT':('US','弗里蒙特','Fremont','FMT2','FMT8','弗里蒙特'),
+ 'AE-DXB':('AE','迪拜','Dubai','DXB','迪拜'),
  'US-OGD':('US','奥格登','Ogden','奥格登'),'US-NY-STATE':('US','纽约州','New York State','纽约州'),'UK-COV':('GB','考文垂','Coventry','考文垂'),'VN-HAN':('VN','河内','Hanoi','HAN','河内'),'VN-SGN':('VN','胡志明市','Ho Chi Minh','HCM','胡志明市'),
  'US-KC':('US','堪萨斯城','Kansas City','KC','堪萨斯城'),
  'US-IAD':('US','阿什本','Ashburn','IAD','阿什本'),
@@ -254,15 +256,19 @@ def networks_for(p):
         labels.extend(profile['labels'])
     # A coverage claim and a carrier technology are different dimensions.
     # Three distinct named premium backbones in ONE non-alternative route
-    # description can establish the stronger combination. Do not infer from
-    # three arbitrary AS numbers, CN2 GT, or a shared 9929/CMI route.
+    # description establish a China-optimized combination, not its exact
+    # per-carrier allocation. Require explicit assignments or a sourced
+    # family claim for the stronger separate-carrier label.
     claim=' / '.join(map(clean,(p.get('route'),p.get('route_raw'),p.get('category'),n)))
     for desc in (p.get('route'),p.get('route_raw'),p.get('category')):
         text=clean(desc)
         if re.search(r'\bor\b|可选|可選|任选|任選|或者|不[是含]|无[优優]化|無[优優]化',text,re.I):continue
         direct=set(route_labels('',text,''))
         if {'CN2 GIA','CTGNet'} & direct and {'9929','CUII','CUGVIP','AS10099'} & direct and {'CMIN2','AS58807'} & direct:
-            labels.extend(('三网优化','三网各自优化'));break
+            labels.append('三网优化')
+            pairs=(r'(?:电信|電信|China Telecom)\s*(?:回程|去程|走|采用|[:：])*\s*(?:CN2[\s._-]*GIA|CTGNet)',r'(?:联通|聯通|China Unicom)\s*(?:回程|去程|走|采用|[:：])*\s*(?:AS)?(?:9929|CUII|CUGVIP|10099)',r'(?:移动|移動|China Mobile)\s*(?:回程|去程|走|采用|[:：])*\s*(?:CMI(?:N)?2|AS58807)')
+            if all(re.search(pattern,text,re.I) for pattern in pairs):labels.append('三网各自优化')
+            break
     if '三网各自优化' in labels:labels.append('三网优化')
     if re.search(r'(?:非|不保证|不保證|不支持|无|無)\s*三[网網](?:各自|回程|双程)?\s*[优優]化|三[网網]\s*(?:无|無|不)[优優]化',claim,re.I):
         labels=[x for x in labels if x not in ('三网优化','三网各自优化')]
@@ -335,6 +341,9 @@ def product_location(p):
     if m=='cloudsilk' and 'mei-guo-sheng-he-sai' in product_group(p).casefold():return ('US','圣何塞','US-SJC')
     if m=='bwh':
         if re.match(r'^HK85 LE\b',name,re.I):return ('HK','香港','HK')
+        if re.fullmatch(r'(?:MINIBOX|BIGGERBOX(?:-PRO)?|MEGABOX(?:-PRO)?|POWERBOX)',name,re.I):return ('US','洛杉矶','US-LAX')
+        if re.fullmatch(r'(?:MINICHICKEN|THE CHICKEN)',name,re.I):return ('US','弗里蒙特','US-FMT')
+        if re.fullmatch(r'SAKURABOX',name,re.I):return ('JP','东京','JP-TYO')
         # DC6/DC9 are Los Angeles; only fixed named plans here. Multi-location
         # KVM promos and migratable BOX plans are not assigned a single city.
         if re.fullmatch(r'The DC[69] Plan',clean(name),re.I):return ('US','洛杉矶','US-LAX')

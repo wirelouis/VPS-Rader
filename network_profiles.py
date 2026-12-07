@@ -48,7 +48,7 @@ RULES=(
  ('gomami-lax-pulse','gomami',r'^LAX[.]PULSE[.]',r'(?<![\w])lax-pulse(?![\w-])',(TRI,'CN2 GIA','9929','CMIN2'), 'directory',
   ('https://vpsding.com/gomami/',)),
  ('gomami-jpn-pulse','gomami',r'^JPN[.]PULSE[.]',r'(?<![\w])jpn-pulse(?![\w-])',(TRI,), 'official+community',
-  ('https://gomami.io/store/jpn-pulse','https://sites.google.com/view/xiaoyusuisuinian/三网优化日本vpsjpn-pulse-五档套餐怎么选三网回程表现与移动上行限制先看清楚')),
+  ('https://gomami.io/store/jpn-pulse','https://vpsding.com/gomami/','https://sites.google.com/view/xiaoyusuisuinian/%E4%B8%89%E7%BD%91%E4%BC%98%E5%8C%96%E6%97%A5%E6%9C%ACvpsjpn-pulse-%E4%BA%94%E6%A1%A3%E5%A5%97%E9%A4%90%E6%80%8E%E4%B9%88%E9%80%89%E4%B8%89%E7%BD%91%E5%9B%9E%E7%A8%8B%E8%A1%A8%E7%8E%B0%E4%B8%8E%E7%A7%BB%E5%8A%A8%E4%B8%8A%E8%A1%8C%E9%99%90%E5%88%B6%E5%85%88%E7%9C%8B%E6%B8%85%E6%A5%9A')),
 )
 COMPILED=tuple((rid,m,re.compile(n,re.I) if n else None,re.compile(g,re.I) if g else None,labels,basis,urls) for rid,m,n,g,labels,basis,urls in RULES)
 BWH_OFFICIAL='https://bandwagonhost.com/cn2gia-vps.php'
@@ -67,12 +67,12 @@ def bwh(name,group,url,region):
     if re.search(r'\b(?:FREMONT|DUBAI|USCA_FMT\w*|AEDXB_1)\b',name,re.I) or re.fullmatch(r'(?:MINICHICKEN|THE CHICKEN)',name,re.I):
         return result('bwh-nonoptimized-location',(), 'community',(BWH_PLAN,),suppress=True)
     gia=bool(re.search(r'CN2[\s._-]*GIA|ECOMMERCE\s+SLA',name+' '+group,re.I))
+    if re.search(r'\bUSCA_5\b|ECOMMERCE\s+SLA\s+LOS ANGELES',name,re.I):
+        return result('bwh-sla',(TRI,'CN2 GIA'),'community',(BWH_DC,))
     if re.search(r'\bUSCA_9\b|^THE DC9 PLAN$',name,re.I) or gia and re.search(r'\bCORESITE\s+LA2\b',name,re.I):
         return result('bwh-dc9',(TRI,SEPARATE,'CN2 GIA','AS10099','CMIN2'),'official',(BWH_OFFICIAL,BWH_DC))
     if re.search(r'\bUSCA_6\b|^THE DC6 PLAN$',name,re.I) or gia and re.search(r'\bLAX10\b',name,re.I):
         return result('bwh-dc6',(TRI,'CN2 GIA'),'official+community',(BWH_OFFICIAL,BWH_DC))
-    if re.search(r'\bUSCA_5\b|ECOMMERCE\s+SLA\s+LOS ANGELES',name,re.I):
-        return result('bwh-dc5',(TRI,'CN2 GIA'),'community',(BWH_DC,))
     if re.fullmatch(r'(?:BIGGERBOX-PRO|MEGABOX(?:-PRO)?)',name,re.I) or re.search(r'\bUSCA_1\b',name,re.I):
         return result('bwh-box-pro',(TRI,SEPARATE,'CN2 GIA','CMIN2'),'community',(BWH_BOX,BWH_COMMUNITY))
     if re.fullmatch(r'(?:MINIBOX|BIGGERBOX|POWERBOX)',name,re.I) or re.search(r'\bUSCA_99\b',name,re.I):

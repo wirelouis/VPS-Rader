@@ -33,7 +33,7 @@ class PresentationTests(unittest.TestCase):
         self.assertEqual(d.decorate({'merchant':'other','name':'Premium','route':'fra-premium'})['display']['route_labels'],[])
     def test_network_region(self):
         p=d.decorate({'merchant':'ppflight','name':'US.LAX02 LIFT S3','route':'CN2-GIA/CUGVIP/CMIN2','region':'US-LAX'})
-        self.assertEqual(p['display']['route_labels'],['CN2 GIA','CMIN2','CUGVIP','三网优化','三网各自优化'])
+        self.assertEqual(p['display']['route_labels'],['CN2 GIA','CMIN2','CUGVIP','三网优化'])
         self.assertEqual(p['display']['country'],'US')
         self.assertTrue(features.match({'route':['cn2 gia']},p))
         self.assertEqual(d.route_labels('Standard','premium-kvm-sale','gd#8'),())
@@ -135,7 +135,9 @@ class CoverageProfileTests(unittest.TestCase):
             self.assertTrue(d.route_match('三网优化',p),text)
             self.assertFalse(d.route_match('三网各自优化',p),text)
         p={'merchant':'other','name':'Plan','route':'CN2 GIA / 9929 / CMI2'}
-        self.assertTrue(d.route_match('三网各自优化',p))
+        self.assertTrue(d.route_match('三网优化',p))
+        self.assertFalse(d.route_match('三网各自优化',p))
+        self.assertTrue(d.route_match('三网各自优化',dict(p,route='电信 CN2 GIA / 联通 9929 / 移动 CMIN2')))
         self.assertTrue(d.route_match('cmin2',p))
         self.assertFalse(d.route_match('cmi',p))
     def test_negative_and_migratable(self):
@@ -166,3 +168,11 @@ class CoverageProfileTests(unittest.TestCase):
         p={'merchant':'other','route':'三网直连'}
         self.assertTrue(d.route_match('三网直连',p))
         self.assertFalse(d.route_match('三网优化',p))
+
+    def test_fixed_bwh_plan_location_and_sla_scope(self):
+        for name,code in [('MEGABOX-PRO','US-LAX'),('MINIBOX','US-LAX'),('MINICHICKEN','US-FMT'),('SAKURABOX','JP-TYO'),('40G KVM - PROMO Fremont Hurricane fmt2','US-FMT'),('SPECIAL 40G KVM PROMO V5 - CN2 GIA ECOMMERCE Dubai Equinix DX1','AE-DXB')]:
+            self.assertEqual(d.decorate({'merchant':'bwh','name':name})['display']['location_code'],code,name)
+        p={'merchant':'bwh','name':'40G KVM - ECOMMERCE SLA LOS ANGELES Los Angeles Coresite LA2'}
+        self.assertEqual(d.route_profile(p)['id'],'bwh-sla')
+        self.assertTrue(d.route_match('三网优化',p))
+        self.assertFalse(d.route_match('三网各自优化',p))
