@@ -4,7 +4,7 @@ from collections import defaultdict
 from pathlib import Path
 ROOT=Path(__file__).resolve().parent
 RETIRED=frozenset({'shlii','racknerd','rfchost','pqs','lisahost','evoxt','lightlayer','dedione'})
-LOW_FREQUENCY=frozenset({'buhuole','spacevps'})
+LOW_FREQUENCY=frozenset({'buhuole','spacevps','gap'})
 REGISTRY={x['id']:x for x in json.loads((ROOT/'data/merchants.json').read_text()) if x['id'] not in RETIRED}
 
 # StockPing/KunAI cover these merchants; do not duplicate stock polling.
