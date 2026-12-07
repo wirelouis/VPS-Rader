@@ -31,6 +31,7 @@ def main():
      if width<650 and page.locator('#filters-toggle').get_attribute('aria-expanded')=='false':page.locator('#filters-toggle').click()
      if not page.locator('#advanced').evaluate('(el)=>el.open'):page.locator('#advanced summary').click()
      expect(page.locator('#source-filter')).to_be_visible();page.locator('#budget-presets button').filter(has_text='$50 / 年').click();expect(page.locator('#max-price')).to_have_value('50');expect(page.locator('#currency')).to_have_value('USD');expect(page.locator('#cycle')).to_have_value('year');page.locator('#reset-filters').click();page.locator('#advanced summary').click()
+     if width<650 and page.locator('#filters-toggle').get_attribute('aria-expanded')=='true':page.locator('#filters-toggle').click()
      cdp=context.new_cdp_session(page)
      def evaluate(expression):return cdp.send('Runtime.evaluate',{'expression':expression,'returnByValue':True})['result'].get('value')
      assert evaluate('document.documentElement.scrollWidth <= innerWidth+1'),'page horizontal overflow'
