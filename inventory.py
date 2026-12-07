@@ -456,6 +456,14 @@ class Engine:
 
     def ingest(self, c, source, row, upstream, state, observed, now, ttl=None, notify=True, record_quote=False, snapshot_cutoff=None):
         row = catalog_quality.normalize(row)
+        if source in ('catalog','official','vmrack','detail') and (row.get('specs') or row.get('traffic')):
+            from catalog_display import product_specs
+            parsed=product_specs(row)
+            typed=dict(row.get('spec_structured') or {})
+            for k in ('cpu','ram_mb','disk_gb','disk_type','traffic_gb','bandwidth_mbps','traffic_unlimited'):
+                v=parsed.get(k)
+                if v not in (None,'',False):typed.setdefault('port_mbps' if k=='bandwidth_mbps' else k,v)
+            if typed:row['spec_structured']=typed
         if row.get('merchant') in RETIRED or catalog_quality.non_vps(row):return False
         for k in ('status','observed','last_observed','last_checked','inventory_reason','inventory_source','inventory_source_label','inventory_state','sources','subscribe_url','quote','quotes','price_filter','reference_price_filter'):
             row.pop(k,None)
