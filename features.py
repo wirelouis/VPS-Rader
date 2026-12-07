@@ -1,12 +1,13 @@
 """P2/P3: source-scoped quotes, structured filters, private condition subscriptions."""
 import json,re,shlex,time
 import radar_time as rt
+import radar_contract as contract
 import catalog_quality
 import catalog_display
 from decimal import Decimal,InvalidOperation
 from registry import REGISTRY, RETIRED
 
-RESOURCE_KEYS={'min_cpu','min_ram','min_disk','min_traffic','min_bandwidth'}
+RESOURCE_KEYS=set(contract.RESOURCE_FIELDS)
 RULE_KEYS={'merchant','keyword','keyword_all','region','kind','route','currency','cycle','max_price'}|RESOURCE_KEYS
 CYCLES={'month':'month','monthly':'month','mo':'month','月':'month','月付':'month','每月':'month','quarter':'quarter','quarterly':'quarter','季':'quarter','季付':'quarter','year':'year','yearly':'year','annual':'year','annually':'year','yr':'year','年':'year','年付':'year','每年':'year','半年':'halfyear','半年付':'halfyear','halfyear':'halfyear','semiannual':'halfyear','semiannually':'halfyear'}
 CURRENCIES={'$':'USD','US$':'USD','USD':'USD','CNY':'CNY','RMB':'CNY','¥':'CNY','￥':'CNY','元':'CNY','EUR':'EUR','€':'EUR','GBP':'GBP','£':'GBP','HKD':'HKD','JPY':'JPY','TWD':'TWD','CAD':'CAD','AUD':'AUD','SGD':'SGD'}
@@ -120,33 +121,15 @@ def rule_text(rule):
 def match(rule,p):
     p=catalog_quality.normalize(p)
     if p.get('merchant') in RETIRED or catalog_quality.non_vps(p):return False
-    if 'region' in rule and not any(result if (result:=catalog_display.region_match(term,p)) is not None else catalog_quality.region_matches(term,p) for term in rule['region']):return False
-    for k in ('merchant','kind'):
-        if k in rule and p.get(k) not in rule[k]:return False
-    searchable=' '.join(str(p.get(x,'') or '') for x in ('name','id','merchant','region','specs','traffic','route')).casefold()
-    if 'keyword' in rule and not any(term in searchable for term in rule['keyword']):return False
-    if 'keyword_all' in rule and not all(term in searchable for term in rule['keyword_all']):return False
-    if 'route' in rule and not any(catalog_display.route_match(term,p) for term in rule['route']):return False
-    if RESOURCE_KEYS & rule.keys():
-        specs=catalog_display.product_specs(p)
-        for k,field in [('min_cpu','cpu'),('min_ram','ram_mb'),('min_disk','disk_gb'),('min_traffic','traffic_gb'),('min_bandwidth','bandwidth_mbps')]:
-            if k not in rule:continue
-            if k=='min_traffic' and specs['traffic_unlimited']:continue
-            value=specs[field]
-            if value is None or value<rule[k]:return False
-    if {'currency','cycle','max_price'} & rule.keys():
-        price=p.get('price_filter') or {}
-        if not price:return False
-        if 'currency' in rule and rule['currency']!=price['currency']:return False
-        if 'cycle' in rule and rule['cycle']!=price['cycle']:return False
-        if 'max_price' in rule and price['amount']>rule['max_price']:return False
-    return True
+    if not (p.get('display') or {}).get('search_text'):
+        p=catalog_display.decorate(p)
+    return contract.matches(rule,p)
 
 def current_quote(c,key,now,source=None):
     # Same canonical product only, observed within 15 minutes. A direct inventory
     # API can omit price (PPFlight); a recent labelled aggregate quote is usable.
     # Directory-only quotes are excluded from alert matching.
-    rows=c.execute("SELECT * FROM quotes WHERE product=? AND source NOT IN ('catalog') AND last_seen>=? AND last_seen<=? ORDER BY (source=?) DESC,last_seen DESC,source",(key,now-900,now+5,source or '')).fetchall()
+    rows=c.execute("SELECT * FROM quotes WHERE product=? AND source NOT IN ('catalog') AND last_seen>=? AND last_seen<=? ORDER BY (source=?) DESC,last_seen DESC,source",(key,now-rt.PRICE_TTL_S,now+rt.FUTURE_TOLERANCE_S,source or '')).fetchall()
     return next((r for r in rows if price_fields(r['price'])),None)
 
 def alert_quote(c,key,now,source):
@@ -154,7 +137,7 @@ def alert_quote(c,key,now,source):
     if source in ('ppflight','ovh','vmrack','official','detail','whmcs','custom'):
         return current_quote(c,key,now,source)
     if not source:return None
-    row=c.execute('SELECT * FROM quotes WHERE product=? AND source=? AND last_seen>=? AND last_seen<=?',(key,source,now-900,now+5)).fetchone()
+    row=c.execute('SELECT * FROM quotes WHERE product=? AND source=? AND last_seen>=? AND last_seen<=?',(key,source,now-rt.PRICE_TTL_S,now+rt.FUTURE_TOLERANCE_S)).fetchone()
     return row if row and price_fields(row['price']) else None
 
 def eligible_chats(c,p,now,source=None):
@@ -163,6 +146,7 @@ def eligible_chats(c,p,now,source=None):
     # Conditions are only checked against actual recently observed quotes, not historic reference prices.
     p=dict(p);q=alert_quote(c,p['id'],now,source)
     p['price_filter']=price_fields(q['price']) if q and q['source']!='catalog' else {}
+    p=catalog_display.decorate(p)
     for r in c.execute('SELECT chat,filters FROM rules WHERE enabled=1'):
         try:
             if match(json.loads(r['filters']),p):chats.add(r['chat'])
