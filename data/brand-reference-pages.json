@@ -1,0 +1,79 @@
+{
+  "highendnetwork": [
+    {
+      "url": "https://gemvps.com/providers/dg-provider-128",
+      "names": [
+        "HighEndNetwork"
+      ]
+    }
+  ],
+  "pqs": [
+    {
+      "url": "https://gemvps.com/en/providers/dg-provider-51",
+      "names": [
+        "PittQiao（PQS）",
+        "PittQiao(PQS)",
+        "PittQiao",
+        "PQS"
+      ]
+    }
+  ],
+  "rfchost": [
+    {
+      "url": "https://gemvps.com/providers/dg-provider-16",
+      "names": [
+        "RFCHost（花卷）",
+        "RFCHost(花卷)",
+        "RFCHost"
+      ]
+    },
+    {
+      "url": "https://brandfetch.com/rfchost.com",
+      "names": [
+        "Rfchost"
+      ]
+    }
+  ],
+  "flawlessnode": [
+    {
+      "url": "https://t.me/s/FlawlessNode",
+      "names": [
+        "FlawlessNode"
+      ],
+      "telegram": true
+    }
+  ],
+  "bocchi": [
+    {
+      "url": "https://stock.pickmyvps.com/browse?m=bocchi",
+      "names": [
+        "Bocchi"
+      ]
+    }
+  ],
+  "cloudsilk": [
+    {
+      "url": "https://stock.pickmyvps.com/browse?m=cloudsilk",
+      "names": [
+        "CloudSilk"
+      ]
+    }
+  ],
+  "dedione": [
+    {
+      "url": "https://stock.pickmyvps.com/browse?m=dedione",
+      "names": [
+        "DediOne"
+      ]
+    }
+  ],
+  "radonet": [
+    {
+      "url": "https://vps.error.moe/providers/",
+      "names": [
+        "RadoNet",
+        "Radonet"
+      ]
+    }
+  ]
+}

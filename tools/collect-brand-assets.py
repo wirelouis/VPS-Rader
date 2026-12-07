@@ -10,10 +10,11 @@ import cairosvg
 ROOT=pathlib.Path(__file__).resolve().parents[1]
 DOMAINS=json.loads((ROOT/'data/brand-domains.json').read_text())
 REFERENCES=json.loads((ROOT/'data/brand-reference-icons.json').read_text())['images']
+REFERENCE_PAGES=json.loads((ROOT/'data/brand-reference-pages.json').read_text())
 Image.MAX_IMAGE_PIXELS=2000000
 LIMIT=1000000
 FLAG_REF='5667d75be0c0396f29fdc73e2b2e341d0e702843'
-FLAGS='us hk jp sg tw de kr gb au nl ca fr pl it be ch at cz es ie se bg in vn mo'.split()
+FLAGS='us hk jp sg tw de kr gb au nl ca fr pl it be ch at cz es ie se bg in vn mo th my tr cn fi no dk ro pt nz ae id ph br mx za il is'.split()
 class Links(HTMLParser):
     def __init__(self):super().__init__(convert_charrefs=True);self.urls=[]
     def handle_starttag(self,tag,attrs):
@@ -22,6 +23,8 @@ class Links(HTMLParser):
             self.urls.append(a['href'])
         elif tag=='img' and a.get('src') and re.search(r'(?:^|[\s_-])(?:brand|logo|wordmark)(?:$|[\s_-])',' '.join(str(a.get(k,'')) for k in ('alt','class','id')),re.I):
             self.urls.append(a['src'])
+        elif tag=='meta' and a.get('property') in ('og:image','og:image:secure_url') and a.get('content'):
+            self.urls.append(a['content'])
 def validate(url,hosts):
     p=urllib.parse.urlsplit(url)
     if p.scheme!='https' or p.hostname not in hosts or p.username or p.password or p.port not in (None,443):raise ValueError('outside approved HTTPS host')
@@ -66,6 +69,38 @@ def raster(data,flag=False):
 def entry(data,url,flag=False):
     png=raster(data,flag)
     return {'source':url,'sha256':hashlib.sha256(png).hexdigest(),'png':base64.b64encode(png).decode('ascii')}
+class NamedImages(HTMLParser):
+    def __init__(self,names,telegram=False):
+        super().__init__(convert_charrefs=True)
+        self.names={re.sub(r'[\W_]+','',x.casefold()) for x in names}
+        self.telegram=telegram;self.urls=[];self.stack=[]
+    def handle_starttag(self,tag,attrs):
+        a=dict(attrs);labels=[a.get('alt',''),a.get('aria-label',''),a.get('title','')]
+        def exact(s):
+            q=re.sub(r'[\W_]+','',str(s).casefold())
+            return any(q in (n,n+'logo',n+'brandicon',n+'icon') for n in self.names)
+        if tag=='img' and (any(exact(x) for x in labels) or any(self.stack[-3:])):
+            if a.get('src'):self.urls.append(a['src'])
+        if self.telegram and tag=='meta' and a.get('property')=='og:image' and a.get('content'):self.urls.append(a['content'])
+        if tag not in ('area','base','br','col','embed','hr','img','input','link','meta','param','source','track','wbr'):
+            self.stack.append(any(exact(x) for x in labels))
+    def handle_endtag(self,tag):
+        if tag not in ('area','base','br','col','embed','hr','img','input','link','meta','param','source','track','wbr') and self.stack:self.stack.pop()
+def reference_icon(page):
+    url=page['url'];host=urllib.parse.urlsplit(url).hostname
+    data,final,_=fetch(url,{host})
+    parser=NamedImages(page['names'],page.get('telegram',False));parser.feed(data.decode('utf-8','replace'))
+    for raw in list(dict.fromkeys(parser.urls))[:6]:
+        try:
+            asset=urllib.parse.urljoin(final,raw);p=urllib.parse.urlsplit(asset)
+            # Explicitly known image hosts, never arbitrary destinations from HTML.
+            allowed={host,'img.pickmyvps.com','www.gemvps.com','gemvps.com','cdn.brandfetch.io'}
+            if page.get('telegram') and p.hostname and re.fullmatch(r'(?:cdn\d+|telesco)\.(?:telesco\.pe|telegram-cdn\.org)',p.hostname):allowed.add(p.hostname)
+            raw,actual,_=fetch(asset,allowed)
+            result=entry(raw,actual);result.update(origin='reference',reference_page=final)
+            return result
+        except Exception:continue
+    return None
 def collect(item):
     key,domains=item;hosts=set(domains)
     # www variants are the same explicitly identified site's public host, not arbitrary third parties.
@@ -79,10 +114,19 @@ def collect(item):
             urls.extend(urllib.parse.urljoin(final,u) for u in parser.urls[:8])
         except Exception as ex:errors.append(type(ex).__name__)
         urls.extend((base+'/favicon.ico',base+'/favicon.png',base+'/favicon.svg'))
-        for url in list(dict.fromkeys(urls))[:10]:
+        # Small bounded set of conventional public branding resources. No auth,
+        # no protection bypass, and no generic default control-panel icons.
+        urls.extend(base+x for x in ('/assets/img/logo.png','/assets/images/logo.png','/images/logo.png','/static/logo.svg','/logo.svg','/templates/lagom2/assets/img/logo.svg'))
+        for url in list(dict.fromkeys(urls))[:17]:
             try:
                 data,final,_=fetch(url,hosts);return key,dict(entry(data,final),origin='official')
             except Exception as ex:errors.append(type(ex).__name__)
+    # Exact public provider-directory references, only after official candidates fail.
+    for page in REFERENCE_PAGES.get(key,[]):
+        try:
+            found=reference_icon(page)
+            if found:return key,found
+        except Exception as ex:errors.append(type(ex).__name__)
     if key in REFERENCES:
         try:
             raw,final,_=fetch(REFERENCES[key],{'img.pickmyvps.com'})

@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [catalog-visual-system]
-    paths: ['.github/workflows/brand-assets.yml','tools/collect-brand-assets.py','data/brand-domains.json','data/brand-reference-icons.json']
+    paths: ['.github/workflows/brand-assets.yml','tools/collect-brand-assets.py','data/brand-domains.json','data/brand-reference-icons.json','data/brand-reference-pages.json']
 permissions:
   contents: read
 jobs:
