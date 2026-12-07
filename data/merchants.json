@@ -255,11 +255,18 @@
     "id": "panstar",
     "name": "Panstar",
     "aggregate": true,
-    "pages": [],
-    "hosts": [],
+    "pages": [
+      "https://panstar.ai/",
+      "https://panstar.ai/light-server?regionId=6&nodeId=12&productId=15&planId=138&cycle=1"
+    ],
+    "hosts": [
+      "panstar.ai",
+      "www.panstar.ai"
+    ],
     "adapter": "aggregate",
     "evidence": "reported_aggregate_list",
-    "live_verified": false
+    "live_verified": false,
+    "note": "Official dynamic light-server pages identified. Public GET contract probe only; aggregate remains runtime stock source."
   },
   {
     "id": "ppflight",
@@ -377,11 +384,19 @@
     "id": "vps",
     "name": "V.PS",
     "aggregate": true,
-    "pages": [],
-    "hosts": [],
+    "pages": [
+      "https://v.ps/products/cloud-kvm-vps/",
+      "https://v.ps/vps/"
+    ],
+    "hosts": [
+      "v.ps",
+      "www.v.ps",
+      "vps.hosting"
+    ],
     "adapter": "aggregate",
     "evidence": "reported_aggregate_list",
-    "live_verified": false
+    "live_verified": false,
+    "note": "Official plan catalogue and order links identified; no explicit stock field established. Aggregate remains runtime stock source."
   },
   {
     "id": "vps.taxi",

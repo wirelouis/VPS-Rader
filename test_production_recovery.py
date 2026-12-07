@@ -63,6 +63,24 @@ class Recovery(unittest.TestCase):
         with app.db() as c:
             self.assertEqual(c.execute('SELECT count(*) FROM events').fetchone()[0],1)
             self.assertEqual(c.execute('SELECT count(*) FROM seen_events').fetchone()[0],1)
+    def test_unknown_snapshot_cannot_erase_newer_stream(self):
+        p=app.normalize(self.product())
+        with app.db() as c:
+            self.e.ingest(c,'stockping',p,'dmit:dmit:99001','in',self.now+1,self.now+1)
+            self.e.ingest(c,'stockping',p,'dmit:dmit:99001','unknown',None,self.now+2,snapshot_cutoff=self.now)
+            self.assertEqual(c.execute('SELECT status FROM observations WHERE product=? AND source=?',(p['id'],'stockping')).fetchone()[0],'in')
+            self.e.ingest(c,'stockping',p,'dmit:dmit:99001','unknown',None,self.now+3,snapshot_cutoff=self.now+2)
+            self.assertEqual(c.execute('SELECT status FROM observations WHERE product=? AND source=?',(p['id'],'stockping')).fetchone()[0],'unknown')
+    def test_duplicate_snapshot_quarantines_previous_identity_only(self):
+        a=self.adapter()
+        p=self.product();other=self.product('99002')
+        self.e.client=FakeClient([{'merchants':[{'id':'dmit','online':True,'last_checked':self.now}]},{'products':[p,other]}])
+        a.snapshot()
+        self.e.client=FakeClient([{'merchants':[{'id':'dmit','online':True,'last_checked':self.now}]},{'products':[p,dict(p,name='Conflict'),other]}])
+        a.snapshot()
+        rows={x['id']:x for x in self.e.products()}
+        self.assertEqual(rows['dmit:99001']['status'],'unknown')
+        self.assertEqual(rows['dmit:99002']['status'],'out')
     def test_ppflight_stale_contract_reports_reason(self):
         self.e.client=FakeClient([{'schema':'ppflight.public-stock.v1','sales_open':True,'updated_at':self.now-10000,'data':[]}])
         with self.assertRaises(ValueError):inv.PPFlight(self.e).snapshot()

@@ -435,7 +435,7 @@ class Engine:
                 if len(matches)==1:return matches[0]
         return row['id']
 
-    def ingest(self, c, source, row, upstream, state, observed, now, ttl=None, notify=True, record_quote=False):
+    def ingest(self, c, source, row, upstream, state, observed, now, ttl=None, notify=True, record_quote=False, snapshot_cutoff=None):
         row = catalog_quality.normalize(row)
         if catalog_quality.non_vps(row):return False
         for k in ('status','observed','last_observed','last_checked','inventory_reason','inventory_source','inventory_source_label','inventory_state','sources','subscribe_url','quote','quotes','price_filter','reference_price_filter'):
@@ -470,7 +470,7 @@ class Engine:
         if (state not in ('in','out') and not (source=='ppflight' and state=='unknown')) or not fresh(observed, now, ttl):
             # An explicit unknown invalidates this source, not all others. Old/stale messages
             # cannot clobber a newer valid observation.
-            if source!='catalog' and state == 'unknown' and (not last or observed is None or observed >= last['observed']):
+            if source!='catalog' and state == 'unknown' and (not last or observed is None or observed >= last['observed']) and (snapshot_cutoff is None or not last or last['observed']<=snapshot_cutoff):
                 watermark=max(observed if observed is not None else 0,last['observed'] if last else 0)
                 c.execute("INSERT OR REPLACE INTO observations VALUES(?,?,?,?,?,?)", (key,source,'unknown',watermark,now,ttl))
                 c.execute('DELETE FROM pending WHERE product=? AND source=?', (key, source))
@@ -764,6 +764,14 @@ class Aggregate(Adapter):
                 m=item['merchant'];info=stats[m];ttl=self.merchant_ttl(m)
                 if ids[item['id']]>1 or upstreams[upstream]>1:
                     info['identity_conflict']+=1;skipped+=1;incomplete=True
+                    # Quarantine a disputed old identity without erasing newer SSE.
+                    mapped=c.execute('SELECT product FROM source_ids WHERE source=? AND upstream=?',(self.name,upstream)).fetchone()
+                    if mapped:
+                        key=mapped[0]
+                        changed=c.execute("UPDATE observations SET status='unknown',received=? WHERE product=? AND source=? AND observed<=?",(now,key,self.name,requested)).rowcount
+                        if changed:
+                            c.execute('DELETE FROM pending WHERE product=? AND source=? AND observed<=?',(key,self.name,requested))
+                            c.execute('DELETE FROM quotes WHERE product=? AND source=? AND last_seen<=?',(key,self.name,requested))
                     continue
                 ts,reason=self.observation_check(rawrow,item,now)
                 state=item['status']
@@ -775,8 +783,8 @@ class Aggregate(Adapter):
                 try:
                     key=self.e.identity(c,self.name,item,upstream)
                     if state=='unknown' or not features.price_fields(item.get('price')):
-                        c.execute('DELETE FROM quotes WHERE product=? AND source=? AND last_seen<=?',(key,self.name,ts if ts is not None else requested))
-                    self.e.ingest(c,self.name,item,upstream,state,ts,now,ttl=ttl,record_quote=(state!='unknown'))
+                        c.execute('DELETE FROM quotes WHERE product=? AND source=? AND last_seen<=?',(key,self.name,min(ts,requested) if ts is not None else requested))
+                    self.e.ingest(c,self.name,item,upstream,state,ts,now,ttl=ttl,record_quote=(state!='unknown'),snapshot_cutoff=requested)
                     c.execute('RELEASE aggregate_item')
                 except ValueError:
                     c.execute('ROLLBACK TO aggregate_item');c.execute('RELEASE aggregate_item')

@@ -1,0 +1,37 @@
+name: Priority merchant public contract
+on:
+  workflow_dispatch:
+  push:
+    branches: [production-p0-p2]
+    paths:
+      - ".github/workflows/priority-contract.yml"
+      - "tools/probe-rendered.py"
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        merchant: [panstar, vps]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install playwright && python -m playwright install --with-deps chromium
+      - name: Inspect public pages and read-only JSON shape
+        env:
+          MERCHANT: ${{ matrix.merchant }}
+        run: python tools/probe-rendered.py "$MERCHANT" --output "verification/priority-$MERCHANT"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: priority-contract-${{ matrix.merchant }}
+          path: verification/priority-${{ matrix.merchant }}/
+          retention-days: 7
