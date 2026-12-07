@@ -7,8 +7,8 @@ import catalog_quality
 from collections import defaultdict, deque
 from email.utils import parsedate_to_datetime
 from html.parser import HTMLParser
-from inventory import Adapter, env_int, env_bool, FetchError, fresh, unix, stock_refresh_schedule
-from registry import REGISTRY, hosts_for
+from inventory import Adapter, env_int, env_bool, FetchError, fresh, unix, stock_refresh_schedule, fetch_error_detail
+from registry import REGISTRY, hosts_for, AGGREGATE_STOCK_ONLY, AGGREGATE_METADATA_ONLY
 
 VOID={'area','base','br','col','embed','hr','img','input','link','meta','param','source','track','wbr'}
 CHALLENGE=re.compile(r'just a moment|verify you are human|checking your browser|access denied|cloudflare ray id|captcha challenge|enable javascript and cookies|maintenance mode',re.I)
@@ -496,7 +496,7 @@ class OfficialStore(Adapter):
     def __init__(self,e,merchant):
         super().__init__(e,'official',env_int('DISCOVERY_INTERVAL',300,180));self.merchant=merchant;self.entry=REGISTRY[merchant];self.hosts=hosts_for(merchant);self.gap=env_int('DISCOVERY_GAP',10,6);self.limit=max(env_int('DISCOVERY_MAX_PAGES',12,1),24 if merchant in ('lisahost','racknerd','rfchost','lightlayer','nosla') else 12);self.health_name='official.'+merchant
         self.category_queue=deque();self.category_seen=set();self.last_valid=0
-        if merchant=='vps':self.interval=max(self.interval,3600);self.limit=max(self.limit,len(self.entry['pages']))
+        if merchant in AGGREGATE_METADATA_ONLY:self.interval=max(self.interval,3600);self.limit=max(self.limit,len(self.entry['pages']))
     def loop(self):
         delay=self.interval
         while not self.e.stop.is_set():
@@ -505,9 +505,12 @@ class OfficialStore(Adapter):
                 detail=self.snapshot();self.e.health(self.health_name,'ok' if self.last_valid else 'standby',detail);delay=self.interval
                 self.e.stop.wait(max(0,delay-(time.monotonic()-started)))
             except Exception as ex:
-                self.e.health(self.health_name,'error',f'{type(ex).__name__}: {ex}');delay=max(self.interval,min(delay*2,3600),getattr(ex,'retry',0))
+                self.e.health(self.health_name,'error',fetch_error_detail(ex));delay=max(self.interval,min(delay*2,3600),getattr(ex,'retry',0))
                 self.e.stop.wait(delay)
     def snapshot(self):
+        if self.merchant in AGGREGATE_STOCK_ONLY and self.merchant not in AGGREGATE_METADATA_ONLY:
+            self.last_valid=0
+            return '库存由 StockPing / KunAI 提供，不重复直连'
         if self.merchant=='bwh':
             url='https://bandwagonhost.com/order/catalog.json'
             code,headers,body,final=self.e.merchant_get('bwh',url,{'Accept':'application/json','Cache-Control':'no-cache'},timeout=20,allowed_hosts=self.hosts)
@@ -714,12 +717,15 @@ class ProductDetails(Adapter):
                 target=self.gap if self.backlog else min(20,self.interval)
                 self.e.stop.wait(max(self.gap,target-(time.monotonic()-started)))
             except Exception as ex:
-                self.e.health(self.health_name,'error',f'{type(ex).__name__}: {ex}')
+                self.e.health(self.health_name,'error',fetch_error_detail(ex))
                 # The per-product retry window prevents repeated bad pages
                 # monopolizing the queue; explicit HTTP cooldown still wins.
                 delay=max(min(30,self.interval),getattr(ex,'retry',0))
                 self.e.stop.wait(delay)
     def snapshot(self):
+        if self.merchant in AGGREGATE_STOCK_ONLY:
+            self.last_valid=0
+            return '库存由 StockPing / KunAI 提供，不重复直连'
         by_link=defaultdict(list)
         for r in self.e.products(merchant=self.merchant):
             if r['merchant']!=self.merchant or not r.get('url') or r.get('kind')=='historical':continue
@@ -807,7 +813,7 @@ class CustomJSON(Adapter):
         delay=self.interval
         while not self.e.stop.is_set():
             try:self.e.health(self.health_name,'ok',self.snapshot());delay=self.interval
-            except Exception as ex:self.e.health(self.health_name,'error',f'{type(ex).__name__}: {ex}');delay=max(self.interval,min(delay*2,3600),getattr(ex,'retry',0))
+            except Exception as ex:self.e.health(self.health_name,'error',fetch_error_detail(ex));delay=max(self.interval,min(delay*2,3600),getattr(ex,'retry',0))
             self.e.stop.wait(delay)
     def snapshot(self):
         code,h,body,final=self.e.merchant_get(self.merchant,self.url,{'Accept':'application/json','Cache-Control':'no-cache'},timeout=20,allowed_hosts=self.hosts)
