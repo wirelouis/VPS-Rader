@@ -62,7 +62,7 @@ def compatible(a, b, require_resources=False):
     return True
 
 
-def merge_existing(e, c, origin, target, now, allowed_sources):
+def merge_existing(e, c, origin, target, now, allowed_sources, reviewed_pid=False):
     """Retain canonical live identity and timestamps; refuse disputed migrations."""
     if origin == target:
         return False
@@ -74,7 +74,7 @@ def merge_existing(e, c, origin, target, now, allowed_sources):
     if not a or not b:
         return False
     a, b = json.loads(a[0]), json.loads(b[0])
-    if not compatible(a, b):
+    if not compatible(a, b) and not (reviewed_pid and a.get('merchant')==b.get('merchant')=='dmit' and a.get('pid') and a.get('pid')==b.get('pid')):
         return False
     mappings = c.execute('SELECT source,upstream FROM source_ids WHERE product=?', (origin,)).fetchall()
     if any(m['source'] not in allowed_sources or m['source']+':'+m['upstream'] in bindings for m in mappings):
@@ -257,7 +257,8 @@ class GapReview(Adapter):
             bound={r[0] for r in c.execute("SELECT DISTINCT product FROM observations WHERE source IN ('stockping','kunai') AND status IN ('in','out') AND observed<=? AND observed+ttl>=?",(now+5,now))}
         result=[]
         for p in self.e.products(merchant=self.merchant):
-            if p.get('status')!='archived' and (p['id'] in bound or p.get('inventory_source') not in ('','gap')):continue
+            if p['merchant']=='dmit' and p.get('kind')=='special' and p.get('pid') and env_bool('DMITPID_ENABLED',True):continue
+            if p['id'] in bound or p.get('inventory_source') not in ('','gap'):continue
             link=product_link(p.get('url') or '',self.merchant,self.hosts)
             if not link or link[0]!=p['id']:continue
             if link[1] and not env_bool('WHMCS_ENABLED',True):continue
@@ -268,7 +269,7 @@ class GapReview(Adapter):
             path=urllib.parse.urlsplit(url).path
             if self.merchant=='greencloud' and not link[1] and re.fullmatch(r'/billing/store/[a-zA-Z0-9_-]+/[a-zA-Z0-9_-]+',path):
                 group=urllib.parse.urlunsplit(('https',urllib.parse.urlsplit(url).netloc,path.rsplit('/',1)[0],'',''))
-            if p.get('status')=='archived' or p['id'] in self.detail_next:group=''
+            if p.get('archived_at') or p['id'] in self.detail_next:group=''
             result.append((p,link,url,group))
         return result
     def snapshot(self):
@@ -278,7 +279,7 @@ class GapReview(Adapter):
         groups=defaultdict(list)
         for p,link,url,group in candidates:groups[group or url].append((p,link,url,group))
         now=int(time.time());mono=time.monotonic();valid=0;attempted=0
-        due=sorted((url for url in groups if mono-self.last.get(url,-1e10)>=(rt.ARCHIVE_INTERVAL_S if all(x[0].get('status')=='archived' for x in groups[url]) else self.interval)),key=lambda u:self.last.get(u,-1e10))
+        due=sorted((url for url in groups if mono-self.last.get(url,-1e10)>=self.interval),key=lambda u:self.last.get(u,-1e10))
         for request in due[:BATCH]:
             if self.e.stop.is_set():break
             self.last[request]=time.monotonic();attempted+=1
@@ -308,7 +309,7 @@ class GapReview(Adapter):
                         state=detail_state(html,final,self.merchant,link[0],self.hosts,url,p.get('name'))
                     unlisted=self.merchant=='bwh' and state=='unknown' and reviewed_unlisted_checkout(p,html,final,url)
                     with self.e.core.db(write=True) as c:
-                        if not c.execute('SELECT 1 FROM products WHERE id=?',(p['id'],)).fetchone() or (p.get('status')!='archived' and c.execute("SELECT 1 FROM observations WHERE product=? AND source IN ('stockping','kunai') AND status IN ('in','out') AND observed<=? AND observed+ttl>=?",(p['id'],now+5,now)).fetchone()):continue
+                        if not c.execute('SELECT 1 FROM products WHERE id=?',(p['id'],)).fetchone() or (c.execute("SELECT 1 FROM observations WHERE product=? AND source IN ('stockping','kunai') AND status IN ('in','out') AND observed<=? AND observed+ttl>=?",(p['id'],now+5,now)).fetchone()):continue
                         if unlisted:
                             from inventory import alternate_model,matching_review
                             peers=[json.loads(r[0]) for r in c.execute("SELECT payload FROM products WHERE json_extract(payload,'$.merchant')=? AND id<>?",(self.merchant,p['id']))]
@@ -317,7 +318,7 @@ class GapReview(Adapter):
                                 self.e.archive_product(c,p['id'],'reviewed_unlisted',url,now)
                         elif state in ('in','out'):
                             self.detail_next.discard(p['id'])
-                            self.e.ingest(c,self.name,p,p['id'],state,ts,now,ttl=TTL,notify=False)
+                            self.e.ingest(c,self.name,p,p['id'],state,ts,now,ttl=TTL,notify=True)
                             valid+=1
                         else:self.e.check_product(c,p['id'],self.name,'no_explicit_stock_signal',now,ts)
             except Exception as ex:
@@ -330,4 +331,4 @@ class GapReview(Adapter):
                 if getattr(ex,'retry',0):raise
                 LOG.warning('gap %s: %s',self.merchant,type(ex).__name__)
         active=sum(p.get('inventory_source')=='gap' for p,_,_,_ in candidates)
-        return valid or active,f'{valid} 本轮明确库存；{len(candidates)} 个聚合源未绑定商品；{attempted}/{len(groups)} 个页面；低频补测，不发送即时通知'
+        return valid or active,f'{valid} 本轮明确库存；{len(candidates)} 个聚合源未绑定商品；{attempted}/{len(groups)} 个页面；定向补测'

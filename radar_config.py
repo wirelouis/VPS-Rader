@@ -10,7 +10,7 @@ from types import MappingProxyType
 INTEGER_SETTINGS = {
     'POLL_INTERVAL': (30, 15), 'OBSERVATION_TTL': (120, 1),
     'KUNAI_INTERVAL': (60, 30), 'PPFLIGHT_INTERVAL': (30, 30),
-    'WHMCS_INTERVAL': (180, 60), 'WHMCS_REQUEST_GAP': (6, 6),
+    'DMIT_PID_INTERVAL': (90, 72), 'WHMCS_INTERVAL': (180, 60), 'WHMCS_REQUEST_GAP': (6, 6),
     'WHMCS_MAX_PER_MERCHANT': (4, 1), 'VMRACK_INTERVAL': (120, 60),
     'CONFIRM_GAP': (20, 3), 'RESTOCK_COOLDOWN': (20, 0),
     'DISCOVERY_INTERVAL': (300, 180), 'DISCOVERY_GAP': (10, 6),
@@ -21,7 +21,7 @@ INTEGER_SETTINGS = {
     'AKILE_INTERVAL': (60, 30), 'CUBECLOUD_INTERVAL': (180, 120),
 }
 BOOLEAN_SETTINGS = {k+'_ENABLED': k not in ('BUHUOLE','SPACEVPS')
-                    for k in ('STOCKPING','KUNAI','SSE','PPFLIGHT','WHMCS',
+                    for k in ('STOCKPING','KUNAI','SSE','PPFLIGHT','WHMCS','DMITPID',
                               'VMRACK','DISCOVERY','OVH','BUHUOLE','SPACEVPS',
                               'AKILE','CUBECLOUD')}
 API_DEFAULTS = {
@@ -36,6 +36,7 @@ METADATA_INTERVAL = 3600
 # id -> (short label, detailed label, priority, interval setting, cadence)
 # Discovery/catalogue-only records never count as valid stock observations.
 SOURCE_ROWS = (
+    ('dmitpid','DMIT 商品页','DMIT 特价 PID',450,'DMIT_PID_INTERVAL','fast'),
     ('stockping','StockPing','StockPing',300,'POLL_INTERVAL','fast'),
     ('kunai','KunAI','KunAI',200,'KUNAI_INTERVAL','fast'),
     ('ppflight','PPFlight','PPFlight 官方 API',400,'PPFLIGHT_INTERVAL','fast'),

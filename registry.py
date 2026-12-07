@@ -55,6 +55,7 @@ def coverage(products, health, config):
         # Report actual relevant workers, not generic adapter labels. Aggregate
         # transport errors apply to its known merchants, even before any product exists.
         h=[x for x in health if x['name'].endswith('.'+key) or x['name']==key+'.snapshot']
+        if key=='dmit':h += [x for x in health if x['name']=='dmitpid.snapshot']
         if entry['aggregate']:
             h += [x for x in health if x['name'] in ('stockping.snapshot','kunai.snapshot')]
         h=list({x['name']:x for x in h}.values())
@@ -74,7 +75,7 @@ def coverage(products, health, config):
         elif rows:status='catalogued'
         else:status='pending'
         out.append(dict(id=key,name=entry['name'],target=key in REGISTRY,aggregate_reported=entry['aggregate'],adapter=entry['adapter'],
-            official_pages=entry['pages'],products=stats['total'],in_stock=stats['in'],out_of_stock=stats['out'],fresh=stats['verified'],fast_fresh=stats['fast'],slow_fresh=stats['slow'],direct_fresh=len(direct),archived=stats['archived'],fallback_out=stats['fallback_out'],active_products=stats['active'],inventory_coverage=stats['coverage'],check_failed=sum(p.get('inventory_state')=='check_failed' for p in rows),stale=sum(p.get('inventory_state')=='stale' for p in rows),catalog_only=sum(p.get('inventory_state')=='unverified' for p in rows),
+            official_pages=entry['pages'],products=stats['total'],in_stock=stats['in'],out_of_stock=stats['out'],fresh=stats['verified'],fast_fresh=stats['fast'],slow_fresh=stats['slow'],direct_fresh=len(direct),fallback_out=stats['fallback_out'],active_products=stats['active'],inventory_coverage=stats['coverage'],check_failed=sum(p.get('inventory_state')=='check_failed' for p in rows),stale=sum(p.get('inventory_state')=='stale' for p in rows),catalog_only=sum(p.get('inventory_state')=='unverified' for p in rows),
             special=sum(p.get('kind') in ('special','historical') for p in rows),with_pid=sum(bool(p.get('pid')) for p in rows),
             sources=sorted(seen),state=status,monitor_state=monitor,checks=h))
     enabled=[x for x in out if x['target'] and x['monitor_state']!='disabled']

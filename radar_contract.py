@@ -11,8 +11,8 @@ import radar_config as policy
 import radar_time as rt
 import registry
 
-VERSION=1
-STOCK_LABELS={'in':'有货','out':'缺货','archived':'历史停售'}
+VERSION=2
+STOCK_LABELS={'in':'有货','out':'缺货'}
 KIND_LABELS={'special':'特价','historical':'历史款','regular':'常规','unclassified':'未分类'}
 CYCLE_MONTHS={'month':1,'quarter':3,'halfyear':6,'year':12}
 CYCLE_LABELS={'month':'月付','quarter':'季付','halfyear':'半年付','year':'年付'}
@@ -59,14 +59,15 @@ def valid_observations(rows,now):
         key=observation_rank,reverse=True)
 
 def classify(winner,archived=False):
-    verified=bool(not archived and winner and winner['status'] in ('in','out'))
-    return ('archived' if archived else 'in' if verified and winner['status']=='in' else 'out',verified)
+    # Lifecycle is evidence provenance, not a third stock classification.
+    verified=bool(winner and winner['status'] in ('in','out'))
+    return ('in' if verified and winner['status']=='in' else 'out',verified)
 
 def verified(p):
     return p.get('status') in ('in','out') and bool(p.get('stock_verified',p.get('inventory_state')=='fresh'))
 
 def stock_counts(rows):
-    counts={'total':0,'in':0,'out':0,'archived':0,'verified':0,'fast':0,'slow':0,'fallback_out':0}
+    counts={'total':0,'in':0,'out':0,'verified':0,'fast':0,'slow':0,'fallback_out':0}
     for p in rows:
         state=p.get('status')
         if state not in STOCK_LABELS:

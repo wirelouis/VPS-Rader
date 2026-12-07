@@ -286,10 +286,10 @@ def bot_menu_action(cid,arg):
  if arg=='merchants':
   return bot_merchant_page(cid,0)
  if arg=='stock':
-  rows=products();n=sum(p['status']=='in' for p in rows);out=sum(p['status']=='out' for p in rows);archived=sum(p['status']=='archived' for p in rows)
+  rows=products();n=sum(p['status']=='in' for p in rows);out=sum(p['status']=='out' for p in rows)
   buttons=[[{'text':'查看库存','url':public_url()}]] if public_url() else []
   buttons.append([{'text':'返回','callback_data':'menu:home'}])
-  return send(cid,f'有货 {n} · 缺货 {out} · 历史停售 {archived}\n缺货包括当前无有效销售证据的套餐。',buttons)
+  return send(cid,f'有货 {n} · 缺货 {out}\n缺货包括当前无有效销售证据的套餐。',buttons)
  if arg=='test':
   with db(write=True) as c:allowed=subscriptions.reserve_test(c,cid)
   return send(cid,'VPS Radar · 测试通知' if allowed else '请稍后再测试。')
@@ -343,7 +343,7 @@ def handle(update):
    return send(chat['id'],'已取消条件订阅。' if n else '未找到该条件订阅。')
   r=resolve(tok)
   if not r:return send(chat['id'],'商品不存在。')
-  if op=='sub':add_sub(chat['id'],r['id']);send(chat['id'],'已订阅 '+r['name']+('\n历史停售，重新开放后恢复监测。' if r.get('status')=='archived' else '\n当前没有有效销售证据，恢复观测后继续监测。' if not r.get('stock_verified') else ''))
+  if op=='sub':add_sub(chat['id'],r['id']);send(chat['id'],'已订阅 '+r['name']+('\n当前没有有效销售证据，恢复观测后继续监测。' if not r.get('stock_verified') else ''))
   elif op=='unsub':
    with db(write=True) as c:c.execute('DELETE FROM subs WHERE chat=? AND product=?',(chat['id'],r['id']))
    send(chat['id'],'已取消 '+r['name'])
@@ -543,6 +543,7 @@ def product_gaps(rows, engine=None, checks=None, now=None):
   if adapter in ('whmcs','links','table'):candidates.add('official')
   if entry.get('check_product_pages'):candidates.add('detail')
   if adapter in ('vmrack','ppflight','ovh','akile','cubecloud'):candidates.add(adapter)
+  if merchant=='dmit' and p.get('kind')=='special' and p.get('pid'):candidates.add('dmitpid')
   if merchant=='cubecloud':candidates.add('cubecloud')
   if engine is not None:
    if merchant in engine.config.get('whmcs_merchants',[]):candidates.add('whmcs')
@@ -554,7 +555,7 @@ def product_gaps(rows, engine=None, checks=None, now=None):
    refs=[source+'.merchant.'+merchant,('details.' if source=='detail' else source+'.')+merchant,source+'.snapshot']
    h=next((health[x] for x in refs if x in health),{})
    o=status_by_source.get(source);a=attempts.get(source,{})
-   disabled=(merchant in registry.AGGREGATE_STOCK_ONLY and source in registry.DIRECT_STOCK_SOURCES) or h.get('status')=='disabled' or (source in ('whmcs','vmrack','ppflight','buhuole','stockping','kunai','spacevps','ovh','akile','cubecloud') and switches.get(source.upper()+'_ENABLED') is False) or (source in ('official','detail','gap') and switches.get('DISCOVERY_ENABLED') is False)
+   disabled=(merchant in registry.AGGREGATE_STOCK_ONLY and source in registry.DIRECT_STOCK_SOURCES) or h.get('status')=='disabled' or (source in ('whmcs','dmitpid','vmrack','ppflight','buhuole','stockping','kunai','spacevps','ovh','akile','cubecloud') and switches.get(source.upper()+'_ENABLED') is False) or (source in ('official','detail','gap') and switches.get('DISCOVERY_ENABLED') is False)
    if disabled:reason='source_disabled'
    elif a and (not o or a['attempted']>=o['received']):reason=a['reason']
    elif o and o['status']=='unknown':reason='unknown_legacy_observation'
@@ -570,7 +571,7 @@ def product_gaps(rows, engine=None, checks=None, now=None):
   archive=(':archive:' in key or p.get('kind')=='historical') and p.get('status') not in ('in','out') and not any(o['status'] in ('in','out') for o in observations)
   reasons={e['reason'] for e in entries}
   if p.get('stock_verified'):group='verified_inventory'
-  elif p.get('status')=='archived':group='historical_archive'
+  elif p.get('archived_at'):group='historical_withdrawal'
   elif 'offline' in reasons:group='upstream_merchant_offline'
   elif archive:group='archive_without_live_observation'
   elif 'source_disabled' in reasons and not observations:group='disabled_source_or_unbound_product'
@@ -586,9 +587,9 @@ def product_gaps(rows, engine=None, checks=None, now=None):
   if specs.get('traffic_gb') is None and not specs.get('traffic_unlimited'):fields.append('traffic_gb')
   if p.get('stock_verified') and not fields:continue
   item=evidence(p)
-  if p.get('status')=='archived':
+  if p.get('archived_at'):
    archives.append(dict(item,archive_reason=p.get('archive_reason'),archived_at=p.get('archived_at')))
-  elif not p.get('stock_verified'):
+  if not p.get('stock_verified'):
    fallback.append(dict(item,classification='out',classification_reason=p.get('classification_reason')))
   if fields:
    # Structured and descriptive input are necessary to distinguish absent
@@ -596,7 +597,7 @@ def product_gaps(rows, engine=None, checks=None, now=None):
    raw={} if any(x.get('source')=='custom' for x in p.get('sources',[])) else {'specs':str(p.get('specs') or '')[:1800],'traffic':str(p.get('traffic') or '')[:1000],'structured':catalog_display.structured_spec(p.get('spec_structured'))}
    missing.append(dict(item,fields=fields,raw_configuration=raw,parsed_configuration=specs))
  stats=contract.stock_counts(rows)
- return {'schema_version':4,'classification':{k:stats[k] for k in ('in','out','archived')},'classified_total':len(rows),'fallback_out_total':len(fallback),'fallback_out_by_reason':dict(Counter(p['reason_group'] for p in fallback)),'fallback_out_products':fallback,'archived_total':len(archives),'archived_products':archives,'missing_specs_total':len(missing),'missing_specs_by_field':dict(Counter(f for p in missing for f in p['fields'])),'missing_specs':missing}
+ return {'schema_version':5,'classification':{k:stats[k] for k in ('in','out')},'classified_total':len(rows),'fallback_out_total':len(fallback),'fallback_out_by_reason':dict(Counter(p['reason_group'] for p in fallback)),'fallback_out_products':fallback,'archived_total':len(archives),'archived_products':archives,'missing_specs_total':len(missing),'missing_specs_by_field':dict(Counter(f for p in missing for f in p['fields'])),'missing_specs':missing}
 
 def accepts_gzip(header):
  for item in str(header or '').lower().split(','):
