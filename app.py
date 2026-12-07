@@ -4,6 +4,7 @@ from inventory import Engine, Aggregate
 import radar_time as rt
 import radar_config as policy
 import radar_contract as contract
+import radar_db
 from version import VERSION
 import features
 import catalog_display
@@ -45,14 +46,16 @@ def db(write=False,priority=False):
 def init():
  global ENGINE
  pathlib.Path(DB).parent.mkdir(parents=True,exist_ok=True)
- with db() as c:
-  c.execute('PRAGMA journal_mode=WAL')
-  c.executescript('''CREATE TABLE IF NOT EXISTS products(id TEXT PRIMARY KEY, payload TEXT NOT NULL, status TEXT DEFAULT 'unknown', observed INTEGER DEFAULT 0); CREATE TABLE IF NOT EXISTS subs(chat INTEGER, product TEXT, PRIMARY KEY(chat,product)); CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY AUTOINCREMENT, product TEXT, kind TEXT, ts INTEGER); CREATE TABLE IF NOT EXISTS outbox(event INTEGER, chat INTEGER, message TEXT, url TEXT, sent INTEGER DEFAULT 0, PRIMARY KEY(event,chat)); CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT);''')
+ radar_db.prepare(DB)
+ with db() as c:c.execute('PRAGMA journal_mode=WAL')
+ engine=Engine(sys.modules[__name__])
+ with db(write=True) as c:
+  radar_db.statements(c,'''CREATE TABLE IF NOT EXISTS products(id TEXT PRIMARY KEY, payload TEXT NOT NULL, status TEXT DEFAULT 'unknown', observed INTEGER DEFAULT 0); CREATE TABLE IF NOT EXISTS subs(chat INTEGER, product TEXT, PRIMARY KEY(chat,product)); CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY AUTOINCREMENT, product TEXT, kind TEXT, ts INTEGER); CREATE TABLE IF NOT EXISTS outbox(event INTEGER, chat INTEGER, message TEXT, url TEXT, sent INTEGER DEFAULT 0, PRIMARY KEY(event,chat)); CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT);''')
   aliases={r[0] for r in c.execute('SELECT old_id FROM product_aliases')} if c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='product_aliases'").fetchone() else set()
   for r in json.loads((ROOT/'data/seed.json').read_text())+json.loads((ROOT/'data/official-seed.json').read_text())+json.loads((ROOT/'data/archive-extra.json').read_text()):
    if r['id'] not in aliases:c.execute('INSERT OR IGNORE INTO products(id,payload) VALUES(?,?)',(r['id'],json.dumps(r,ensure_ascii=False)))
- ENGINE=Engine(sys.modules[__name__]); ENGINE.init()
- with db() as c:subscriptions.init(c);bot_link.init(c)
+  engine.init(c);subscriptions.init(c);bot_link.init(c);radar_db.finish(c)
+ ENGINE=engine
 
 def http_json(url,data=None,timeout=15):
  headers={'Accept':'application/json','User-Agent':f'VPS-Radar/{VERSION} (self-hosted; public API)'}
