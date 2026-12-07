@@ -86,7 +86,7 @@ def parse_fields(values, canonical):
         raise ValueError('请至少填写一个有效条件。')
     parts = []
     for k, v in values.items():
-        if isinstance(v, list) and k in ('merchant', 'keyword', 'region', 'route', 'kind') and all(isinstance(x, str) for x in v):
+        if isinstance(v, list) and k in ('merchant', 'keyword', 'keyword_all', 'region', 'route', 'kind') and all(isinstance(x, str) for x in v):
             v = '|'.join(v)
         if not isinstance(v, (str, int, float)) or isinstance(v, bool):
             raise ValueError('条件格式无效。')

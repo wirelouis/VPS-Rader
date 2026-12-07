@@ -137,3 +137,5 @@ docker compose exec -T radar cat /tmp/radar-live.json > radar-live.json
 ### 1.1.0-rc.1 · 公共订阅与商品目录
 
 清理展示文案；无可靠地区、线路不占用卡片空间，未知机房仍在全部套餐中可搜索，不作为独立公开地区。真实其他地区单独分组。三网优化支持 VMISS TRI（[东京](https://app.vmiss.com/store/jp-tokyo-tri?language=chinese)、[洛杉矶](https://app.vmiss.com/store/us-los-angeles-tri?language=chinese)）、[PPFlight LIFT/GLIDE/CN2](https://status.ppflight.com/)及明确的三运营商优化组合；普通 BGP、单一线路、通用营销词不算三网优化。DMIT Pro 按[官网网络系列](https://www.dmit.io/pages/cloud-instance)映射 CN2 GIA，不将所有 DMIT 产品强行归为三网。新增地区候选证据与统一线路匹配，保留原字段与身份。实时目录审计不改生产数据库。
+
+公共 Bot 第一阶段：部署者仍只配置一个 `TG_BOT_TOKEN`；启动通过 getMe 自动识别用户名。`TG_MODE=legacy` 保留既有访问策略，显式 `TG_MODE=public` 开放访问（设置白名单仍会限制），`TG_MODE=private` 仅允许白名单。建议部署 HTTPS 并设置 `RADAR_PUBLIC_URL=https://你的域名`，公开网页连接使用独立的浏览器凭证、Telegram 确认和 HttpOnly 7 日 Cookie；传统配对码作为兼容入口。用户可在 Bot 内选择商家、管理订阅、测试消息，也可在网页使用配置下限和 AND/OR 关键词条件。库存判定和发送前复核仍保持原逻辑。未配置真实 Bot 时仅执行模拟回归，不发送真实通知。
