@@ -752,18 +752,17 @@
     "name": "VMRack",
     "aggregate": false,
     "pages": [
-      "https://www.vmrack.net/zh-CN/pricing",
-      "https://www.vmrack.net/zh-CN/vps"
+      "https://www.vmrack.net/pricing",
+      "https://www.vmrack.net/zh-CN/pricing"
     ],
     "hosts": [
       "vmrack.net",
-      "www.vmrack.net",
-      "api.vmrack.net"
+      "www.vmrack.net"
     ],
     "adapter": "vmrack",
     "evidence": "official_page_reference",
     "live_verified": false,
-    "note": "Public pricing table via isolated rendered browser; exact rows and explicit stock labels. Login-required package API is not used.",
+    "note": "Public Nuxt pricing SKU data; exact IDs and HTTP cache-aware stock. No runtime browser.",
     "retired": false,
     "aliases": [],
     "link_hosts": [

@@ -1822,15 +1822,13 @@ def dmit_model(name):
     return text
 
 
-class VMRackEmptyCatalog(ValueError):
-    """The merchant explicitly published an empty VPS catalogue."""
-
-
 class VMRack(Adapter):
-    URL='https://www.vmrack.net/zh-CN/pricing'
-    PAGES=(URL,'https://www.vmrack.net/zh-CN/vps')
+    URL='https://www.vmrack.net/pricing'
+    PAGES=(URL,'https://www.vmrack.net/zh-CN/pricing')
     def __init__(self,e):
         super().__init__(e,'vmrack',env_int('VMRACK_INTERVAL'))
+        self.flash_due=0
+        self.last_report={}
 
     @staticmethod
     def mode(item):
@@ -1850,146 +1848,78 @@ class VMRack(Adapter):
         dc=item.get('datacenter') or next(iter(re.findall(r'DC[12]',name)),'')
         return '|'.join((name,region,str(dc).replace('LAX-',''),cls.mode(item),cycle))
 
-    @staticmethod
-    def explicit_state(text):
-        from discovery import OUT_MARKER
-        if OUT_MARKER.search(text) or re.search(r'已售罄|缺货|无货|sold\s*out|out of stock',text,re.I):return 'out'
-        if re.search(r'库存紧张|库存充足|库存有限|有货|\bin stock\b|[1-9]\d*\s+available',text,re.I):return 'in'
-        return 'unknown'
+    def parse(self,html):
+        from vmrack_nuxt import parse
+        return parse(html)
 
-    def row_item(self,name,region,price,specs,traffic='',context=None):
-        context=context or {}
-        item={'merchant':'vmrack','pid':'','name':name,'region':region,'price':price,'specs':specs,'traffic':traffic,
-              'kind':'regular','source':self.URL,'url':self.URL,'note':'Public VMRack product row; current stock requires an explicit status.'}
-        if context.get('dc'):item['datacenter']=context['dc'].replace('LAX-','')
-        if context.get('mode'):item['bandwidth_mode']=context['mode']
-        if context.get('route'):item['route']=context['route']
-        key=self.identity_key(item)
-        item['id']='vmrack:public:'+hashlib.sha256(key.encode()).hexdigest()[:24]
-        return item,key
-
-    def parse(self,html,context=None):
-        from discovery import Tree,CHALLENGE
-        root=Tree(html).root
-        if CHALLENGE.search(root.text()[:6000]):raise ValueError('VMRack challenge or maintenance page')
-        empty_vps=False
-        for table in root.walk():
-            if table.tag!='table':continue
-            headers=' '.join(n.text() for n in table.walk() if n.tag=='th')
-            if not (re.search(r'(?:vCPU|核心)',headers,re.I) and re.search(r'RAM|memory|内存|記憶體',headers,re.I) and re.search(r'disk|storage|SSD|硬盘|硬碟|存储|儲存',headers,re.I)):continue
-            for row in table.walk():
-                if row.tag=='tr' and re.fullmatch(r'暂无内容|暫無內容|No content(?: yet)?|No data',row.text(),re.I):empty_vps=True
-        p=PageParser();p.feed(html);out=[]
-        for row in p.rows:
-            if len(row)<6:continue
-            match=re.search(r'\bL[123]\.B?VPS\d*\.[A-Za-z0-9.]+\b',row[0],re.I)
-            if not match:continue
-            name=match.group(0);region=row[1];price=row[7] if len(row)>=8 and re.search(r'\d',row[7]) else row[-2]
-            if not re.search(r'\d',price):continue
-            specs=' / '.join([row[2]+' vCPU' if re.fullmatch(r'\d+',row[2]) else row[2],row[3]+' RAM',row[4]+' disk']) if len(row)>=8 else ' / '.join(row[2:-2])
-            item,key=self.row_item(name,region,price,specs,row[6] if len(row)>=8 else '',context)
-            out.append((item,key,self.explicit_state(' '.join(row))))
-        if not out:out=self.parse_cards(html,context)
-        if not out and empty_vps:raise VMRackEmptyCatalog('VMRack public catalogue is empty; no stock inferred')
-        if not out:raise ValueError('VMRack public HTML contains no identified VPS table or card')
-        return out
-
-    def parse_cards(self,html,context=None):
-        from discovery import Tree,Node,CHALLENGE
-        from catalog_display import specs_for
-        root=Tree(html).root
-        if CHALLENGE.search(root.text()[:6000]):raise ValueError('challenge or maintenance page')
-        names=re.compile(r'\bL[123]\.B?VPS\d*\.[A-Za-z0-9.]+\b',re.I)
-        out={};conflicts=set()
-        for n in root.walk():
-            name=n.text()
-            if not names.fullmatch(name) or any(isinstance(x,Node) for x in n.children):continue
-            parent=n.parent
-            for _ in range(8):
-                if not parent or parent.tag in ('html','body',''):break
-                t=parent.text();models=set(names.findall(t))
-                if models!={name} or len(t)>1800:break
-                prices=set(re.findall(r'\$\s*\d+(?:\.\d{1,2})?\s*/\s*(?:月|年|mo(?:nth)?|yr|year)',t,re.I))
-                location=re.search(r'洛杉矶|洛杉磯|Los Angeles',t,re.I)
-                spec=specs_for(name,t,'')
-                if len(prices)==1 and location and all(spec[k] is not None for k in ('cpu','ram_mb','disk_gb')):
-                    item,key=self.row_item(name,location.group(0),re.sub(r'\s+','',next(iter(prices))),t,context=context)
-                    st=self.explicit_state(t)
-                    if key in out and out[key][2]!=st:conflicts.add(key)
-                    out[key]=(item,key,st);break
-                parent=parent.parent
-        return [v for k,v in out.items() if k not in conflicts]
-
-    def reconcile_offer(self,c,item,key,now):
-        # Old public IDs included the price. Reuse the established ID for
-        # an exact model/DC/mode/cycle, even when the displayed price changes.
-        # Never bind an ambiguous historical forum offer by name alone.
-        from gap_review import merge_existing
+    def reconcile_nuxt(self,c,item,pid,unique_name):
+        # Existing exact official IDs and aliases always win. Never merge
+        # name-only archived/flash offers into regular packages.
+        canonical=item['id'];resolved=contract.resolve_alias(c,canonical)
+        if c.execute('SELECT 1 FROM products WHERE id=?',(resolved,)).fetchone():
+            item['id']=resolved;return
         candidates=[]
         for row in c.execute("SELECT id,payload FROM products WHERE json_extract(payload,'$.merchant')='vmrack'"):
             p=json.loads(row['payload'])
-            if not row['id'].startswith('vmrack:public:') or self.identity_key(p)!=key:continue
-            candidates.append(row['id'])
-        if not candidates:return
-        dest=contract.resolve_alias(c,item['id'])
-        if dest not in candidates:
-            dest=sorted(candidates)[0]
-            c.execute('INSERT OR IGNORE INTO product_aliases VALUES(?,?,?)',(item['id'],self.e.core.token_for(item['id']),dest))
-        item['id']=dest
-        for old in candidates:
-            if old==dest:continue
-            allowed={r[0] for r in c.execute('SELECT source FROM source_ids WHERE product=?',(old,))}
-            merge_existing(self.e,c,old,dest,now,allowed,reviewed_offer=True)
+            if str(p.get('pid') or '')==pid or str(p.get('url') or '').rstrip('/').endswith('/flash-deals/'+pid):
+                candidates.append(row['id'])
+        if len(candidates)!=1:return
+        target=candidates[0]
+        c.execute('INSERT OR IGNORE INTO product_aliases VALUES(?,?,?)',(canonical,self.e.core.token_for(canonical),target))
+        item['id']=target
 
-    def rendered_rows(self,stop=None):
-        from vmrack_render import render_catalog
-        groups,errors=render_catalog(stop)
-        merged={};conflicts=set();unknown=0
-        for group in groups:
-            if group['state']!='rows':continue
-            try:
-                for item,key,state in self.parse(group['html'],group):
-                    if key in merged and merged[key][1]!=state:conflicts.add(key)
-                    merged[key]=(item,state,group['observed'])
-            except Exception as ex:
-                errors.append({'mode':group.get('mode'),'dc':group.get('dc'),'route':group.get('route'),'error':str(ex)[:160]})
-        for key in conflicts:
-            del merged[key];errors.append({'error':'conflicting product observations','key':key})
-        rows=[(item,key,state,ts) for key,(item,state,ts) in merged.items()]
-        return rows,groups,errors
+    def get_page(self,url,expected_pid=None):
+        from vmrack_nuxt import HOSTS,parse,raw_rows
+        from discovery import direct_time
+        code,h,body,final=self.e.merchant_get('vmrack',url,{'Accept':'text/html','Cache-Control':'no-cache'},allowed_hosts=HOSTS)
+        if code!=200:raise ValueError('unexpected VMRack response')
+        now=int(time.time());ttl=max(self.e.ttl,self.interval*3)
+        ts=direct_time(h,now,ttl)
+        if ts is None:raise ValueError('VMRack cached snapshot expired')
+        html=body.decode('utf-8',errors='replace')
+        return parse(html,final,expected_pid),raw_rows(html,expected_pid),ts
 
     def snapshot(self):
-        from discovery import direct_time
-        ttl=max(self.e.ttl,self.interval*3)
-        errors=[];groups=[]
-        if env_bool('VMRACK_RENDER_ENABLED',True):
-            rows,groups,errors=self.rendered_rows(self.e.stop)
-        else:
-            # Static fallback is explicitly limited coverage, not a full sweep.
-            rows=[]
-            for url in self.PAGES:
-                code,h,body,final=self.e.merchant_get('vmrack',url,{'Accept':'text/html','Cache-Control':'no-cache'},allowed_hosts={'www.vmrack.net','vmrack.net'})
-                if code!=200:raise ValueError('unexpected VMRack response')
-                ts=direct_time(h,int(time.time()),ttl)
-                try:rows.extend((item,key,st,ts) for item,key,st in self.parse(body.decode('utf-8',errors='replace')))
-                except VMRackEmptyCatalog:continue
-            errors.append({'error':'rendered coverage disabled'})
-        now=int(time.time());valid=0;seen=set()
+        from vmrack_nuxt import URL,FALLBACK,FLASH_IDS,ID
+        errors=[];rows=[];raw=[];ts=None
+        for url in (URL,FALLBACK):
+            try:rows,raw,ts=self.get_page(url);break
+            except FetchError:raise
+            except ValueError as ex:errors.append(str(ex))
+        if not rows:raise ValueError('VMRack Nuxt: '+'; '.join(errors))
+        now=int(time.time());ttl=max(self.e.ttl,self.interval*3)
+        valid=0;flash=[]
         with self.e.core.db(write=True) as c:
-            for item,key,st,ts in rows:
-                if key in seen:continue
-                seen.add(key)
-                if not fresh(ts,now,ttl):st='unknown'
-                self.reconcile_offer(c,item,key,now)
-                if st in ('in','out'):
-                    self.e.ingest(c,self.name,item,key,st,ts,now,ttl=ttl,record_quote=True)
-                    valid+=1
-                else:
-                    # Retain a prior observation only until its original expiry.
-                    exists=c.execute('SELECT 1 FROM products WHERE id=?',(item['id'],)).fetchone()
-                    if not exists:self.e.ingest(c,'catalog',item,item['id'],'unknown',None,now)
-                    self.e.check_product(c,item['id'],self.name,'no_explicit_stock_signal',now,ts)
-        detail=f'{valid}/{len(seen)} 个明确库存；{len(groups)} 个筛选组合；{len(errors)} 个组合异常'
-        if errors or not valid or valid!=len(seen):
-            raise (CoverageIncomplete if valid else ValueError)(detail+('; '+str(errors[0].get('error',''))[:120] if errors else ''))
+            first=not c.execute("SELECT 1 FROM meta WHERE key='vmrack_nuxt_v1'").fetchone()
+            if first:
+                c.execute("DELETE FROM observations WHERE source='vmrack'")
+                c.execute("DELETE FROM pending WHERE source='vmrack'")
+                c.execute("INSERT INTO meta VALUES('vmrack_nuxt_v1','1')")
+            for item,pid,st in rows:
+                self.reconcile_nuxt(c,item,pid,False)
+                self.e.ingest(c,self.name,item,pid,st,ts if st in ('in','out') else None,now,ttl=ttl,notify=not first,record_quote=bool(item.get('price')),check_reason=None if st in ('in','out') else 'unverified_stock_enum')
+                valid+=st in ('in','out')
+        # Flash detail pages are separate exact identities, not aliases of
+        # a similarly named regular package. A missing record is not sold out.
+        if time.monotonic()>=self.flash_due:
+            self.flash_due=time.monotonic()+max(600,self.interval)
+            ids=set(FLASH_IDS)
+            for p in self.e.products(merchant='vmrack'):
+                m=re.fullmatch(r'https://(?:www\.)?vmrack\.net/vps/flash-deals/(\d{16,22})/?',p.get('url') or '')
+                if m:ids.add(m[1])
+            for pid in sorted(ids)[:12]:
+                url='https://www.vmrack.net/vps/flash-deals/'+pid+'/'
+                try:
+                    offers,fields,observed=self.get_page(url,pid)
+                    with self.e.core.db(write=True) as c:
+                        for item,key,st in offers:
+                            self.reconcile_nuxt(c,item,key,False)
+                            self.e.ingest(c,self.name,item,key,st,observed if st in ('in','out') else None,int(time.time()),ttl=max(ttl,1800),notify=not first,record_quote=bool(item.get('price')),check_reason=None if st in ('in','out') else 'unverified_stock_enum')
+                    flash.append({'id':pid,'rows':fields,'matched':len(offers)})
+                except Exception as ex:
+                    flash.append({'id':pid,'error':str(ex)[:160]})
+                    if getattr(ex,'retry',0):break
+        self.last_report={'regular':raw,'regular_observed':ts,'regular_verified':valid,'flash':flash}
+        detail=f'{valid}/{len(rows)} 个常规 SKU 明确库存；{len(flash)} 个闪购页检查'
+        if valid!=len(rows):raise (CoverageIncomplete if valid else ValueError)(detail)
         return detail
