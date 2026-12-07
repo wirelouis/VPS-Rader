@@ -438,6 +438,11 @@ class Engine:
               attempted INTEGER NOT NULL, observed INTEGER,
               PRIMARY KEY(product,source));
             CREATE TABLE IF NOT EXISTS product_aliases(old_id TEXT PRIMARY KEY, token TEXT UNIQUE NOT NULL, product TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS product_lifecycle(
+              product TEXT PRIMARY KEY, reason TEXT NOT NULL, evidence TEXT NOT NULL,
+              archived_at INTEGER NOT NULL);
+            CREATE TABLE IF NOT EXISTS lifecycle_restored(
+              product TEXT PRIMARY KEY, restored_at INTEGER NOT NULL);
             CREATE TABLE IF NOT EXISTS seen_events(source TEXT NOT NULL, event TEXT NOT NULL,
               seen INTEGER NOT NULL, PRIMARY KEY(source,event));
             CREATE INDEX IF NOT EXISTS obs_product ON observations(product);
@@ -461,12 +466,52 @@ class Engine:
             # and the aggregate lookup prefix, rather than rewriting archived IDs.
             self.migrate_merchant_aliases(c)
             self.migrate_ppf_public(c)
+            self.migrate_lifecycle(c,int(time.time()))
             c.execute('DELETE FROM product_checks WHERE product NOT IN (SELECT id FROM products)')
             # Upgrade existing databases without treating old observations as fresh.
             c.execute("""INSERT OR IGNORE INTO last_confirmed_stock(product,status,observed,source)
                 SELECT o.product,o.status,o.observed,o.source FROM observations o
                 JOIN products p ON p.id=o.product WHERE o.status IN ('in','out')
                 AND o.observed>0 AND o.observed<=? ORDER BY o.observed DESC,o.received DESC,o.source""",(int(time.time())+5,))
+
+    def archive_product(self,c,key,reason,evidence,now):
+        """A durable sales-lifecycle decision, not an inventory observation."""
+        c.execute('INSERT OR IGNORE INTO product_lifecycle VALUES(?,?,?,?)',(key,reason,evidence,now))
+        c.execute('DELETE FROM pending WHERE product=?',(key,))
+        c.execute("UPDATE outbox SET sent=1,delivery_state='cancelled',finished_at=? WHERE sent=0 AND event IN (SELECT id FROM events WHERE product=?)",(now,key))
+
+    def migrate_lifecycle(self,c,now):
+        """Migrate reviewed withdrawals and explicit legacy archives only.
+        A missing response, unknown inventory or a generic redirect alone is
+        never enough to declare a product permanently discontinued."""
+        from discovery import product_link
+        rows=[json.loads(r[0]) for r in c.execute('SELECT payload FROM products')]
+        known=defaultdict(list)
+        bound={r[0] for r in c.execute("SELECT DISTINCT product FROM source_ids WHERE source<>'catalog'")}
+        restored={r[0] for r in c.execute('SELECT product FROM lifecycle_restored')}
+        observed={r[0] for r in c.execute("SELECT DISTINCT product FROM observations WHERE status IN ('in','out')")}
+        observed.update(r[0] for r in c.execute('SELECT product FROM last_confirmed_stock'))
+        for p in rows:
+            if p.get('pid') or p['id'] in bound:known[p['merchant']].append(p)
+        retired_groups={'/order/main/packages/bf-lax':'57','/order/main/packages/bf-fra':'58','/order/main/packages/bf-sjc':'59','/order/main/packages/bf-tyo':'60','/order/main/packages/lax-promo':'61'}
+        for p in rows:
+            key=p['id'];m=p['merchant']
+            if key in restored or m in RETIRED:continue
+            review=matching_review(p)
+            if any(alternate_model(p,q,review) for q in known[m]):continue
+            if review and review['kind']=='unlisted':
+                # Reviewed exact original checkout and complete public catalogue.
+                if c.execute("SELECT 1 FROM observations WHERE product=? AND status='in' AND observed+ttl>=?",(key,now)).fetchone():continue
+                self.archive_product(c,key,'reviewed_unlisted',review['url'],now)
+                continue
+            if key in observed:continue
+            u=urllib.parse.urlsplit(p.get('url') or '');q=dict(urllib.parse.parse_qsl(u.query))
+            if m=='nosla' and u.hostname=='ccp.nosla.cloud' and retired_groups.get(u.path.rstrip('/'))==q.get('group_id') and q.get('group_id') and not q.get('package_id') and not q.get('pricing_id') and re.search(r'黑五|特惠',p.get('name','')):
+                self.archive_product(c,key,'withdrawn_group',p['url'],now)
+            elif ':archive:' in key and p.get('kind')=='historical' and not p.get('pid') and key not in bound and not product_link(p.get('url') or '',m,hosts_for(m)):
+                self.archive_product(c,key,'historical_catalogue',p.get('source') or '',now)
+        c.execute('DELETE FROM product_lifecycle WHERE product NOT IN (SELECT id FROM products)')
+        c.execute('DELETE FROM lifecycle_restored WHERE product NOT IN (SELECT id FROM products)')
 
     def migrate_merchant_aliases(self,c):
         for r in c.execute('SELECT id,payload FROM products').fetchall():
@@ -620,6 +665,7 @@ class Engine:
         c.execute('INSERT INTO source_cursor VALUES(?,?) ON CONFLICT(name) DO UPDATE SET value=excluded.value', (name, str(value)))
 
     def winner(self, c, key, now):
+        if c.execute('SELECT 1 FROM product_lifecycle WHERE product=?',(key,)).fetchone():return None
         rows = c.execute("SELECT * FROM observations WHERE product=? AND (status IN ('in','out') OR (source='ppflight' AND status='unknown')) AND observed<=? AND observed+ttl>=?", (key, now+5, now)).fetchall()
         return max(rows, key=lambda r: (PRIORITY.get(r['source'], 0), r['observed']), default=None)
 
@@ -702,7 +748,7 @@ class Engine:
                 if v not in (None,'',False):typed.setdefault('port_mbps' if k=='bandwidth_mbps' else k,v)
             if typed:row['spec_structured']=typed
         if row.get('merchant') in RETIRED or catalog_quality.non_vps(row):return False
-        for k in ('status','observed','last_observed','last_checked','inventory_reason','inventory_source','inventory_source_label','inventory_state','availability_policy','availability_reason','availability_reference','availability_expires_at','last_known_stock','stock_fallbacks','sources','subscribe_url','quote','quotes','price_filter','reference_price_filter'):
+        for k in ('stock_verified','classification_reason','archived_at','archive_reason','archive_evidence','status','observed','last_observed','last_checked','inventory_reason','inventory_source','inventory_source_label','inventory_state','availability_policy','availability_reason','availability_reference','availability_expires_at','last_known_stock','stock_fallbacks','sources','subscribe_url','quote','quotes','price_filter','reference_price_filter'):
             row.pop(k,None)
         ttl = self.ttl if ttl is None else ttl
         key = self.identity(c, source, row, upstream)
@@ -751,7 +797,7 @@ class Engine:
         c.execute('INSERT INTO source_ids VALUES(?,?,?) ON CONFLICT(source,upstream) DO UPDATE SET product=excluded.product WHERE source_ids.product<>excluded.product', (source, upstream, key))
         # The aggregate now has an exact mapping; a gap observation must never
         # masquerade as ongoing coverage after the upstream takes ownership.
-        if source in ('stockping','kunai'):
+        if source in ('stockping','kunai') and state in ('in','out') and fresh(observed,now,ttl):
             for table in ('observations','pending','product_checks'):
                 c.execute('DELETE FROM '+table+' WHERE product=? AND source=?',(key,'gap'))
         if record_quote and row.get('price'):
@@ -789,6 +835,14 @@ class Engine:
         c.execute('DELETE FROM pending WHERE product=? AND source=?', (key, source))
         self.check_product(c,key,source,'ok' if state in ('in','out') else 'sales_unavailable',now,observed)
         c.execute('INSERT OR REPLACE INTO observations VALUES(?,?,?,?,?,?)', (key, source, state, observed, now, ttl))
+        archived=c.execute('SELECT archived_at FROM product_lifecycle WHERE product=?',(key,)).fetchone()
+        # An explicit current positive observation, or an exact official
+        # listing with explicit stock, reopens an archived product. Merely
+        # reappearing as an old sold-out row in an aggregate does not.
+        if archived and observed>=archived['archived_at'] and (state=='in' or state=='out' and source in ('official','detail','whmcs','gap','akile','cubecloud','ppflight','vmrack','ovh')):
+            c.execute('DELETE FROM product_lifecycle WHERE product=?',(key,))
+            c.execute('INSERT OR REPLACE INTO lifecycle_restored VALUES(?,?)',(key,now))
+            notify=False
         winner = self.winner(c, key, now)
         self.remember_stock(c,key,winner)
         # No notification on first observation, stale baseline, source switch or replay.
@@ -841,53 +895,40 @@ class Engine:
             for o in c.execute('SELECT * FROM observations'):
                 if o['product'] in keys:observations[o['product']].append(o)
             remembered={r['product']:r for r in c.execute('SELECT * FROM last_confirmed_stock') if r['product'] in keys}
+            lifecycle={r['product']:r for r in c.execute('SELECT * FROM product_lifecycle') if r['product'] in keys}
         result=[]
-        known=defaultdict(list)
-        for r in rows:
-            p=catalog_quality.normalize(json.loads(r['payload']));p['id']=r['id']
-            if p.get('pid') or r['id'] in bound:known[p.get('merchant')].append(p)
         for r in rows:
             p=catalog_quality.normalize(json.loads(r['payload']));p['id']=r['id']; obs=observations[r['id']]
             if p.get('merchant') in RETIRED or catalog_quality.non_vps(p):continue
             valid=[o for o in obs if (o['status'] in ('in','out') or (o['source']=='ppflight' and o['status']=='unknown')) and fresh(o['observed'],now,o['ttl'])]
             valid.sort(key=lambda o:(PRIORITY.get(o['source'],0),o['observed']),reverse=True)
-            w=valid[0] if valid else None
+            archived=lifecycle.get(r['id'])
+            w=valid[0] if valid and not archived else None
             latest=max(obs,key=lambda o:(o['received'],o['observed']),default=None)
             past=[o for o in obs if o['status'] in ('in','out') and 0<o['observed']<=now+5]
             saved=remembered.get(r['id'])
             if saved and 0<saved['observed']<=now+5:past.append(saved)
             last_known=w if w and w['status'] in ('in','out') else max(past,key=lambda o:(o['observed'],PRIORITY.get(o['source'],0)),default=None)
             stock_reference=dict(status=last_known['status'],observed=last_known['observed'],source=last_known['source']) if last_known else None
-            fallbacks=[dict(status=o['status'],observed=o['observed'],source=o['source'],source_label=LABELS.get(o['source'],o['source']),expires_at=o['observed']+o['ttl']+1) for o in valid[1:]]
+            fallbacks=[dict(status=o['status'],observed=o['observed'],source=o['source'],source_label=LABELS.get(o['source'],o['source']),expires_at=o['observed']+o['ttl']+1) for o in valid[1:] if o['status'] in ('in','out')] if w else []
             last_observed=max((o['observed'] for o in obs),default=0)
             last_attempt=max((c['attempted'] for c in checks[r['id']]),default=0)
             last_checked=max(last_attempt,latest['received'] if latest else 0)
             failed=bool(last_attempt and (not latest or last_attempt>=latest['received'])) or bool(latest and latest['status']=='unknown')
             inventory_state=('fresh' if w['status']!='unknown' else 'unavailable') if w else ('check_failed' if failed else 'stale' if latest or stock_reference else 'unverified')
-            # No live identity: use the user's conservative purchase policy
-            # only for special/historical records, never for an HTTP failure.
-            archive=(':archive:' in r['id'] or p.get('kind')=='historical')
-            limited=archive or p.get('kind')=='special'
-            assumed_out=False;availability_reason='';availability_reference='';availability_expiry=0
-            review=matching_review(p) if not w else None
-            alternatives=any(alternate_model(p,q,review) for q in known[p.get('merchant')]) if not w and (limited or review or p.get('merchant')=='nosla') else False
-            if not w and not alternatives and limited and not p.get('pid') and r['id'] not in bound and not obs:
-                from discovery import product_link
-                url=p.get('url') or ''
-                assumed_out=not (url and product_link(url,p['merchant'],hosts_for(p['merchant'])))
-            if not w and not alternatives and p.get('merchant')=='nosla' and not p.get('pid') and re.search(r'黑五|特惠',str(p.get('name') or '')) and not any(o['status'] in ('in','out') for o in obs):
-                u=urllib.parse.urlsplit(p.get('url') or '');q=dict(urllib.parse.parse_qsl(u.query))
-                retired={'/order/main/packages/bf-lax':'57','/order/main/packages/bf-fra':'58','/order/main/packages/bf-sjc':'59','/order/main/packages/bf-tyo':'60','/order/main/packages/lax-promo':'61'}
-                if u.hostname=='ccp.nosla.cloud' and retired.get(u.path.rstrip('/'))==q.get('group_id') and q.get('group_id') and not q.get('package_id') and not q.get('pricing_id'):assumed_out=True
-            if assumed_out:availability_reason='withdrawn_group' if p.get('merchant')=='nosla' else 'unlisted_archive'
-            if not w and not alternatives and p.get('merchant') not in self.config.get('disabled_merchants',[]):
-                reason,expiry,reference=reviewed_unavailable(p,obs,checks[r['id']],now,alternatives)
-                if reason:assumed_out=True;availability_reason=reason;availability_expiry=expiry;availability_reference=reference
-            p.update(id=r['id'], availability_policy='assumed_out' if assumed_out else '',availability_reason=availability_reason,availability_reference=availability_reference,availability_expires_at=availability_expiry,status=w['status'] if w else 'unknown', observed=w['observed'] if w else 0,
+            verified=bool(w and w['status'] in ('in','out'))
+            classification='archived' if archived else 'in' if verified and w['status']=='in' else 'out'
+            classification_reason=archived['reason'] if archived else 'observed_stock' if verified else 'no_current_purchase_evidence'
+            p.update(id=r['id'],status=classification,stock_verified=verified,
+                     classification_reason=classification_reason,
+                     archived_at=archived['archived_at'] if archived else 0,
+                     archive_reason=archived['reason'] if archived else '',
+                     archive_evidence=archived['evidence'] if archived else '',
+                     observed=w['observed'] if verified else 0,
                      last_observed=last_observed,last_checked=last_checked,
-                     stock_expires_at=w['observed']+w['ttl']+1 if w else 0,
+                     stock_expires_at=w['observed']+w['ttl']+1 if verified else 0,
                      last_known_stock=stock_reference,stock_fallbacks=fallbacks,
-                     inventory_source=w['source'] if w else '', inventory_source_label=LABELS.get(w['source'],w['source']) if w else '',
+                     inventory_source=w['source'] if verified else '', inventory_source_label=LABELS.get(w['source'],w['source']) if verified else '',
                      inventory_state=inventory_state,inventory_reason={'fresh':'verified','unavailable':'source_unavailable','check_failed':'no_valid_signal','stale':'expired','unverified':'catalog_only'}[inventory_state],
                      sources=[{'source':o['source'],'status':o['status'],'observed':o['observed'],'expires_at':o['observed']+o['ttl']+1,'fresh':o['status'] in ('in','out') and fresh(o['observed'],now,o['ttl'])} for o in obs])
             result.append(p)
@@ -908,11 +949,11 @@ class Engine:
             counts={r['source']:r['n'] for r in c.execute("SELECT source,COUNT(*) n FROM observations WHERE observed+ttl>=? AND observed<=? AND status IN ('in','out') GROUP BY source",(now,now+5))}
             mapping_count=c.execute('SELECT COUNT(*) FROM source_ids').fetchone()[0]
         rows=self.products(now) if rows is None else rows
-        return {'sources':health,'coverage':counts,'total':len(rows),'fresh':sum(r['status']!='unknown' for r in rows),
+        return {'sources':health,'coverage':counts,'total':len(rows),'fresh':sum(bool(r.get('stock_verified')) for r in rows),
+                'classification':{k:sum(r['status']==k for r in rows) for k in ('in','out','archived')},
                 'inventory_states':{s:sum(r.get('inventory_state')==s for r in rows) for s in ('fresh','unavailable','check_failed','stale','unverified')},
-                'unverified_archives':sum(':archive:' in r['id'] and r['status']=='unknown' for r in rows),
                 'mapping_count':mapping_count, 'last_success':max((h['last_success'] for h in health),default=0),
-                'sync_status':'OK: 有有效观测' if any(r['status']!='unknown' for r in rows) else '尚无有效实时库存'}
+                'sync_status':'OK: 有有效观测' if any(r.get('stock_verified') for r in rows) else '尚无有效实时库存'}
 
     def clear_redundant_direct_stock(self):
         """Remove obsolete live claims/checks, never catalogue, history or subscriptions."""
@@ -1455,7 +1496,7 @@ class PPFlight(Adapter):
         for r in rows:
             if not isinstance(r,dict) or not str(r.get('pid','')).isdigit() or int(r['pid'])<=0 or not isinstance(r.get('name'),str) or not r['name'].strip():
                 raise ValueError('invalid PPFlight public plan')
-            pid=str(r['pid']);state='unknown'
+            pid=str(r['pid']);state='unknown' if raw['sales_open'] else 'out'
             if raw['sales_open']:
                 if r.get('state')=='available' and r.get('available') is True:
                     state='in'
@@ -1701,8 +1742,9 @@ class VMRack(Adapter):
             if not re.search(r'\d',price):continue
             # “立即购买” appears on sold-out rows too; never use it as a positive signal.
             first=row[0].lower();st='unknown'
-            if re.search(r'已售罄|缺货|无货|sold\s*out|out of stock',first):st='out'
-            elif not re.search(r'unavailable|not available|无货|暂无库存|暂不可用|库存紧张',first) and re.search(r'\bin stock\b|\bavailable\b|有货|库存充足',first):st='in'
+            from discovery import OUT_MARKER,PURCHASE_LABEL
+            if OUT_MARKER.search(first):st='out'
+            elif not re.search(r'unavailable|not available|无货|暂无库存|暂不可用|库存紧张',first) and re.search(r'\bin stock\b|\bavailable\b|有货|库存充足|立即购买|立即订购|order now|buy now',first):st='in'
             key='|'.join([name,region,price])
             out.append(({'id':'vmrack:public:'+hashlib.sha256(key.encode()).hexdigest()[:24],'merchant':'vmrack','pid':'','name':name,'region':region,'price':price,'specs':' / '.join([row[2]+' vCPU' if re.fullmatch(r'\d+',row[2]) else row[2],row[3]+' RAM',row[4]+' disk',row[6]]) if len(row)>=8 else ' / '.join(row[2:-2]),'kind':'unclassified','source':self.URL,'url':self.URL,'note':'公开定价表；不同区域或账期不自动合并。'},key,st))
         if not out:
@@ -1711,7 +1753,7 @@ class VMRack(Adapter):
         if not out:raise ValueError('VMRack public HTML contains no identified VPS table or card')
         return out
     def parse_cards(self,html):
-        from discovery import Tree,Node,stock_value,CHALLENGE
+        from discovery import Tree,Node,stock_value,CHALLENGE,card_stock,enabled_order
         from catalog_display import specs_for
         tree=Tree(html);root=tree.root
         if CHALLENGE.search(root.text()[:6000]):raise ValueError('challenge or maintenance page')
@@ -1732,8 +1774,7 @@ class VMRack(Adapter):
                     price=next(iter(prices));price=re.sub(r'\s+','',price)
                     region=location.group(0);key='|'.join([name,region,price])
                     signals={stock_value(x.text()) for x in parent.walk()};signals.discard('unknown')
-                    # Buy/Get Started buttons are not stock, even if enabled.
-                    st=next(iter(signals)) if len(signals)==1 else 'unknown'
+                    st=card_stock(parent,'vmrack',any(enabled_order(x) for x in parent.walk()))
                     item=dict(id='vmrack:public:'+hashlib.sha256(key.encode()).hexdigest()[:24],merchant='vmrack',pid='',name=name,region=region,price=price,specs=t,kind='regular',source='https://www.vmrack.net/zh-CN/vps',url='https://www.vmrack.net/zh-CN/vps',note='Official VPS product card; no stock inferred from purchase buttons.')
                     if key in out and out[key][2]!=st:conflicts.add(key)
                     out[key]=(item,key,st);break
