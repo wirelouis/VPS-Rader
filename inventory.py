@@ -963,13 +963,16 @@ class Engine:
                 if h['status']=='ok' and h['updated'] and now-h['updated']>budget:h['status']='stale'
                 h['reported_at']=h['updated'] or None
                 h['last_success_at']=h['last_success'] or None
+                if name=='whmcs.snapshot':
+                    # Coordinator health is not a successful SKU check.
+                    mode='coordinator';h['last_success_at']=None
                 h['interval_s']=interval if mode=='poll' else None
                 h['mode']=mode
                 h['schedule']=schedule
                 # Shared merchant snapshot timing is explicitly attributed.
                 h['schedule_scope']='worker' if name in schedules else 'parent' if schedule else None
                 if mode in ('stream','long_poll'):
-                    h['last_transport_ok_at']=h['last_success'] or None
+                    h['last_transport_ok_at']=max(h['last_success'] or 0,(schedule or {}).get('last_success_at') or 0) or None
                     h['last_success_at']=None
             counts={r['source']:r['n'] for r in c.execute("SELECT source,COUNT(*) n FROM observations WHERE observed+ttl>=? AND observed<=? AND status IN ('in','out') AND product NOT IN (SELECT product FROM product_lifecycle) GROUP BY source",(now,now+5))}
             mapping_count=c.execute('SELECT COUNT(*) FROM source_ids').fetchone()[0]
@@ -1662,7 +1665,7 @@ class WHMCS(Adapter):
         while not self.e.stop.is_set():
             with lock:current=list(reports.values())
             valid=sum(st=='ok' for st,_ in current)
-            self.e.health(self.name+'.snapshot','ok' if valid or not merchants else 'error' if current else 'starting',f'{valid}/{len(merchants)} 个商家补测队列正常；独立截止时间调度')
+            self.e.health(self.name+'.snapshot','ok' if valid else 'standby' if not merchants else 'error' if current else 'starting',f'{valid}/{len(merchants)} 个商家补测队列正常；独立截止时间调度')
             self.e.stop.wait(15)
     def snapshot(self,only_merchant=None):
         rows=self.e.products(merchant=only_merchant); merchants=set(self.e.config.get('whmcs_merchants',['buyvm','spartanhost','hostdare']))-AGGREGATE_STOCK_ONLY
