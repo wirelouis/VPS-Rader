@@ -1,0 +1,67 @@
+"""Regression tests for recovery of genuine merchant observations and dashboard state."""
+import json
+import unittest
+from dashboard_cache import DashboardSnapshot
+from inventory import whmcs_state
+from discovery import parse_catalog, stock_value, detail_state, nosla_rows, evoxt_rows
+from catalog_display import product_specs
+from app import product_gaps
+
+class GapRecoveryTests(unittest.TestCase):
+    def test_explicit_inventory_only(self):
+        for value, expected in [('46 Available','in'),('0 Available','out'),('0 可用','out'),('12 可订购','in'),('Order Now','unknown'),('特价限售20台','unknown')]:
+            self.assertEqual(stock_value(value),expected,value)
+        base='https://my.racknerd.com/cart.php'
+        html='<div><h3>1GB KVM VPS</h3><span>46 Available</span><p>1 vCPU</p><p>1 GB RAM</p><p>20 GB SSD</p><a href="/cart.php?a=add&pid=952">Order Now</a></div>'
+        rows,_=parse_catalog(html,base,'racknerd',{'my.racknerd.com'})
+        self.assertEqual(len(rows),1)
+        item,state=rows[0]
+        self.assertEqual(state,'in')
+        self.assertEqual(item['pid'],'952')
+        self.assertEqual(product_specs(item)['ram_mb'],1024)
+        rows,_=parse_catalog(html.replace('46 Available','Limited offer'),base,'racknerd',{'my.racknerd.com'})
+        self.assertEqual(rows[0][1],'unknown')
+
+    def test_whmcs_identity_on_redirect(self):
+        h={'my.racknerd.com'}
+        requested='https://my.racknerd.com/cart.php?a=add&pid=952'
+        final='https://my.racknerd.com/cart.php?a=confproduct&i=0'
+        html='<h1>Configure Product</h1><h2>1GB KVM VPS</h2><form action="/cart.php?a=confproduct"></form>'
+        self.assertEqual(whmcs_state(html,final,'952',h,requested,'1GB KVM VPS'),'in')
+        self.assertEqual(whmcs_state(html,final,'952',h,requested,'Different VPS'),'unknown')
+        self.assertEqual(whmcs_state(html,final,'952',h),'unknown')
+        self.assertEqual(whmcs_state(html.replace('1GB KVM VPS','Captcha'),final,'952',h,requested,'Captcha'),'unknown')
+        self.assertEqual(detail_state(html,final,'racknerd','racknerd:952',h,requested,'1GB KVM VPS'),'in')
+
+    def test_evoxt_catalog_only(self):
+        table='<table><tr><th>Plan</th><th>CPU</th><th>RAM</th><th>Storage</th><th>Transfer</th><th>Price</th></tr><tr><td>VM-1</td><td>1 vCPU</td><td>1 GB</td><td>20 GB</td><td>1 TB</td><td>$5/mo</td></tr></table>'
+        rows=evoxt_rows('<h2>Standard</h2>'+table+'<h2>Premium Network</h2>'+table,'https://evoxt.com/pricing/')
+        self.assertEqual(len(rows),2)
+        self.assertNotEqual(rows[0][0]['id'],rows[1][0]['id'])
+        self.assertTrue(all(state=='unknown' for _,state in rows))
+
+    def test_nosla_group(self):
+        html='<div><h3>Starter VPS</h3><input name="package_id" value="123"><table><tr><td>CPU</td><td>2 vCPU</td></tr><tr><td>内存</td><td>2 GB</td></tr><tr><td>硬盘</td><td>40 GB</td></tr><tr><td>流量</td><td>1 TB</td></tr></table><span>已售罄</span></div>'
+        rows,_=nosla_rows(html,'https://ccp.nosla.cloud/order/main/packages/vps/?group_id=1',{'ccp.nosla.cloud'})
+        self.assertEqual(len(rows),1)
+        self.assertEqual(rows[0][0]['id'],'nosla:package:123')
+        self.assertEqual(rows[0][1],'out')
+        self.assertEqual(product_specs(rows[0][0])['ram_mb'],2048)
+
+    def test_spec_labels(self):
+        p={'specs':'CPU: 2 / 内存: 4 GB / 硬盘: 50 GB / 1 Gbps / 流量: 2,000 GB'}
+        s=product_specs(p)
+        self.assertEqual((s['cpu'],s['ram_mb'],s['disk_gb'],s['traffic_gb'],s['bandwidth_mbps']),(2,4096,50,2000,1000))
+
+    def test_snapshot_and_strict_diagnostics(self):
+        cache=DashboardSnapshot()
+        self.assertIsNone(cache.get())
+        payload={'products':[{'id':'a'}],'snapshot_at':123}
+        cache.publish(payload)
+        with self.assertRaises(ValueError):cache.publish({'products':None})
+        self.assertEqual(json.loads(cache.get()),payload)
+        rows=[{'id':'old','status':'unknown','kind':'historical'},{'id':'new','status':'unknown','kind':'regular'}]
+        gaps=product_gaps(rows)
+        self.assertEqual((gaps['pending_total'],gaps['pending_active'],gaps['pending_historical'],gaps['missing_specs_total']),(2,1,1,2))
+
+if __name__=='__main__':unittest.main()
