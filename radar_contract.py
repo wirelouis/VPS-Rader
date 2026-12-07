@@ -23,6 +23,7 @@ RULE_LABELS={'merchant':'商家','region':'地区','route':'线路','kind':'套�
              'min_disk':'硬盘至少（兼容 GB）','min_traffic':'流量至少（兼容 GB）','min_bandwidth':'带宽至少（Mbps）'}
 HEALTH_LABELS={'ok':'正常','error':'异常','disabled':'停用','starting':'连接中','standby':'待机','stale':'过期'}
 MODULE_LABELS={'snapshot':'库存快照','stream':'实时事件流','events':'事件补偿','details':'商品详情'}
+OPERATION_LABELS={'ok':'正常','degraded':'部分异常','error':'异常','starting':'连接中','idle':'未运行','disabled':'停用'}
 COVERAGE_LABELS={'live':'有效观测','low_frequency':'低频','catalogued':'仅目录','pending':'未接入','error':'异常','starting':'连接中','disabled':'停用'}
 REASON_LABELS={'identity_conflict':'商品身份冲突','offline':'上游离线','health_stale':'上游过期',
     'stale':'库存过期','future':'时间偏差','missing_time':'缺少时间','health_unknown':'上游状态未知',
@@ -166,7 +167,7 @@ def public_contract():
     return {'version':VERSION,'stock_labels':STOCK_LABELS,'kind_labels':KIND_LABELS,
             'cycle_months':CYCLE_MONTHS,'cycle_labels':CYCLE_LABELS,'resource_fields':RESOURCE_FIELDS,
             'rule_labels':RULE_LABELS,'health_labels':HEALTH_LABELS,'module_labels':MODULE_LABELS,
-            'coverage_labels':COVERAGE_LABELS,'reason_labels':REASON_LABELS,
+            'coverage_labels':COVERAGE_LABELS,'operation_labels':OPERATION_LABELS,'reason_labels':REASON_LABELS,
             'time_basis_labels':TIME_BASIS_LABELS,'sources':policy.public_sources(),
             'merchants':registry.public_merchants(),'countries':countries,'europe':sorted(cd.EUROPE),
             'region_aliases':region_dictionary(),'route_aliases':cd.ROUTE_ALIASES,

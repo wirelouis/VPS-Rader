@@ -70,6 +70,13 @@ def coverage(products, health, config):
         elif h and not active:monitor='disabled'
         elif rows:monitor='catalogued'
         else:monitor='pending' 
+        specific=[x for x in active if x['name'].endswith('.'+key) or x['name']==key+'.snapshot' or key=='dmit' and x['name']=='dmitpid.snapshot']
+        relevant=specific or active
+        if monitor=='disabled':operation='disabled'
+        elif any(x['status'] in ('error','stale') for x in relevant):operation='degraded' if any(x['status']=='ok' for x in relevant) else 'error'
+        elif any(x['status']=='ok' for x in relevant):operation='ok'
+        elif any(x['status']=='starting' for x in relevant):operation='starting'
+        else:operation='idle'
         if fast:status='live'
         elif slow:status='low_frequency'
         elif rows:status='catalogued'
@@ -77,7 +84,7 @@ def coverage(products, health, config):
         out.append(dict(id=key,name=entry['name'],target=key in REGISTRY,aggregate_reported=entry['aggregate'],adapter=entry['adapter'],
             official_pages=entry['pages'],products=stats['total'],in_stock=stats['in'],out_of_stock=stats['out'],fresh=stats['verified'],fast_fresh=stats['fast'],slow_fresh=stats['slow'],direct_fresh=len(direct),fallback_out=stats['fallback_out'],active_products=stats['active'],inventory_coverage=stats['coverage'],check_failed=sum(p.get('inventory_state')=='check_failed' for p in rows),stale=sum(p.get('inventory_state')=='stale' for p in rows),catalog_only=sum(p.get('inventory_state')=='unverified' for p in rows),
             special=sum(p.get('kind') in ('special','historical') for p in rows),with_pid=sum(bool(p.get('pid')) for p in rows),
-            sources=sorted(seen),state=status,monitor_state=monitor,checks=h))
+            sources=sorted(seen),state=status,monitor_state=monitor,operation_state=operation,last_stock_checked_at=max((p.get('stock_checked_at') or 0 for p in live),default=0) or None,checks=h))
     enabled=[x for x in out if x['target'] and x['monitor_state']!='disabled']
     enabled_ids={x['id'] for x in enabled};active_stats=stock_counts(p for p in products if p['merchant'] in enabled_ids)
     return {'target_merchants':len(REGISTRY),'enabled_merchants':len(enabled),'enabled_stock_counts':active_stats,'enabled_observed_merchants':sum(bool(x['fresh']) for x in enabled),'enabled_fast_merchants':sum(bool(x['fast_fresh']) for x in enabled),'catalogued_merchants':sum(bool(x['products']) for x in out if x['target']),
