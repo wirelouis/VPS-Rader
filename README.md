@@ -99,3 +99,9 @@ python tools/verify-running.py --require-merchants 58 --wait 600 --report verifi
 docker compose exec -T radar python tools/check-sources.py stockping kunai ppflight --http-evidence --events --report /tmp/radar-live.json
 docker compose exec -T radar cat /tmp/radar-live.json > radar-live.json
 ```
+
+### 1.0.1-rc.3
+
+生产校时后实测 47/58 商家、2273/2759 有效库存。SHLII 按维护策略退出，目标调整为 57 家；旧订阅可取消，历史不删除。新版使用单进程优先写入准入、时钟异常告警、PPFlight 临近过期强制重新请求。首页默认有货优先、收藏、筛选条件标签、每页数量、状态卡快捷过滤、从筛选跳转订阅、分组数据源及通知延迟和数据库指标。收藏保存在当前浏览器；不等于 Telegram 关注。现有配置仍保留 WHMCS_ENABLED=0；未验证官方库存不算实时覆盖。
+
+剩余商家：优先官方库存；如只需低频参考，可在允许的数据使用范围内启用 `BUHUOLE_ENABLED=1`（默认仍关闭；新配置仅 VMRack、Nosla、SpartanHost）。低频数据不参与即时补货通知或实时商家覆盖。网页订阅的测试通知返回 Telegram API 确认耗时；此值不同于实际补货延迟。

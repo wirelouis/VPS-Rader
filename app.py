@@ -5,7 +5,8 @@ from version import VERSION
 import features
 import subscriptions
 import registry
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
+from db_gate import WriteGate
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 ROOT=pathlib.Path(__file__).resolve().parent
 DB=os.getenv('DB_PATH',str(ROOT/'data'/'radar.db'))
@@ -15,14 +16,21 @@ TTL=max(INTERVAL*3,int(os.getenv('OBSERVATION_TTL','120')))
 TOKEN=os.getenv('TG_BOT_TOKEN','').strip(); BOT=os.getenv('TG_BOT_USERNAME','').lstrip('@')
 PORT=int(os.getenv('PORT','8080'))
 ENGINE=None
+WRITE_GATE=WriteGate()
 ALIASES={'bandwagonhost':'bwh','bandwagon':'bwh','搬瓦工':'bwh','bwg':'bwh','ppf':'ppflight','v.ps':'vps','绿云':'greencloud','greencloudvps':'greencloud','咸鱼云':'saltyfish','saltyfish':'saltyfish','vmrack':'vmrack','ppflight':'ppflight','vps.taxi':'vps.taxi','vpstaxi':'vps.taxi','qqpw':'qq.pw','sa.net':'sa.net','sanet':'sa.net','blossomhost':'blossom host','bugnet':'bug net','pittqiao':'pqs','akilecloud':'akile','nosla cloud':'nosla','spartan host':'spartanhost','ovhcloud':'ovh','zgo cloud':'zgovps','zgo':'zgovps','akko':'akkocloud','blossom':'blossom host','bugpw':'bug net','clouds666':'666clouds','flawless':'flawlessnode','highend':'highendnetwork','novix':'novixlink','salty':'saltyfish','zoro':'zorocloud'}
 
 @contextmanager
-def db():
- c=sqlite3.connect(DB,timeout=15); c.row_factory=sqlite3.Row
- try:
-  with c:yield c
- finally:c.close()
+def db(write=False,priority=False):
+ with WRITE_GATE.enter(priority) if write else nullcontext():
+  c=sqlite3.connect(DB,timeout=30);c.row_factory=sqlite3.Row
+  try:
+   with c:
+    if write:c.execute('BEGIN IMMEDIATE')
+    yield c
+  except sqlite3.OperationalError as ex:
+   if 'locked' in str(ex).lower() or 'busy' in str(ex).lower():WRITE_GATE.failed()
+   raise
+  finally:c.close()
 
 def init():
  global ENGINE
@@ -40,7 +48,7 @@ def http_json(url,data=None,timeout=15):
  with urllib.request.urlopen(urllib.request.Request(url,data=data,headers=headers),timeout=timeout) as r: return json.load(r)
 
 def meta(key,val):
- with db() as c:c.execute('INSERT INTO meta VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value',(key,str(val)))
+ with db(write=True) as c:c.execute('INSERT INTO meta VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value',(key,str(val)))
 
 def merchant(v):
  if isinstance(v,dict):v=v.get('slug') or v.get('id') or v.get('name')
@@ -134,7 +142,7 @@ def normalize(r):
  rid=scalar(pick(r,'id','key','product_id','productId','pid'))
  if not m and ':' in rid:m=merchant(rid.split(':',1)[0])
  name=scalar(pick(r,'name','model','title','product_name','productName','plan'))
- if not m or not rid or not name:return None
+ if not m or m in registry.RETIRED or not rid or not name:return None
  pid=scalar(pick(r,'pid'))
  if not pid and m=='ppflight':pid=ppf_public_pid(rid,name)
  if not pid and ':' in rid and merchant(rid.split(':',1)[0])==m and rid.split(':',1)[1].isdigit():pid=rid.split(':',1)[1]
@@ -195,7 +203,7 @@ def resolve(token):
  return next((r for r in products() if (alias and r['id']==alias[0]) or token_for(r['id'])==token),None)
 
 def add_sub(chat,key):
- with db() as c:c.execute('INSERT OR IGNORE INTO subs VALUES(?,?)',(chat,key))
+ with db(write=True) as c:c.execute('INSERT OR IGNORE INTO subs VALUES(?,?)',(chat,key))
 
 def chat_allowed(chat):
  ids=os.getenv('TG_ALLOWED_CHAT_IDS','').strip()
@@ -209,23 +217,23 @@ def handle(update):
   tg('answerCallbackQuery',{'callback_query_id':cb['id']})
   op,_,tok=data.partition(':')
   if op=='ruleoff' and tok.isdigit():
-   with db() as c:n=c.execute('DELETE FROM rules WHERE id=? AND chat=?',(int(tok),chat['id'])).rowcount
+   with db(write=True) as c:n=c.execute('DELETE FROM rules WHERE id=? AND chat=?',(int(tok),chat['id'])).rowcount
    return send(chat['id'],'已取消条件订阅。' if n else '未找到该条件订阅。')
   r=resolve(tok)
   if not r:return send(chat['id'],'商品不存在。')
   if op=='sub':add_sub(chat['id'],r['id']);send(chat['id'],'已订阅 '+r['name']+('\n该商品尚无有效库存观测，订阅暂不能保证收到补货通知。' if r.get('status')=='unknown' else ''))
   elif op=='unsub':
-   with db() as c:c.execute('DELETE FROM subs WHERE chat=? AND product=?',(chat['id'],r['id']))
+   with db(write=True) as c:c.execute('DELETE FROM subs WHERE chat=? AND product=?',(chat['id'],r['id']))
    send(chat['id'],'已取消 '+r['name'])
   return
  msg=update.get('message',{});chat=msg.get('chat',{});text=msg.get('text','').strip()
  if chat.get('type')!='private' or not text or not chat_allowed(chat.get('id')):return
  cid=chat['id'];cmd,_,arg=text.partition(' ');cmd=cmd.split('@')[0];arg=arg.strip()
  if cmd=='/web':
-  with db() as c:code=subscriptions.create_pair(c,cid)
+  with db(write=True) as c:code=subscriptions.create_pair(c,cid)
   return send(cid,'网页订阅管理：打开你自己的 VPS Radar 网页，选择「订阅管理」，粘贴以下一次性配对码。5 分钟内有效，不要转发。\n\n'+code)
  if cmd=='/webstop':
-  with db() as c:subscriptions.revoke(c,cid)
+  with db(write=True) as c:subscriptions.revoke(c,cid)
   return send(cid,'网页会话已撤销。现有订阅保留。')
  if cmd=='/start':
   if arg.startswith('sub_'):
@@ -241,7 +249,7 @@ def handle(update):
   if not arg:return send(cid,'组合条件订阅（所有条件同时满足，| 表示任选其一）：\n/watch merchant=dmit keyword=MALIBU|CORONA\n/watch merchant=ppflight region=us keyword=LIFT\n/watch currency=USD cycle=year max_price=50 keyword=KVM\n仅使用近期来源报价匹配价格，不使用历史参考价。')
   try:
    rule=features.parse_rule(arg,merchant)
-   with db() as c: rid=features.add_rule(c,cid,rule)
+   with db(write=True) as c: rid=features.add_rule(c,cid,rule)
   except ValueError as e:return send(cid,str(e))
   return send(cid,'已添加条件订阅 #'+str(rid)+'\n'+features.rule_text(rule))
  if cmd=='/rules':
@@ -253,7 +261,7 @@ def handle(update):
   return
  if cmd=='/unwatch':
   if not arg.isdigit():return send(cid,'使用 /unwatch 编号 删除条件订阅。')
-  with db() as c:n=c.execute('DELETE FROM rules WHERE id=? AND chat=?',(int(arg),cid)).rowcount
+  with db(write=True) as c:n=c.execute('DELETE FROM rules WHERE id=? AND chat=?',(int(arg),cid)).rowcount
   return send(cid,'已取消条件订阅。' if n else '未找到该条件订阅。')
  if cmd=='/merchants':
   return send(cid,'商家标识：\n'+' · '.join(sorted(registry.REGISTRY)))
@@ -265,7 +273,7 @@ def handle(update):
    page=rows[start:start+20];send(cid,f'单品订阅 {start+1}–{start+len(page)} / {len(rows)}，点击取消：',[[{'text':('取消 '+r['name'])[:60],'callback_data':'unsub:'+token_for(r['id'])}] for r in page])
   return
  if cmd=='/stop':
-  with db() as c:subscriptions.revoke(c,cid); c.execute('DELETE FROM subs WHERE chat=?',(cid,));c.execute('DELETE FROM rules WHERE chat=?',(cid,));c.execute("UPDATE outbox SET sent=1,delivery_state='cancelled',finished_at=? WHERE chat=? AND sent=0",(int(time.time()),cid))
+  with db(write=True) as c:subscriptions.revoke(c,cid); c.execute('DELETE FROM subs WHERE chat=?',(cid,));c.execute('DELETE FROM rules WHERE chat=?',(cid,));c.execute("UPDATE outbox SET sent=1,delivery_state='cancelled',finished_at=? WHERE chat=? AND sent=0",(int(time.time()),cid))
   return send(cid,'已取消全部订阅。')
  send(cid,'使用 /search 搜索套餐，或 /subscriptions 管理订阅。')
 
@@ -284,7 +292,7 @@ def bot_loop():
 
 def outbox_once():
  ttl=max(30,int(os.getenv('NOTIFICATION_TTL','120')))
- with db() as c:
+ with db(write=True,priority=True) as c:
   c.execute("UPDATE outbox SET sent=1,delivery_state='expired',finished_at=? WHERE sent=0 AND event IN (SELECT id FROM events WHERE ts<?)",(int(time.time()),int(time.time())-ttl))
   rows=c.execute('SELECT o.*, e.product, e.ts, e.source FROM outbox o JOIN events e ON e.id=o.event WHERE o.sent=0 AND o.next_try<=? ORDER BY o.event LIMIT 30',(int(time.time()),)).fetchall()
  for r in rows:
@@ -309,13 +317,13 @@ def outbox_once():
     meta('tg_delivery_status',error)
     permanent=isinstance(e,TelegramError) and e.code in (400,403,404)
     delay=max(min(2**min(r['attempts']+1,6),60),getattr(e,'retry',0))
-    with db() as c:
+    with db(write=True,priority=True) as c:
      c.execute('UPDATE outbox SET attempts=attempts+1,next_try=?,sent=?,delivery_state=?,finished_at=?,last_error=? WHERE event=? AND chat=?',(now+delay,int(permanent),'permanent_error' if permanent else 'pending',now if permanent else 0,error,r['event'],r['chat']))
      if isinstance(e,TelegramError) and e.code==429:c.execute('UPDATE outbox SET next_try=MAX(next_try,?) WHERE sent=0',(now+delay,))
     if isinstance(e,TelegramError) and e.code==429:return
     continue
   finished_ms=int(time.time()*1000)
-  with db() as c:c.execute('UPDATE outbox SET sent=1,delivery_state=?,finished_at=?,delivered_at_ms=? WHERE event=? AND chat=?',(outcome,finished_ms//1000,finished_ms if outcome=='delivered' else 0,r['event'],r['chat']))
+  with db(write=True,priority=True) as c:c.execute('UPDATE outbox SET sent=1,delivery_state=?,finished_at=?,delivered_at_ms=? WHERE event=? AND chat=?',(outcome,finished_ms//1000,finished_ms if outcome=='delivered' else 0,r['event'],r['chat']))
 
 def delivery_status():
  with db() as c:
@@ -352,7 +360,7 @@ class Handler(BaseHTTPRequestHandler):
    if not isinstance(obj,dict):raise ValueError('请求格式无效。')
    if path=='/api/session':
     if not TOKEN:return self.respond({'error':'Telegram 尚未配置。'},status=503)
-    with db() as c:result=subscriptions.exchange(c,obj.get('code'))
+    with db(write=True) as c:result=subscriptions.exchange(c,obj.get('code'))
     if not result:return self.respond({'error':'配对码无效、已过期或已使用。'},status=401)
     return self.respond(result)
    if not TOKEN:return self.respond({'error':'Telegram 尚未配置。'},status=503)
@@ -364,17 +372,17 @@ class Handler(BaseHTTPRequestHandler):
    if action=='list':
     with db() as c:return self.respond(subscriptions.list_for(c,chat))
    if action=='logout':
-    with db() as c:subscriptions.revoke(c,chat)
+    with db(write=True) as c:subscriptions.revoke(c,chat)
     return self.respond({'ok':True})
    if action in ('preview','save'):
     rule=subscriptions.parse_fields(obj.get('filters'),merchant)
     if action=='preview':
      rows=products()
      with db() as c:return self.respond(subscriptions.preview(c,rows,rule))
-    with db() as c:subscriptions.save_rule(c,chat,rule,obj)
+    with db(write=True) as c:subscriptions.save_rule(c,chat,rule,obj)
    elif action in ('toggle','remove'):
     rid=subscriptions.rule_id(obj)
-    with db() as c:
+    with db(write=True) as c:
      if action=='toggle':
       if type(obj.get('enabled')) is not bool:raise ValueError('启停状态无效。')
       count=c.execute('UPDATE rules SET enabled=? WHERE id=? AND chat=?',(int(obj['enabled']),rid,chat)).rowcount
@@ -383,22 +391,29 @@ class Handler(BaseHTTPRequestHandler):
    elif action in ('follow','unfollow'):
     key=obj.get('product')
     if not isinstance(key,str) or not 0<len(key)<=500:raise ValueError('商品标识无效。')
-    with db() as c:
+    with db(write=True) as c:
      if action=='follow':
+      if key.split(':',1)[0] in registry.RETIRED:raise ValueError('该商家已停止监控。')
       if not c.execute('SELECT 1 FROM products WHERE id=?',(key,)).fetchone():raise ValueError('商品不存在。')
       if c.execute('SELECT COUNT(*) FROM subs WHERE chat=?',(chat,)).fetchone()[0]>=1000:raise ValueError('单品订阅最多 1000 条。')
       c.execute('INSERT OR IGNORE INTO subs VALUES(?,?)',(chat,key))
      else:c.execute('DELETE FROM subs WHERE chat=? AND product=?',(chat,key))
    elif action=='test':
     if not TOKEN:return self.respond({'error':'Telegram 尚未配置。'},status=503)
-    with db() as c:allowed=subscriptions.reserve_test(c,chat)
+    with db(write=True) as c:allowed=subscriptions.reserve_test(c,chat)
     if not allowed:return self.respond({'error':'测试通知间隔至少 60 秒。'},status=429)
-    try:send(chat,'VPS Radar · 测试通知\n这是你主动发起的测试，不是实际补货。')
-    except Exception:return self.respond({'error':'Telegram 投递失败，请检查机器人配置。'},status=502)
-    return self.respond({'ok':True})
+    try:
+     started=time.monotonic();result=send(chat,'VPS Radar · 测试通知\n这是你主动发起的测试，不是实际补货。')
+     if not isinstance(result,dict) or type(result.get('message_id')) is not int or result.get('chat',{}).get('id')!=chat:raise ValueError('unconfirmed Telegram response')
+     latency_ms=round((time.monotonic()-started)*1000)
+    except Exception:return self.respond({'error':'Telegram 投递未确认，请检查机器人配置。'},status=502)
+    return self.respond({'ok':True,'transport_ms':latency_ms,'mode':'test_transport_only'})
    else:raise ValueError('未知操作。')
    with db() as c:return self.respond(subscriptions.list_for(c,chat))
   except (ValueError,TypeError,UnicodeError) as e:return self.respond({'error':str(e)[:180]},status=400)
+  except sqlite3.OperationalError as ex:
+   if 'locked' in str(ex).lower() or 'busy' in str(ex).lower():return self.respond({'error':'数据库繁忙，请稍后重试。'},status=503)
+   raise
   except (TimeoutError,OSError):return self.respond({'error':'请求超时，请重试。'},status=408)
  def do_GET(self):
   path=urllib.parse.urlsplit(self.path).path
@@ -409,7 +424,7 @@ class Handler(BaseHTTPRequestHandler):
    rows=products()
    for r in rows:r['subscribe_url']='https://t.me/'+BOT+'?start=sub_'+token_for(r['id']) if BOT and re.fullmatch(r'[A-Za-z0-9_]+',BOT) else ''
    if path in ('/api/dashboard','/api/summary'):
-    health=dict(ENGINE.status(rows),delivery=delivery_status())
+    health=dict(ENGINE.status(rows),delivery=delivery_status(),database=WRITE_GATE.stats(),clock=ENGINE.clock_status())
     result={'version':VERSION,'health':health,'coverage':registry.coverage(rows,health['sources'],ENGINE.config)}
     if path=='/api/dashboard':result['products']=rows
     return self.respond(result)
@@ -422,8 +437,8 @@ class Handler(BaseHTTPRequestHandler):
    def safe_check(h):
     return {k:h[k] for k in ('name','status','last_success','failures','detail')}
    checks=[safe_check(h) for h in health['sources'] if h['name'].split('.')[0] in prefixes]
-   return self.respond({'version':VERSION,'server_time':int(time.time()),'coverage':{k:v for k,v in cov.items() if k!='merchants'},'sources':checks,'inventory_states':health['inventory_states'],'runtime':ENGINE.diagnostics(),'merchants':[{k:m[k] for k in ('id','name','products','fresh','fast_fresh','direct_fresh','monitor_state','sources','catalog_only','check_failed','stale')} for m in cov['merchants']]})
-  if path=='/api/status':return self.respond(dict(ENGINE.status(),delivery=delivery_status()))
+   return self.respond({'version':VERSION,'server_time':int(time.time()),'coverage':{k:v for k,v in cov.items() if k!='merchants'},'sources':checks,'inventory_states':health['inventory_states'],'runtime':dict(ENGINE.diagnostics(),database=WRITE_GATE.stats(),clock=ENGINE.clock_status()),'merchants':[{k:m[k] for k in ('id','name','products','fresh','fast_fresh','direct_fresh','monitor_state','sources','catalog_only','check_failed','stale')} for m in cov['merchants']]})
+  if path=='/api/status':return self.respond(dict(ENGINE.status(),delivery=delivery_status(),database=WRITE_GATE.stats(),clock=ENGINE.clock_status()))
   if path=='/api/merchants':
    rows=products();return self.respond(registry.coverage(rows,ENGINE.status(rows)['sources'],ENGINE.config))
   if path=='/api/history':

@@ -2,7 +2,7 @@
 import json,re,shlex,time
 import catalog_quality
 from decimal import Decimal,InvalidOperation
-from registry import REGISTRY
+from registry import REGISTRY, RETIRED
 
 RULE_KEYS={'merchant','keyword','region','kind','route','currency','cycle','max_price'}
 CYCLES={'month':'month','monthly':'month','mo':'month','月':'month','月付':'month','每月':'month','quarter':'quarter','quarterly':'quarter','季':'quarter','季付':'quarter','year':'year','yearly':'year','annual':'year','annually':'year','yr':'year','年':'year','年付':'year','每年':'year','半年':'halfyear','半年付':'halfyear','halfyear':'halfyear','semiannual':'halfyear','semiannually':'halfyear'}
@@ -108,7 +108,7 @@ def rule_text(rule):
 
 def match(rule,p):
     p=catalog_quality.normalize(p)
-    if catalog_quality.non_vps(p):return False
+    if p.get('merchant') in RETIRED or catalog_quality.non_vps(p):return False
     if 'region' in rule and not any(catalog_quality.region_matches(term,p) for term in rule['region']):return False
     for k in ('merchant','kind'):
         if k in rule and p.get(k) not in rule[k]:return False
@@ -139,7 +139,7 @@ def alert_quote(c,key,now,source):
     return row if row and price_fields(row['price']) else None
 
 def eligible_chats(c,p,now,source=None):
-    if catalog_quality.non_vps(p):return set()
+    if p.get('merchant') in RETIRED or catalog_quality.non_vps(p):return set()
     chats={r['chat'] for r in c.execute('SELECT chat FROM subs WHERE product=?',(p['id'],))}
     # Conditions are only checked against actual recently observed quotes, not historic reference prices.
     p=dict(p);q=alert_quote(c,p['id'],now,source)

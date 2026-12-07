@@ -13,7 +13,7 @@ def main():
         server=app.ThreadingHTTPServer(('127.0.0.1',0),app.Handler);threading.Thread(target=server.serve_forever,daemon=True).start()
         base='http://127.0.0.1:'+str(server.server_port)
         try:
-            with patch.object(app,'http_json',return_value={'ok':True,'result':{}}) as transport, sync_playwright() as pw:
+            with patch.object(app,'http_json',side_effect=lambda url,params,**kw:{'ok':True,'result':{'message_id':123,'chat':{'id':params['chat_id']}}}) as transport, sync_playwright() as pw:
                 browser=pw.chromium.launch(headless=True)
                 for width,height in [(1440,900),(390,844)]:
                     with app.db() as c:code=subscriptions.create_pair(c,width)

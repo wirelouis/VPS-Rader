@@ -41,3 +41,5 @@ Verify actual schema, pagination, merchant health, IDs, event cursor and observa
 `python tools/check-sources.py stockping kunai ppflight --http-evidence --events --report /tmp/radar-live.json` 运行隔离的联网诊断，包含结构化 `runtime.transport`、`runtime.contracts` 和商家失败原因。`/api/diagnostics` 提供正在运行的实例的相同维度，不含凭据、配置 URL 或用户订阅。
 
 `python tools/compare-production.py --before export.csv --after export-new.csv --report comparison.json` 比较两次真实导出；`quality_pass` 仅代表 ID 和明确库存字段一致，不代表库存覆盖已经达标。
+
+rc.3: `Remaining merchant evidence` 保存各商家只读库存验证报告，包括 403 和缺少信号；`Live inventory acceptance` 对开发分支也运行五分钟联网采样。`verify-telegram.py --send-test --chat-id <你的已授权聊天ID>` 明确测试实际 Telegram API 并记录隔离模拟事件延迟，需用户主动授权，不能替代真实补货事件验证。

@@ -220,8 +220,7 @@ class OfficialStore(Adapter):
                         self.category_seen.add(g);self.category_queue.append(g)
                         if g not in seen:pages.append(g)
                 now=int(time.time());ttl=max(self.e.ttl,self.interval*2);ts=direct_time(headers,now,ttl)
-                with self.e.core.db() as c:
-                    c.execute('BEGIN IMMEDIATE')
+                with self.e.core.db(write=True) as c:
                     for item,state in rows:
                         total+=1
                         # A stale or absent stock signal only updates the catalogue. It never alerts.
@@ -274,14 +273,13 @@ class OVH(Adapter):
                         if key in seen:raise ValueError('duplicate OVH plan/location/OS variant')
                         seen.add(key);item=dict(id=key,merchant='ovh',name=f'{name} · {osname.title()}',pid='',region=region,price='',specs=code,traffic='',kind='regular',source=self.DOC,url='https://www.ovhcloud.com/en/vps/',note='OVH France subsidiary; stock is OS/location-specific; no price inferred.')
                         items.append((item,uid,st))
-            with self.e.core.db() as c:
-                c.execute('BEGIN IMMEDIATE')
+            with self.e.core.db(write=True) as c:
                 for item,uid,st in items:
                     total+=1;count+=int(st!='unknown' and ts is not None)
                     self.e.ingest(c,self.name,item,uid,st if ts is not None else 'unknown',ts,now,ttl=ttl,record_quote=True)
                     all_seen.add(self.e.identity(c,self.name,item,uid))
         if not self.e.stop.is_set():
-            with self.e.core.db() as c:self.e.reconcile_snapshot(c,self.name,all_seen,requested)
+            with self.e.core.db(write=True) as c:self.e.reconcile_snapshot(c,self.name,all_seen,requested)
         if not count:raise ValueError(f'{total} OVH variants imported, no recognized fresh stock')
         return f'{count}/{total} 型号 × 机房 × 系统组合具备有效库存（法国站）'
 
@@ -316,12 +314,12 @@ def detail_state(html,url,merchant,expected_key,hosts):
 class ProductDetails(Adapter):
     """Read public product configuration pages for providers with documented explicit messages."""
     def __init__(self,e,merchant):
-        super().__init__(e,'detail',env_int('DETAIL_INTERVAL',180,120));self.merchant=merchant;self.hosts=hosts_for(merchant);self.health_name='details.'+merchant;self.gap=env_int('DISCOVERY_GAP',10,6);self.index=0
+        super().__init__(e,'detail',env_int('DETAIL_INTERVAL',180,120));self.merchant=merchant;self.hosts=hosts_for(merchant);self.health_name='details.'+merchant;self.gap=env_int('DISCOVERY_GAP',10,6);self.index=0;self.last_valid=0
     def loop(self):
         delay=self.interval
         while not self.e.stop.is_set():
             try:
-                self.e.health(self.health_name,'ok',self.snapshot());delay=self.interval
+                detail=self.snapshot();self.e.health(self.health_name,'ok' if self.last_valid else 'standby',detail);delay=self.interval
             except Exception as ex:
                 self.e.health(self.health_name,'error',f'{type(ex).__name__}: {ex}');delay=max(self.interval,min(delay*2,3600),getattr(ex,'retry',0))
             self.e.stop.wait(delay)
@@ -338,8 +336,19 @@ class ProductDetails(Adapter):
                 by_link[link[0]].append((r,link[2],link[0]))
         candidates=[items[0] for items in by_link.values() if len(items)==1]
         conflicts=sum(len(items)>1 for items in by_link.values())
-        if not candidates:return f'等待唯一官方商品地址；{conflicts} 个身份冲突'
-        n=min(len(candidates),env_int('DETAIL_MAX_PRODUCTS',12,1));start=self.index%len(candidates);selected=(candidates+candidates)[start:start+n];self.index+=n;valid=0;attempted=0;errors=[]
+        if not candidates:
+            self.last_valid=0
+            return f'等待唯一官方商品地址；{conflicts} 个身份冲突'
+        # Keep a watched, unverified SKU near the front, without starving the
+        # round-robin scan. A merchant with no live coverage gets a bounded
+        # initial set instead of spending the entire interval on one sweep.
+        with self.e.core.db() as c:watched={r[0] for r in c.execute('SELECT DISTINCT product FROM subs')}
+        n=min(len(candidates),env_int('DETAIL_MAX_PRODUCTS',12,1))
+        if self.merchant in ('lisahost','spartanhost','racknerd','rfchost','pqs'):n=min(n,4)
+        start=self.index%len(candidates);selected=(candidates+candidates)[start:start+n];self.index+=n
+        preferred=next((x for x in (candidates+candidates)[start:start+len(candidates)] if x[0]['id'] in watched and x[0]['status']=='unknown'),None)
+        if preferred and preferred not in selected and n>1:selected=[preferred]+selected[:-1]
+        valid=0;attempted=0;errors=[]
         for r,url,expected_key in selected:
             if attempted and self.e.stop.wait(self.gap):break
             attempted+=1
@@ -347,13 +356,13 @@ class ProductDetails(Adapter):
                 code,h,body,final=self.e.merchant_get(self.merchant,url,{'Accept':'text/html','Cache-Control':'no-cache'},timeout=20,allowed_hosts=self.hosts)
                 st=detail_state(body.decode('utf-8',errors='replace'),final,self.merchant,expected_key,self.hosts) if code==200 else 'unknown'
                 now=int(time.time());ttl=max(self.e.ttl,self.interval*2);ts=direct_time(h,now,ttl)
-                with self.e.core.db() as c:
-                    c.execute('BEGIN IMMEDIATE')
+                with self.e.core.db(write=True) as c:
                     self.e.ingest(c,self.name,r,r['id'],st if ts is not None else 'unknown',ts,now,ttl=ttl)
                 valid+=int(st!='unknown' and ts is not None)
             except Exception as ex:
                 errors.append(ex)
                 if getattr(ex,'retry',0):raise
+        self.last_valid=valid
         if not valid:
             if errors and len(errors)==attempted:raise errors[-1]
             raise ValueError(f'{attempted} detail pages; no explicit product stock signal; {len(errors)} errors')
@@ -407,8 +416,7 @@ class CustomJSON(Adapter):
             url=field('url');url=self.e.core.clean_url(url) if allowed_url(url,self.hosts) else ''
             item=dict(id=key,merchant=self.merchant,pid='',name=name[:200],region=field('region'),price=field('price'),specs=field('specs'),traffic=field('traffic'),route=field('route'),kind='unclassified',source=self.url,url=url,note='Operator-reviewed public JSON mapping; separate source identity.')
             items.append((item,uid,st,ts))
-        with self.e.core.db() as c:
-            c.execute('BEGIN IMMEDIATE')
+        with self.e.core.db(write=True) as c:
             for item,uid,st,ts in items:self.e.ingest(c,self.name,item,self.merchant+':'+uid,st,ts,now,ttl=ttl,record_quote=True)
         valid=sum(st!='unknown' for _,_,st,_ in items)
         if not valid:raise ValueError(f'{len(items)} catalogue rows; no validated stock timestamps or states')

@@ -39,7 +39,7 @@ def verify(chat=None, send_test=False):
             app.send=test_send
             app.outbox_once()
             with app.db() as c:status=c.execute('SELECT delivery_state FROM outbox').fetchone()[0]
-            report.update(queue_created=queued,delivery_state=status,message_sent=bool(sent),transport_seconds=round(time.monotonic()-started,3))
+            report.update(queue_created=queued,delivery_state=status,message_sent=bool(sent),transport_seconds=round(time.monotonic()-started,3),latency=app.delivery_status()['latency'])
             if status!='delivered' or len(sent)!=1:raise ValueError('outbox delivery was not confirmed')
             report['message_id']=sent[0];report['passed']=True
     except Exception as exc:
