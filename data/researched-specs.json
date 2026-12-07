@@ -2151,6 +2151,493 @@
       "source": "https://www.nodeseek.com/post-834031-1",
       "reviewed_on": "2026-12-07",
       "level": "merchant_reference"
+    },
+    "spartanhost:official:04077155e62679c64738e650": {
+      "name": "32768MB SEAKVM AS9929-CMIN2",
+      "fields": {
+        "cpu": 8,
+        "ram_mb": 32768,
+        "disk_gb": 800,
+        "port_mbps": 1000,
+        "traffic_gb": 16384,
+        "disk_type": "NVMe"
+      },
+      "source": "https://billing.spartanhost.net/store/cmin2-premium-kvm-vps-seattle",
+      "level": "official_reference",
+      "reviewed_on": "2026-12-07",
+      "required_url": "https://billing.spartanhost.net/store/cmin2-premium-kvm-vps-seattle/32768mb-seakvm-cmin2",
+      "note": "Port is outbound AS9929-CMIN2; inbound 10000 Mbps."
+    },
+    "spartanhost:official:49dfc884007ac190d2479842": {
+      "name": "4096MB SEAKVM AS9929-CMIN2",
+      "fields": {
+        "cpu": 4,
+        "ram_mb": 4096,
+        "disk_gb": 100,
+        "port_mbps": 200,
+        "traffic_gb": 2048,
+        "disk_type": "NVMe"
+      },
+      "source": "https://billing.spartanhost.net/store/cmin2-premium-kvm-vps-seattle",
+      "level": "official_reference",
+      "reviewed_on": "2026-12-07",
+      "required_url": "https://billing.spartanhost.net/store/cmin2-premium-kvm-vps-seattle/4096mb-seakvm-cmin2",
+      "note": "Port is outbound AS9929-CMIN2; inbound 10000 Mbps."
+    },
+    "spartanhost:official:50bf51994278ed1ebf8e4fef": {
+      "name": "20480MB SEAKVM AS9929-CMIN2",
+      "fields": {
+        "cpu": 6,
+        "ram_mb": 20480,
+        "disk_gb": 500,
+        "port_mbps": 1000,
+        "traffic_gb": 10240,
+        "disk_type": "NVMe"
+      },
+      "source": "https://billing.spartanhost.net/store/cmin2-premium-kvm-vps-seattle",
+      "level": "official_reference",
+      "reviewed_on": "2026-12-07",
+      "required_url": "https://billing.spartanhost.net/store/cmin2-premium-kvm-vps-seattle/20480mb-seakvm-cmin2",
+      "note": "Port is outbound AS9929-CMIN2; inbound 10000 Mbps."
+    },
+    "spartanhost:official:6ac088683b8444ac3eafd097": {
+      "name": "24576MB SEAKVM AS9929-CMIN2",
+      "fields": {
+        "cpu": 7,
+        "ram_mb": 24576,
+        "disk_gb": 600,
+        "port_mbps": 1000,
+        "traffic_gb": 12288,
+        "disk_type": "NVMe"
+      },
+      "source": "https://billing.spartanhost.net/store/cmin2-premium-kvm-vps-seattle",
+      "level": "official_reference",
+      "reviewed_on": "2026-12-07",
+      "required_url": "https://billing.spartanhost.net/store/cmin2-premium-kvm-vps-seattle/24576mb-seakvm-cmin2",
+      "note": "Port is outbound AS9929-CMIN2; inbound 10000 Mbps."
+    },
+    "spartanhost:official:3330d78e9a79e119b029a718": {
+      "name": "DAL",
+      "fields": {
+        "cpu": 6,
+        "ram_mb": 16384,
+        "disk_gb": 400,
+        "port_mbps": 10000,
+        "traffic_gb": 17408,
+        "disk_type": "NVMe"
+      },
+      "source": "https://billing.spartanhost.net/store/dallas-premium-vps",
+      "level": "official_reference",
+      "reviewed_on": "2026-12-07",
+      "required_url": "https://billing.spartanhost.net/store/dallas-premium-vps/16384mb-dalkvm"
+    },
+    "spartanhost:official:3b120a5772192c3b1c91d7be": {
+      "name": "20480mb DALKVM",
+      "fields": {
+        "cpu": 6,
+        "ram_mb": 20480,
+        "disk_gb": 500,
+        "port_mbps": 10000,
+        "traffic_gb": 21504,
+        "disk_type": "NVMe"
+      },
+      "source": "https://billing.spartanhost.net/store/dallas-premium-vps",
+      "level": "official_reference",
+      "reviewed_on": "2026-12-07",
+      "required_url": "https://billing.spartanhost.net/store/dallas-premium-vps/20480mb-dalkvm"
+    },
+    "spartanhost:official:aecadff24c277c78a5adf452": {
+      "name": "DAL",
+      "fields": {
+        "cpu": 5,
+        "ram_mb": 10240,
+        "disk_gb": 250,
+        "port_mbps": 10000,
+        "traffic_gb": 11264,
+        "disk_type": "NVMe"
+      },
+      "source": "https://billing.spartanhost.net/store/dallas-premium-vps",
+      "level": "official_reference",
+      "reviewed_on": "2026-12-07",
+      "required_url": "https://billing.spartanhost.net/store/dallas-premium-vps/10240mb-dalkvm"
+    },
+    "spartanhost:official:c3bc100c4c012877743411ed": {
+      "name": "DAL",
+      "fields": {
+        "cpu": 7,
+        "ram_mb": 24576,
+        "disk_gb": 600,
+        "port_mbps": 10000,
+        "traffic_gb": 25600,
+        "disk_type": "NVMe"
+      },
+      "source": "https://billing.spartanhost.net/store/dallas-premium-vps",
+      "level": "official_reference",
+      "reviewed_on": "2026-12-07",
+      "required_url": "https://billing.spartanhost.net/store/dallas-premium-vps/24576mb-dalkvm"
+    },
+    "spartanhost:official:f4dd97f6952c8c9a30af642a": {
+      "name": "DAL",
+      "fields": {
+        "cpu": 8,
+        "ram_mb": 32768,
+        "disk_gb": 800,
+        "port_mbps": 10000,
+        "traffic_gb": 33792,
+        "disk_type": "NVMe"
+      },
+      "source": "https://billing.spartanhost.net/store/dallas-premium-vps",
+      "level": "official_reference",
+      "reviewed_on": "2026-12-07",
+      "required_url": "https://billing.spartanhost.net/store/dallas-premium-vps/32768mb-dalkvm"
+    },
+    "spartanhost:official:9bfd51ef78ca5aa26ef27657": {
+      "name": "4096MB SEAKVM",
+      "fields": {
+        "cpu": 4,
+        "ram_mb": 4096,
+        "disk_gb": 100,
+        "port_mbps": 10000,
+        "traffic_gb": 5120,
+        "disk_type": "NVMe"
+      },
+      "source": "https://billing.spartanhost.net/store/ddos-protected-ssd-premium-kvm-vps-seattle",
+      "level": "official_reference",
+      "reviewed_on": "2026-12-07",
+      "required_url": "https://billing.spartanhost.net/store/ddos-protected-ssd-premium-kvm-vps-seattle/4096mb-seakvm"
+    },
+    "spartanhost:official:56db53e98462392d0e243c0c": {
+      "name": "SEA",
+      "fields": {
+        "cpu": 5,
+        "ram_mb": 10240,
+        "disk_gb": 250,
+        "port_mbps": 10000,
+        "traffic_gb": 11264,
+        "disk_type": "NVMe"
+      },
+      "source": "https://billing.spartanhost.net/store/ddos-protected-ssd-premium-kvm-vps-seattle",
+      "level": "official_reference",
+      "reviewed_on": "2026-12-07",
+      "required_url": "https://billing.spartanhost.net/store/ddos-protected-ssd-premium-kvm-vps-seattle/10240mb-seakvm"
+    },
+    "spartanhost:official:a37090a3a220b73747e013cb": {
+      "name": "SEA",
+      "fields": {
+        "cpu": 6,
+        "ram_mb": 16384,
+        "disk_gb": 400,
+        "port_mbps": 10000,
+        "traffic_gb": 17408,
+        "disk_type": "NVMe"
+      },
+      "source": "https://billing.spartanhost.net/store/ddos-protected-ssd-premium-kvm-vps-seattle",
+      "level": "official_reference",
+      "reviewed_on": "2026-12-07",
+      "required_url": "https://billing.spartanhost.net/store/ddos-protected-ssd-premium-kvm-vps-seattle/16384mb-seakvm"
+    },
+    "spartanhost:official:b21ee5c8968b404d6a883be2": {
+      "name": "SEA",
+      "fields": {
+        "cpu": 5,
+        "ram_mb": 8192,
+        "disk_gb": 200,
+        "port_mbps": 10000,
+        "traffic_gb": 9216,
+        "disk_type": "NVMe"
+      },
+      "source": "https://billing.spartanhost.net/store/ddos-protected-ssd-premium-kvm-vps-seattle",
+      "level": "official_reference",
+      "reviewed_on": "2026-12-07",
+      "required_url": "https://billing.spartanhost.net/store/ddos-protected-ssd-premium-kvm-vps-seattle/8192mb-seakvm"
+    },
+    "spartanhost:official:d7df5e1aa5988a47706da8f2": {
+      "name": "SEA",
+      "fields": {
+        "cpu": 4,
+        "ram_mb": 6144,
+        "disk_gb": 150,
+        "port_mbps": 10000,
+        "traffic_gb": 7168,
+        "disk_type": "NVMe"
+      },
+      "source": "https://billing.spartanhost.net/store/ddos-protected-ssd-premium-kvm-vps-seattle",
+      "level": "official_reference",
+      "reviewed_on": "2026-12-07",
+      "required_url": "https://billing.spartanhost.net/store/ddos-protected-ssd-premium-kvm-vps-seattle/6144mb-seakvm"
+    },
+    "spartanhost:official:e07ffaae1fc065085fff50c1": {
+      "name": "SEA",
+      "fields": {
+        "cpu": 8,
+        "ram_mb": 32768,
+        "disk_gb": 800,
+        "port_mbps": 10000,
+        "traffic_gb": 33792,
+        "disk_type": "NVMe"
+      },
+      "source": "https://billing.spartanhost.net/store/ddos-protected-ssd-premium-kvm-vps-seattle",
+      "level": "official_reference",
+      "reviewed_on": "2026-12-07",
+      "required_url": "https://billing.spartanhost.net/store/ddos-protected-ssd-premium-kvm-vps-seattle/32768mb-seakvm"
+    },
+    "spartanhost:official:f1c4037571413aa93437c6c6": {
+      "name": "ASH",
+      "fields": {
+        "cpu": 8,
+        "ram_mb": 32768,
+        "disk_gb": 800,
+        "port_mbps": 10000,
+        "traffic_gb": 33792,
+        "disk_type": "NVMe"
+      },
+      "source": "https://billing.spartanhost.net/store/ddos-protected-ssd-premium-kvm-vps-ashburn",
+      "level": "official_reference",
+      "reviewed_on": "2026-12-07",
+      "required_url": "https://billing.spartanhost.net/store/ddos-protected-ssd-premium-kvm-vps-ashburn/32768mb-ashkvm"
+    },
+    "spartanhost:official:c3107b653211ec566ec1e2c0": {
+      "name": "10000GB KVM",
+      "fields": {
+        "cpu": 4,
+        "ram_mb": 4096,
+        "disk_gb": 10000,
+        "port_mbps": 10000,
+        "traffic_gb": 30720,
+        "disk_type": "HDD"
+      },
+      "source": "https://billing.spartanhost.net/store/storage-kvm-vps-dallas",
+      "level": "official_reference",
+      "reviewed_on": "2026-12-07",
+      "required_url": "https://billing.spartanhost.net/store/storage-kvm-vps-dallas/10000gb"
+    },
+    "spartanhost:official:fc5ef9c349a63016f52d1854": {
+      "name": "1000GB KVM -20gb SSD root",
+      "fields": {
+        "cpu": 1,
+        "ram_mb": 1024,
+        "port_mbps": 10000,
+        "traffic_gb": 3072
+      },
+      "source": "https://billing.spartanhost.net/store/storage-kvm-vps-dallas",
+      "level": "official_reference",
+      "reviewed_on": "2026-12-07",
+      "required_url": "https://billing.spartanhost.net/store/storage-kvm-vps-dallas/1000gb-kvm-20gb-ssd-root",
+      "note": "Separate 20GB SSD root and 1000GB data disk; retain raw disk evidence."
+    },
+    "radonet:29": {
+      "name": "NURO Dynamic Dedicated",
+      "fields": {
+        "traffic_unlimited": true
+      },
+      "source": "https://radonet.co.uk/index.php/store/japan-yokohama-nuro-biz-vps",
+      "level": "official_reference",
+      "reviewed_on": "2026-12-07"
+    },
+    "radonet:42": {
+      "name": "Starlink Dedicated Package",
+      "fields": {
+        "traffic_gb": 20480
+      },
+      "source": "https://radonet.co.uk/index.php/store/japan-yokohama-starlink-vps",
+      "level": "official_reference",
+      "reviewed_on": "2026-12-07"
+    },
+    "dmit:218": {
+      "name": "LAX.EB.CORONA",
+      "fields": {
+        "port_mbps": 2000
+      },
+      "source": "https://www.nodeseek.com/post-552393-1",
+      "level": "community_reference",
+      "reviewed_on": "2026-12-07"
+    },
+    "dmit:183": {
+      "name": "LAX.Pro.WEE",
+      "fields": {
+        "port_mbps": 500
+      },
+      "source": "https://www.nodeseek.com/post-552393-1",
+      "level": "community_reference",
+      "reviewed_on": "2026-12-07"
+    },
+    "dmit:archive:lax.eb.fontana": {
+      "name": "LAX.EB.FONTANA",
+      "fields": {
+        "port_mbps": 4000
+      },
+      "source": "https://www.nodeseek.com/post-552393-1",
+      "level": "community_reference",
+      "reviewed_on": "2026-12-07"
+    },
+    "dmit:archive:lax.eb.intro": {
+      "name": "LAX.EB.INTRO",
+      "fields": {
+        "port_mbps": 1000
+      },
+      "source": "https://www.nodeseek.com/post-552393-1",
+      "level": "community_reference",
+      "reviewed_on": "2026-12-07"
+    },
+    "dmit:archive:lax.pro.irvine": {
+      "name": "LAX.Pro.Irvine",
+      "fields": {
+        "port_mbps": 5000
+      },
+      "source": "https://www.nodeseek.com/post-552393-1",
+      "level": "community_reference",
+      "reviewed_on": "2026-12-07"
+    },
+    "dmit:archive:hkg.eb.weev2": {
+      "name": "HKG.EB.WEEv2",
+      "fields": {
+        "cpu": 1,
+        "ram_mb": 1024,
+        "disk_gb": 20,
+        "port_mbps": 500,
+        "traffic_gb": 450,
+        "disk_type": "NVMe"
+      },
+      "source": "https://www.nodeseek.com/post-227463-1",
+      "level": "community_reference",
+      "reviewed_on": "2026-12-07"
+    },
+    "dmit:archive:tyo.eb.wee": {
+      "name": "TYO.EB.WEE",
+      "fields": {
+        "cpu": 1,
+        "ram_mb": 1024,
+        "disk_gb": 20,
+        "port_mbps": 500,
+        "traffic_gb": 450,
+        "disk_type": "NVMe"
+      },
+      "source": "https://www.nodeseek.com/post-549326-1",
+      "level": "community_reference",
+      "reviewed_on": "2026-12-07"
+    },
+    "dmit:archive:hkg.pro.victoria": {
+      "name": "HKG.Pro.Victoria",
+      "fields": {
+        "cpu": 1,
+        "ram_mb": 2048,
+        "disk_gb": 60,
+        "port_mbps": 500
+      },
+      "source": "https://www.nodeseek.com/post-552393-1",
+      "level": "community_reference",
+      "reviewed_on": "2026-12-07",
+      "note": "Transfer allowance differs between public historical reports; omit quota."
+    },
+    "dmit:179": {
+      "name": "TYO.Pro.Shinawaga",
+      "fields": {
+        "cpu": 1,
+        "ram_mb": 2048
+      },
+      "source": "https://www.nodeseek.com/post-552393-1",
+      "level": "community_reference",
+      "reviewed_on": "2026-12-07",
+      "note": "Different historical variants report differing disks and ports; retain unknowns."
+    },
+    "vmrack:archive:l3.vps.1c1g.base-($35/year)": {
+      "name": "L3.VPS.1C1G.Base ($35/year)",
+      "fields": {
+        "port_mbps": 500
+      },
+      "source": "https://www.nodeseek.com/post-662702-1",
+      "level": "community_reference",
+      "reviewed_on": "2026-12-07"
+    },
+    "vmrack:archive:l3.vps.1c2g.base": {
+      "name": "L3.VPS.1C2G.Base",
+      "fields": {
+        "port_mbps": 500
+      },
+      "source": "https://www.nodeseek.com/post-662702-1",
+      "level": "community_reference",
+      "reviewed_on": "2026-12-07"
+    },
+    "vmrack:archive:l3.vps.2c2g.base": {
+      "name": "L3.VPS.2C2G.Base",
+      "fields": {
+        "port_mbps": 500
+      },
+      "source": "https://www.nodeseek.com/post-811052-1",
+      "level": "community_reference",
+      "reviewed_on": "2026-12-07"
+    },
+    "vmrack:archive:l3.vps.2c4g.base": {
+      "name": "L3.VPS.2C4G.Base",
+      "fields": {
+        "port_mbps": 500
+      },
+      "source": "https://www.nodeseek.com/post-811052-1",
+      "level": "community_reference",
+      "reviewed_on": "2026-12-07"
+    },
+    "vmrack:archive:l3.vps.4c4g.plus": {
+      "name": "L3.VPS.4C4G.Plus",
+      "fields": {
+        "port_mbps": 1000
+      },
+      "source": "https://www.nodeseek.com/post-695952-1",
+      "level": "community_reference",
+      "reviewed_on": "2026-12-07"
+    },
+    "vmrack:archive:l3.vps.4c8g.plus": {
+      "name": "L3.VPS.4C8G.Plus",
+      "fields": {
+        "port_mbps": 1000
+      },
+      "source": "https://www.nodeseek.com/post-695952-1",
+      "level": "community_reference",
+      "reviewed_on": "2026-12-07"
+    },
+    "bwh:142": {
+      "name": "FREEDOM PLAN",
+      "fields": {
+        "port_mbps": 2500
+      },
+      "source": "https://www.banwago.net/5707.html",
+      "level": "community_reference",
+      "reviewed_on": "2026-12-07"
+    },
+    "datawave:upstream:datawave:50:32": {
+      "name": "日本G1 JP STD 1T",
+      "fields": {
+        "cpu": 1,
+        "ram_mb": 512,
+        "disk_gb": 10,
+        "port_mbps": 2000
+      },
+      "source": "https://www.nodeseek.com/post-799130-1",
+      "level": "community_reference",
+      "reviewed_on": "2026-12-07"
+    },
+    "datawave:upstream:datawave:50:33": {
+      "name": "日本G1 JP STD 2T",
+      "fields": {
+        "cpu": 1,
+        "ram_mb": 1024,
+        "disk_gb": 10,
+        "port_mbps": 5000
+      },
+      "source": "https://www.nodeseek.com/post-799130-1",
+      "level": "community_reference",
+      "reviewed_on": "2026-12-07"
+    },
+    "datawave:upstream:datawave:57:108": {
+      "name": "美国 A1 LAX Premium 1T",
+      "fields": {
+        "cpu": 1,
+        "ram_mb": 1024,
+        "disk_gb": 10,
+        "port_mbps": 1000
+      },
+      "source": "https://www.nodeseek.com/post-909399-1",
+      "level": "community_reference",
+      "reviewed_on": "2026-12-07"
     }
   }
 }

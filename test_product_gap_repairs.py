@@ -95,7 +95,10 @@ class GapRepairs(unittest.TestCase):
         from catalog_display import product_specs
         p={'merchant':'ovh','id':'ovh:official:example','region':'SG','specs':'vps-2027-model3'}
         self.assertEqual(product_specs(p)['traffic_gb'],1024)
-        self.assertIsNone(product_specs(dict(p,specs='vps-2025-model3'))['traffic_gb'])
+        self.assertEqual(product_specs(dict(p,specs='vps-2025-model3'))['traffic_gb'],3072)
+        self.assertEqual(product_specs(dict(p,specs='vps-2025-model6',region='AU'))['traffic_gb'],4096)
+        self.assertIsNone(product_specs(dict(p,specs='vps-2025-model7'))['traffic_gb'])
+        self.assertIsNone(product_specs(dict(p,specs='vps-2025-model3',region='FR'))['traffic_gb'])
         self.assertIsNone(product_specs(dict(p,region='FR'))['traffic_gb'])
 
 
@@ -239,3 +242,18 @@ class GapRepairs(unittest.TestCase):
         ]:
             s=catalog_display.product_specs({'id':key,'merchant':key.split(':')[0],'name':name})
             self.assertEqual((s['cpu'],s['ram_mb'],s['disk_gb'],s['traffic_gb'],s['bandwidth_mbps']),(cpu,ram,disk,traffic,1000))
+
+    def test_spartan_explicit_primary_port_and_guarded_reference(self):
+        p={'merchant':'spartanhost','id':'spartanhost:official:demo','specs':'4 CPU vCores / 4096MB DDR5 RAM / 100GB Raid NVMe SSD Storage / 2TB bandwidth @ 200Mb/s AS9929-CMIN2 out and 10Gb/s in (speed limited to 1Mb/s after allocation used) / 20Gb/s TCP DDoS Protection'}
+        s=catalog_display.product_specs(p)
+        self.assertEqual((s['cpu'],s['ram_mb'],s['disk_gb'],s['traffic_gb'],s['bandwidth_mbps']),(4,4096,100,2048,200))
+        self.assertIsNone(catalog_display.product_specs(dict(p,spec_structured={'port_mbps':300}))['bandwidth_mbps'])
+        key='spartanhost:official:49dfc884007ac190d2479842'
+        ref=catalog_display.RESEARCHED_SPECS[key]
+        row={'id':key,'merchant':'spartanhost','name':ref['name'],'url':ref['required_url']}
+        s=catalog_display.product_specs(row)
+        self.assertEqual((s['cpu'],s['ram_mb'],s['disk_gb'],s['traffic_gb'],s['bandwidth_mbps']),(4,4096,100,2048,200))
+        self.assertIsNone(catalog_display.product_specs(dict(row,url=ref['required_url']+'-other'))['cpu'])
+        self.assertIsNone(catalog_display.product_specs(dict(row,name='Different plan'))['cpu'])
+        self.assertIsNone(catalog_display.product_specs(dict(row,specs='2 vCPU'))['ram_mb'])
+

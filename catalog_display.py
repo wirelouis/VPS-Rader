@@ -473,7 +473,9 @@ def spec_reference(p):
     ref=RESEARCHED_SPECS.get(key)
     if ref and key.split(':',1)[0]==merchant and clean(p.get('name')).casefold()==clean(ref.get('name')).casefold():
         pid=str(p.get('pid') or '')
-        if not re.fullmatch(r'[^:]+:\d+',key) or pid in ('',key.split(':',1)[1]):
+        required=ref.get('required_url')
+        exact_url=not required or (clean_product_url(str(p.get('url') or p.get('product_url') or ''),merchant).rstrip('/')==required.rstrip('/'))
+        if exact_url and (not re.fullmatch(r'[^:]+:\d+',key) or pid in ('',key.split(':',1)[1])):
             return structured_spec(ref.get('fields')),ref.get('source','')
     if p.get('kind')=='historical' or ':archive:' in str(p.get('id') or ''):
         return {},''
@@ -484,6 +486,11 @@ def spec_reference(p):
             # Full-speed monthly quota (thereafter rate-limited), not a hard cap.
             site={'SG':'en-sg','AU':'en-au','YNM':'en-in'}[region]
             return {'traffic_gb':(500,1024,1024,3072)[int(match[1])-1]},f'https://www.ovhcloud.com/{site}/vps/'
+        # The retired six-model 2026 range has a different APAC fair-use
+        # allowance; match its exact catalogue code, never the current range.
+        legacy=re.fullmatch(r'vps-2025-model([1-6])',clean(p.get('specs')))
+        if legacy and region in ('SG','AU','YNM'):
+            return {'traffic_gb':(1024,1024,3072,3072,4096,4096)[int(legacy[1])-1]},'https://www.ovhcloud.com/asia/vps/unmetered-vps/'
     if merchant!='hostdare':
         return {},''
     name=clean(p.get('name')).upper()
@@ -518,6 +525,18 @@ def product_specs(p, *, include_reference=True):
             for k,v in positional.items():
                 if v is not None and result[k] is None and (k not in typed or typed[k]==v):
                     result[k]=v
+
+    # SpartanHost cards include DDoS capacity and post-quota throttling.
+    # Select the explicitly advertised transfer port, not other speed tokens.
+    if p.get('merchant')=='spartanhost' and result['bandwidth_mbps'] is None:
+        primary=re.compile(SIZE+r'\s+(?:bandwidth|transfer)\s*@\s*'+BW.pattern,re.I)
+        rates=[]
+        for hit in primary.finditer(clean(p.get('specs'))):
+            rate=num(hit[3],1000000)
+            if rate is not None:rates.append(rate*(1000 if hit[4][0].lower()=='g' else 1))
+        port=unique(rates)
+        if port is not None:
+            result['bandwidth_mbps']=port
 
     for k in ('cpu','ram_mb','disk_gb','traffic_gb','disk_type','bandwidth_mbps'):
         v=typed.get('port_mbps' if k=='bandwidth_mbps' else k)
