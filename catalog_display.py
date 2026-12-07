@@ -448,7 +448,7 @@ def explicit_spec_fields(pairs):
 def structured_spec(raw):
     if not isinstance(raw,dict):return {}
     out={}
-    for k,maximum in (('cpu',1024),('ram_mb',1024**3),('disk_gb',1024**4),('port_mbps',1000000),('traffic_gb',1024**4)):
+    for k,maximum in (('cpu',1024),('ram_mb',1024**3),('disk_gb',1024**4),('port_mbps',1000000),('bandwidth_in_mbps',1000000),('bandwidth_out_mbps',1000000),('traffic_gb',1024**4)):
         v=raw.get(k)
         if not isinstance(v,(int,float)) or isinstance(v,bool):continue
         v=num(v,maximum)
@@ -614,6 +614,11 @@ def product_specs(p, *, include_reference=True):
         raw_specs=clean(p.get('specs'))
         if BW.fullmatch(raw_traffic) and not any(pattern.search(raw_specs) for pattern in (TRAFFIC,TRAFFIC_FIRST,AFTER_AT)):
             result['traffic_unlimited']=True
+    for key in ('bandwidth_in_mbps','bandwidth_out_mbps'):
+        if key in typed:result[key]=typed[key]
+    if result.get('bandwidth_in_mbps') is not None and result.get('bandwidth_out_mbps') is not None:
+        if result['bandwidth_in_mbps']!=result['bandwidth_out_mbps']:
+            result['bandwidth_mbps']=None
     return result
 
 try:BRAND_DOMAINS=json.loads((Path(__file__).resolve().parent/'data'/'brand-domains.json').read_text())
