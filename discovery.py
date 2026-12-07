@@ -64,6 +64,9 @@ def category_url(url, label, hosts):
     p=urllib.parse.urlsplit(url);q=dict(urllib.parse.parse_qsl(p.query));route=q.get('rp','') or p.path
     if re.fullmatch(r'(?:/billing)?/store/[a-zA-Z0-9_/-]+/?',route):
         return urllib.parse.urlunsplit(('https',p.netloc,p.path,urllib.parse.urlencode({'rp':route}),'') ) if q.get('rp') else urllib.parse.urlunsplit(('https',p.netloc,route,'',''))
+    if p.hostname=='ccp.nosla.cloud' and re.fullmatch(r'/order/main/(?:packages|index)/[A-Za-z0-9_-]+/?',p.path) and not q.get('package_id') and not q.get('pricing_id'):
+        if q.get('group_id') and not q['group_id'].isdigit():return ''
+        return urllib.parse.urlunsplit(('https',p.netloc,p.path,urllib.parse.urlencode({'group_id':q['group_id']}) if q.get('group_id') else '',''))
     if p.hostname=='account.lightlayer.net' and (q.get('cmd')=='cart' or any(k.startswith('/cart/') for k in q)) and not q.get('action') and not q.get('id'):
         return urllib.parse.urlunsplit(('https',p.netloc,p.path,p.query,''))
     if p.path.endswith('/cart.php') and q.get('gid','').isdigit() and 'pid' not in q and 'a' not in q:
@@ -87,6 +90,9 @@ def product_link(url, m, hosts):
         known=REGISTRY[m].get('product_aliases',{}).get(path)
         if known and p.hostname=='billing.spartanhost.net':return m+':'+known,known,u
         return m+':official:'+digest(path),'',u
+    if m=='nosla' and p.hostname=='ccp.nosla.cloud' and re.fullmatch(r'/order/main/packages/[A-Za-z0-9_-]+/?',p.path) and q.get('group_id','').isdigit() and q.get('package_id','').isdigit():
+        pid=q['package_id'];u=urllib.parse.urlunsplit(('https',p.netloc,p.path,urllib.parse.urlencode({'group_id':q['group_id'],'package_id':pid}),''))
+        return m+':package:'+pid,'',u
     if m=='lightlayer' and p.hostname=='account.lightlayer.net' and q.get('cmd')=='cart' and q.get('action')=='add' and q.get('id','').isdigit():
         pid=q['id'];u='https://account.lightlayer.net/?'+urllib.parse.urlencode({'cmd':'cart','action':'add','id':pid})
         return m+':'+pid,pid,u
@@ -200,6 +206,96 @@ def parse_catalog(html,base,merchant,hosts,allow_stock=True):
         links[key]=(item,st)
     return list(links.values()),sorted(groups)
 
+def table_cells(table):
+    return [[x.text() for x in tr.children if isinstance(x,Node) and x.tag in ('td','th')] for tr in table.walk() if tr.tag=='tr']
+
+def evoxt_rows(html,base):
+    """The official pricing table publishes three series, not live availability."""
+    tree=Tree(html)
+    if CHALLENGE.search(tree.root.text()[:6000]):raise ValueError('challenge')
+    section='';result=[];seen=set()
+    tiers={'standard':'Standard','premium network':'Premium Network','premium plus network':'Premium Plus Network'}
+    for n in tree.root.walk():
+        if n.tag in ('h2','h3','h4'):
+            title=n.text().strip().casefold()
+            if title in tiers:section=tiers[title]
+        if n.tag!='table' or not section:continue
+        rows=table_cells(n)
+        if not rows or len(rows[0])<6:continue
+        header=[x.casefold() for x in rows[0]]
+        if header[:4]!=['plan','cpu','ram','storage'] or 'transfer' not in header[4] or 'price' not in header:continue
+        pi=header.index('price')
+        for row in rows[1:]:
+            if len(row)<=pi or not re.fullmatch(r'(?:EV)?VM-\d+(?:\.\d+)?',row[0],re.I) or not PRICE.search(row[pi]):continue
+            name=section+' '+row[0];key='evoxt:official:'+digest(section+'|'+row[0].upper())
+            if key in seen:raise ValueError('duplicate EVOXT plan/tier')
+            seen.add(key)
+            item=dict(id=key,merchant='evoxt',pid='',name=name,region='',price=row[pi],
+                      specs=' / '.join([row[1],row[2]+' RAM',row[3]+' storage']),traffic=row[4]+' / month',
+                      route='',kind='regular',source=base,url=base,note='Official pricing only; region-specific capacity is not published here.')
+            result.append((item,'unknown'))
+    return result
+
+def nosla_rows(html,base,hosts):
+    """Read Blesta package groups; exact package IDs where present, otherwise
+    a unique product name scoped to its published group. Never submit forms."""
+    tree=Tree(html);nodes=list(tree.root.walk())
+    if CHALLENGE.search(tree.root.text()[:6000]):raise ValueError('challenge')
+    u=urllib.parse.urlsplit(base);q=dict(urllib.parse.parse_qsl(u.query));groups=set()
+    for n in nodes:
+        if n.tag!='a' or not n.attrs.get('href'):continue
+        url=urllib.parse.urljoin(base,n.attrs['href']);v=urllib.parse.urlsplit(url);pq=dict(urllib.parse.parse_qsl(v.query))
+        if allowed_url(url,hosts) and re.fullmatch(r'/order/main/(?:packages|index)/[A-Za-z0-9_-]+/?',v.path) and not pq.get('package_id') and not pq.get('pricing_id'):
+            if not pq.get('group_id') or pq['group_id'].isdigit():
+                groups.add(urllib.parse.urlunsplit(('https',v.netloc,v.path,urllib.parse.urlencode({'group_id':pq['group_id']}) if pq.get('group_id') else '','')))
+    if not re.fullmatch(r'/order/main/packages/[A-Za-z0-9_-]+/?',u.path) or not q.get('group_id','').isdigit():return [],sorted(groups)
+    rows={};conflicts=set()
+    for n in nodes:
+        if n.tag not in ('h2','h3','h4','h5'):continue
+        name=n.text().strip()
+        if not name or len(name)>160:continue
+        card=n.parent;selected=None
+        for _ in range(7):
+            if not card or card.tag in ('body','html',''):break
+            headings=[x for x in card.walk() if x.tag==n.tag and x.text()]
+            if len(headings)>1:break
+            tables=[x for x in card.walk() if x.tag=='table']
+            fields=[]
+            for table in tables:
+                for r in table_cells(table):
+                    if len(r)==2 and r[0] in ('处理器','處理器','CPU','内存','內存','硬盘','硬碟','带宽','頻寬','流量','位置','地区','地區'):fields.append(r)
+            keys={r[0] for r in fields}
+            if keys.intersection(('处理器','處理器','CPU')) and keys.intersection(('内存','內存')) and keys.intersection(('硬盘','硬碟')):
+                selected=(card,fields);break
+            card=card.parent
+        if not selected:continue
+        card,fields=selected
+        package_ids=set()
+        for x in card.walk():
+            a=x.attrs
+            if str(a.get('data-package-id') or '').isdigit():package_ids.add(a['data-package-id'])
+            if x.tag=='input' and a.get('name')=='package_id' and str(a.get('value') or '').isdigit():package_ids.add(a['value'])
+            if x.tag=='a' and a.get('href'):
+                link=product_link(urllib.parse.urljoin(base,a['href']),'nosla',hosts)
+                if link:package_ids.add(link[0].rsplit(':',1)[-1])
+        if len(package_ids)>1:continue
+        pkg=next(iter(package_ids),'')
+        # A source-local name is scoped to this exact group and never merged
+        # with another group or an archive. Only one unique name may exist.
+        key='nosla:package:'+pkg if pkg else 'nosla:official:'+digest(u.path.rstrip('/')+'|'+q['group_id']+'|'+name)
+        if key in rows:conflicts.add(key);continue
+        signals={stock_value(x.text()) for x in card.walk() if x.tag not in ('table','tr','td') and x.text().casefold()!='available'}
+        signals.discard('unknown')
+        st=next(iter(signals)) if len(signals)==1 else 'unknown'
+        vals=dict(fields)
+        specs=' / '.join(k+': '+v for k,v in fields if k not in ('位置','地区','地區','流量','带宽','頻寬'))
+        traffic=' / '.join(v for k,v in fields if k in ('流量','带宽','頻寬'))
+        url=urllib.parse.urlunsplit(('https',u.netloc,u.path,urllib.parse.urlencode({'group_id':q['group_id'],**({'package_id':pkg} if pkg else {})}),''))
+        # Billing option prices are not a single canonical price when several cycles exist.
+        item=dict(id=key,merchant='nosla',pid='',name=name,region=vals.get('位置') or vals.get('地区') or vals.get('地區') or '',price='',specs=specs,traffic=traffic,kind='unclassified',source=base,url=url,note='Official Blesta package group; explicit package-level stock signal only.')
+        rows[key]=(item,st)
+    return [v for k,v in rows.items() if k not in conflicts],sorted(groups)
+
 def matrix_rows(html,base):
     tree=Tree(html);result=[];section=''
     if CHALLENGE.search(tree.root.text()[:6000]):raise ValueError('challenge')
@@ -218,16 +314,18 @@ def matrix_rows(html,base):
 class OfficialStore(Adapter):
     """One independent worker per merchant. Catalogue and live coverage reported separately."""
     def __init__(self,e,merchant):
-        super().__init__(e,'official',env_int('DISCOVERY_INTERVAL',300,180));self.merchant=merchant;self.entry=REGISTRY[merchant];self.hosts=hosts_for(merchant);self.gap=env_int('DISCOVERY_GAP',10,6);self.limit=env_int('DISCOVERY_MAX_PAGES',12,1);self.health_name='official.'+merchant
+        super().__init__(e,'official',env_int('DISCOVERY_INTERVAL',300,180));self.merchant=merchant;self.entry=REGISTRY[merchant];self.hosts=hosts_for(merchant);self.gap=env_int('DISCOVERY_GAP',10,6);self.limit=max(env_int('DISCOVERY_MAX_PAGES',12,1),24 if merchant in ('lisahost','racknerd','rfchost','lightlayer','nosla') else 12);self.health_name='official.'+merchant
         self.category_queue=deque();self.category_seen=set();self.last_valid=0
     def loop(self):
         delay=self.interval
         while not self.e.stop.is_set():
+            started=time.monotonic()
             try:
                 detail=self.snapshot();self.e.health(self.health_name,'ok' if self.last_valid else 'standby',detail);delay=self.interval
+                self.e.stop.wait(max(0,delay-(time.monotonic()-started)))
             except Exception as ex:
                 self.e.health(self.health_name,'error',f'{type(ex).__name__}: {ex}');delay=max(self.interval,min(delay*2,3600),getattr(ex,'retry',0))
-            self.e.stop.wait(delay)
+                self.e.stop.wait(delay)
     def snapshot(self):
         seeds=list(self.entry['pages']);pages=deque(seeds)
         # Rotate discovered categories over sweeps instead of scanning hundreds of URLs at once.
@@ -248,7 +346,9 @@ class OfficialStore(Adapter):
                 if headers.get('Content-Type') and 'html' not in headers['Content-Type'].lower():raise ValueError('not HTML')
                 html=body.decode('utf-8',errors='replace')
                 if self.entry['adapter']=='table':rows=matrix_rows(html,final);groups=[]
-                else:rows,groups=parse_catalog(html,final,self.merchant,self.hosts,allow_stock=self.entry['adapter']=='whmcs' or self.merchant=='digitalvirt')
+                elif self.merchant=='evoxt':rows=evoxt_rows(html,final);groups=[]
+                elif self.merchant=='nosla':rows,groups=nosla_rows(html,final,self.hosts)
+                else:rows,groups=parse_catalog(html,final,self.merchant,self.hosts,allow_stock=self.entry['adapter']=='whmcs' or self.merchant in ('digitalvirt','lightlayer'))
                 for g in groups:
                     if g not in self.category_seen and len(self.category_seen)<500:
                         self.category_seen.add(g);self.category_queue.append(g)
