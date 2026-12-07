@@ -1,6 +1,6 @@
 services:
   radar:
-    image: ${RADAR_IMAGE:-ghcr.io/wirelouis/vps-rader:preview-e9944213ac87769111ca38fb765372ba2afcb7b8}
+    image: ${RADAR_IMAGE:-ghcr.io/wirelouis/vps-rader:latest}
     restart: unless-stopped
     init: true
     security_opt:

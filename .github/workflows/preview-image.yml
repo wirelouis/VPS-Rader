@@ -7,7 +7,12 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+  actions: read
   packages: write
+# Serialize tag promotion so an older build cannot overwrite a newer image.
+concurrency:
+  group: main-container-publication
+  cancel-in-progress: false
 jobs:
   preview:
     if: (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.head_repository.full_name == github.repository)
@@ -18,33 +23,87 @@ jobs:
         with:
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
           persist-credentials: false
+      - name: Select the current, regression-tested main revision
+        id: gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          SHA="$(git rev-parse HEAD)"
+          HEAD="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)"
+          if [ "$SHA" != "$HEAD" ]; then
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+            echo "Skipping superseded revision $SHA (main is $HEAD)" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+            gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/test.yml/runs" -f branch=main -f event=push -f head_sha="$SHA" -f per_page=100 > /tmp/regression-runs.json
+            python -c 'import json,sys; rows=json.load(open("/tmp/regression-runs.json"))["workflow_runs"]; assert any(r["head_sha"]==sys.argv[1] and r["conclusion"]=="success" for r in rows), "Current main has no successful full regression run"' "$SHA"
+          fi
+          echo "publish=true" >> "$GITHUB_OUTPUT"
+          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-python@v5
+        if: steps.gate.outputs.publish == 'true'
         with:
           python-version: '3.12'
       - name: Regression tests (also required for manual builds)
+        if: steps.gate.outputs.publish == 'true'
         run: python -m unittest discover -v
       - name: Derive immutable preview tag
+        if: steps.gate.outputs.publish == 'true'
         id: image
         run: echo "tag=ghcr.io/${GITHUB_REPOSITORY,,}:preview-$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
       - uses: docker/setup-qemu-action@v3
+        if: steps.gate.outputs.publish == 'true'
         with:
           platforms: arm64
       - uses: docker/setup-buildx-action@v3
+        if: steps.gate.outputs.publish == 'true'
       - uses: docker/login-action@v3
+        if: steps.gate.outputs.publish == 'true'
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - uses: docker/build-push-action@v6
+        if: steps.gate.outputs.publish == 'true'
+        id: build
         with:
           context: .
           platforms: linux/amd64,linux/arm64
           push: true
           tags: ${{ steps.image.outputs.tag }}
-          labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
-      - name: Inspect pushed multi-platform manifest
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.revision=${{ steps.gate.outputs.sha }}
+      - name: Verify multi-platform manifest and promote current main to latest
+        if: steps.gate.outputs.publish == 'true'
         env:
-          IMAGE: ${{ steps.image.outputs.tag }}
+          GH_TOKEN: ${{ github.token }}
+          PREVIEW: ${{ steps.image.outputs.tag }}
+          DIGEST: ${{ steps.build.outputs.digest }}
+          SOURCE_SHA: ${{ steps.gate.outputs.sha }}
         run: |
-          docker buildx imagetools inspect "$IMAGE"
-          echo "Preview only (not a stable release): $IMAGE" >> "$GITHUB_STEP_SUMMARY"
+          set -euo pipefail
+          IMAGE="ghcr.io/${GITHUB_REPOSITORY,,}"
+          [[ "$DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]]
+          docker buildx imagetools inspect "$IMAGE@$DIGEST" --raw > /tmp/radar-manifest.json
+          python - <<'PY'
+          import json
+          m=json.load(open('/tmp/radar-manifest.json'))
+          platforms={(x.get('platform',{}).get('os'),x.get('platform',{}).get('architecture')) for x in m['manifests']}
+          assert {('linux','amd64'),('linux','arm64')} <= platforms, platforms
+          PY
+          docker buildx imagetools inspect "$PREVIEW" > /tmp/radar-preview.txt
+          grep -E "^Digest:[[:space:]]+$DIGEST[[:space:]]*$" /tmp/radar-preview.txt
+          HEAD="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)"
+          if [ "$SOURCE_SHA" != "$HEAD" ]; then
+            echo "Preview published, but latest promotion skipped: main advanced to $HEAD" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          docker buildx imagetools create --tag "$IMAGE:latest" "$IMAGE@$DIGEST"
+          docker buildx imagetools inspect "$IMAGE:latest" > /tmp/radar-latest.txt
+          cat /tmp/radar-latest.txt
+          grep -E "^Digest:[[:space:]]+$DIGEST[[:space:]]*$" /tmp/radar-latest.txt
+          echo "Published main $SOURCE_SHA: $IMAGE:latest ($DIGEST)" >> "$GITHUB_STEP_SUMMARY"
+          echo "Pinned rollback tag: $PREVIEW" >> "$GITHUB_STEP_SUMMARY"

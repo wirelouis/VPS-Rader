@@ -31,7 +31,7 @@ jobs:
           sed -E 's/^([A-Z_]+_ENABLED)=.*/\1=0/' .env.example > .env
           docker compose config --quiet
           docker compose -f compose.yaml config --quiet
-          test "$(docker compose -f compose.yaml config --images)" = "ghcr.io/wirelouis/vps-rader:preview-e9944213ac87769111ca38fb765372ba2afcb7b8"
+          test "$(docker compose -f compose.yaml config --images)" = "ghcr.io/wirelouis/vps-rader:latest"
           docker compose -f compose.release.yaml config --quiet
           RADAR_IMAGE=ghcr.io/wirelouis/vps-rader:preview-b637e6ed98533ccc0f88ff300a2fdc854ca8aca0 docker compose -f compose.yaml -f compose.image.yaml config --quiet
           docker compose up -d --build --wait --wait-timeout 90
