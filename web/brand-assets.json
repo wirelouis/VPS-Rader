@@ -49,7 +49,7 @@
       "origin": "official"
     },
     "bocchi": {
-      "error": "HTTPError"
+      "error": "HTTPError,UnidentifiedImageError"
     },
     "bug net": {
       "source": "https://bug.pw/storage/favicon.ico",
@@ -64,7 +64,10 @@
       "origin": "official"
     },
     "bwh": {
-      "error": "HTTPError"
+      "source": "https://bandwagonhost.com/templates/organicbandwagon/images/logo4.png",
+      "sha256": "34035589b6cd9d8efc6d15545ccdc556f74fefe48ef10809a30f405769697cd2",
+      "png": "iVBORw0KGgoAAAANSUhEUgAAADAAAAAwCAYAAABXAvmHAAAEDUlEQVR42u3UXUhbZxgH8Oe85z3n5BxjUo/VZNEa04htM+ZAN3DdRcdoUVlZr87NaFnpxb5cGWtv9gENiGPIWLduN7WzsHWl6+wGE4bNhaQwnZtDGZRojWhtE2P8SGo0vsn5yDnvrga7GOxiV4X3d/1/4H/zfwAYhmEYhmEYhmEYhnkscfm4sCjKWESCbfAGDLmeNwf+6yg3Js1TrPbVvZC98X8LDKeo3Jr/M/3r5G/nent7r83MTGcTidmB9vb2Ro/Hc75YLBLTLL2EkNii6/rHhcLWhM/n7wSAciaT8WDRoqFyWfyKRyQkCsqr459xU4eajS5SEpZLJk8wspEi2gHLFidyO7oU9MGLUsWpNc3isXvf1s7QSqEFeM9DrkJCj0ridrO6e5Tj0U6qIM+oYnm/10336Za4NpfC489GyCnL4sdXNoDsceMWRTBU7t7h31fUy+5AoP5QNpt9Mp1Ou1VVfZsQEh4d/fmbzs7DPre76haldG8mk5mcnBy/2dNzvBYAnovFYr3c+nVuXRAxEZCDizqfppSGqzzSH45RPlrUxQ1FsmsQohnMOYGSgZCkSBNUJ+1qA/YtP3S/IdLtk8T23PLwhbdqVHygUFLiLo6EK44QqDiQB8zFZLBOb5fQmrdWnDeLpSDGnNcGiQicLhiwd245POXnrbXIbskASZIqlFKc29xMvHzixFNLS0u+XC63ms2ujoVC+w+0tbWFk8nkO8vLy+/39PTUIYmj9bvEdTO9al97osE6rCDqmZrWPzKJk+LMCqEmGpu/z33gcTteF1ApcVcfsAxqP0qhharK1uvY4Q6paPuMY4tCRQfb2LEub+ftX2TkmLhi5kjOWLTKtFxfRf0PFszPy4Su71F41SzhobWMM0gtbi/G2Dc5MXGxr6/vaVEUra2trWRTMNg6Nzd3DiE0SAhBuVx+1O/3B/v7+0/zAu+SZdnd3d0tIWIKSRevnwzUuV55mPJdMCz6fcdBYdhBLmJSccVyhGxNNXWls+47ugU/HAzz15GgFPIluY/DgrlLay9xPLYI1H258cg5U1NtX1Sq5WdWt11XSxaelhX8JkW4sLkrfNjSRAcp711Jrog3HMDAS7hgOMqDdOq+Y1bMxXg8fjefz9uzs7NfZzKZL4rF4qeJROL4yMjIe5FI5FQ8Hl+9cuXK7dxGTspms+VYLMbBJ+ePVQ1HO9VoVHP/PawjR6IugDv47NluqaPjNUHTNB5gmAcA0LR3ZQDKA0TRv41S0zQZgPI/RfcFloakHze/U6YXrvovAABcinZ7/pETNU3jI5omBoPB5sbGRjUajaLW1taQ1+vdAwDg8/maAaABAKCrq6sZAPwAAJ2RiNrU1LQfADj2hxmGYRiGYRiGYRjmMfUXLpPg4f6pfgIAAAAASUVORK5CYII=",
+      "origin": "official"
     },
     "bytevirt": {
       "source": "https://bytevirt.com/favicon.ico",
@@ -79,7 +82,7 @@
       "origin": "official"
     },
     "cloudsilk": {
-      "error": "HTTPError"
+      "error": "HTTPError,UnidentifiedImageError"
     },
     "cubecloud": {
       "source": "https://www.cubecloud.net/templates/cubecloud/assets/img/favicon/favicon.ico?v=425420d0",
@@ -121,7 +124,7 @@
       "origin": "official"
     },
     "flawlessnode": {
-      "error": "HTTPError"
+      "error": "HTTPError,UnidentifiedImageError"
     },
     "gomami": {
       "source": "https://gomami.io/templates/webflow/images/favicon.png",
@@ -136,7 +139,7 @@
       "origin": "official"
     },
     "highendnetwork": {
-      "error": "HTTPError,gaierror"
+      "error": "HTTPError,UnidentifiedImageError,gaierror"
     },
     "hostdare": {
       "source": "https://hostdare.com/img/favicon-32x32.png",
@@ -214,7 +217,10 @@
       "error": "HTTPError"
     },
     "qq.pw": {
-      "error": "HTTPError"
+      "source": "https://qq.pw/assets/img/logo.png",
+      "sha256": "0fc7cf43767b0b51836cf38f34e594bde3c261d1cf7b3f8e85f4cecc18177a51",
+      "png": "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",
+      "origin": "official"
     },
     "racknerd": {
       "source": "https://www.racknerd.com/favicon.png",
@@ -241,7 +247,10 @@
       "origin": "official"
     },
     "saltyfish": {
-      "error": "HTTPError,gaierror"
+      "source": "https://portal.saltyfish.io/assets/img/logo.png",
+      "sha256": "ba1d88783fea7bb66399ada825accc28a12514b96d9c34fc1fc28db0cb21c957",
+      "png": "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",
+      "origin": "official"
     },
     "sixtynet": {
       "source": "https://sixtynet.net/templates/lagom2/assets/img/favicons/favicon.ico",
@@ -256,7 +265,10 @@
       "origin": "official"
     },
     "tcscloud": {
-      "error": "HTTPError,UnidentifiedImageError"
+      "source": "https://billing.tcscloud.net/assets/img/logo.png",
+      "sha256": "d4071dc89be3bf78fe28abc946ae885f2e9136555fa11d2fb7eaf0c16929817a",
+      "png": "iVBORw0KGgoAAAANSUhEUgAAADAAAAAwCAYAAABXAvmHAAAFAElEQVR42u3V7UtbdxQH8PP7JY0xKW1NbM1NjTFZGRrWTogbLeugMuoC26B00kH3ACuCo3N10UGnLXMOZ2FhrppCECxUNmZwsyCUdhGfynA0NhK0eTCm8WqiiXGpJp3GmObesxezsH9h7H7eHTh8OfB9cQAEAoFAIBAIBAKBQCD4n3I4HGuPHz/+y+fzhYPB4EogENju6en5GgBgcHDweigU2gmHwzgxMeEwGo2Fzc3Np2dnZ9mVlRV89OjRgsViOQcAUF9f//r09LQ7HA6j1+v902q1nm9tbT3j9Xpj7e3t7wIAuFyuPQAAly5desPtdnsjkQjOzc2tWa3WRgAAs9lc5fV6o93d3fUAAF1dXRe8Xm/UZDIZent7v/D5fCvz8/Mbbrfbb7FYPgEAoE+fPv01HA7/Vl5erqGU7qRSKXsul/tjYGDgq7Nnzzasr6+PLi0t9crlck08HlfV1dXdUigUsmAw+KVEItlSq9WMyWQ62NTUNKTRaMpZlu3keX5ZoVCUKJXKfIPBoGIYZh8AgNFo5KqqqrRNTU2/lJSUaIPB4A9isfhJbW3t921tbVVSqTRnMBgYtVqtBABgGKbAYDAwlFJJaWmpsry8XM2yrEMmk/ENDQ02m81mfl7EgY2NDX54ePjW7ixbXl7OBgIB77/KIgCwb3FxMRuPxxOdnZ3vA4AGAMBut19FRGxtbf1gd1cCANDX13eB4zjeZrN99Dzk5s2bZkTEa9eu1QIAqFQqQzqd5h8+fNh/6tSp1ziO4+12+9Xd3M85juNNJtOxkZGRbziO4/fv368DgPx4PL7h9/vjFBFF1dXVhSKRiOTl5ckRUVxZWakvKCjYE4vFZhCRIKIMABARN4eGhs5nMhnebDb/FIvFZtra2t5SqVSHcrkcPzU1NcWyrBQReQCAbDYrppQSiUQiQkQRIoqKioqKeZ7nPR6Ph2VZ6erqajgajT6Ty+UqRMynlAL+Q0wI4SmlQCmlAEAopaSlpaUEALaj0WhYJpMdooQQbnV1leN5HgEgRwjJRSKRtVQq9YxhmGOEECSEpAGggBDCNzQ0OLRa7QtXrlypkUql0pqamu9cLtcTsVhMjUbjqzqdLkMIkQKAWCqV7vA8jyzLpgghHCGESyQSLKWUVlRUVOh0uoxer9cVFxfvSafT0VQqldo9VE4IyWWz2QMAQBYXF7OUUuB5Hjs6OsIAIFer1aXb29sxAAA4evSoPpfLodPpHHhe9e3bt28gIjqdzrvj4+O9Ho8ndfHixQ9nZmaSgUBgZGJiojWRSHCzs7OTZWVlL0Yikc21tbX0/fv3r/v9fu+dO3f6Ozo6PkZEdLlcvz948ODHe/fu9ZSVlb20tLS0ur6+vj02NtYdCoXmNzc3sb29/U0AyFtYWNhIJpPJ0dFRazKZ3AiFQk8AIG98fLwLEXF4eHhgfn5+LpPJoNVq/UwEAFBUVCQ/fvz4e6FQaHpwcPAuIooMBsN4ZWWlsrS09FxhYaExHo+POJ3OAb1eDwqF4oxarT4diURcNpvtU4fD4aGUuvV6/SuHDx9+Z2dnB3w+341EIpFhGOa1vXv3HszPz385m80esVgs31JKxzQazUmtVvt2JpPh7HZ78+XLl38GAE4ikfi1Wm2VRqOpjkaj8b6+vrrJyUnfiRMnTsrl8iNKpbJsa2trq7+/v6WxsdEm/BGBQCAQCAQCgUAgEAj+o/4GHoCKkRJXmAkAAAAASUVORK5CYII=",
+      "origin": "official"
     },
     "usvps24": {
       "source": "https://usvps24.com/favicon.ico",

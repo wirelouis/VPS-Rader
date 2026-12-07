@@ -42,3 +42,14 @@ class PresentationTests(unittest.TestCase):
         self.assertEqual(d.location_for('JP','TYO','Plan'),('JP','东京','JP-TYO'))
         self.assertEqual(d.location_for('EU-WEST-LZ-BRU','','Plan'),('BE','布鲁塞尔','BE-BRU'))
         self.assertEqual(d.location_for('','','Plan'),('','',''))
+
+class BundledAssetsTests(unittest.TestCase):
+    def test_local_assets(self):
+        import brand_assets,registry
+        m=brand_assets.manifest()
+        self.assertEqual(len(set(m['brands']) & set(registry.REGISTRY)),49)
+        self.assertEqual(len(m['flags']),25)
+        for key in ('bwh','dmit','greencloud','saltyfish','ppflight','vmiss'):
+            self.assertTrue(brand_assets.icon('brands',key).startswith(b'\x89PNG\r\n\x1a\n'))
+        self.assertIsNone(brand_assets.icon('brands','../app.py'))
+        self.assertTrue(brand_assets.icon('flags','HK'))
