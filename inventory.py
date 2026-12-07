@@ -218,10 +218,41 @@ def check_complete(raw, rows):
             raise ValueError('incomplete catalog: total exceeds received rows')
 
 
+# These merchants have repeatedly returned HTTP 403 in production. Prefer
+# normal HTTP caching and a lower shared request rate, not browser impersonation.
+SENSITIVE_STORES=frozenset(('dmit','gomami','greencloud','saltyfish'))
+
+def denial_evidence(headers, body=b''):
+    """Record bounded, enumerated evidence only; never save error bodies or cookies."""
+    text=body[:32768].decode('utf-8','replace').casefold()
+    cf=str(headers.get('Server','')).casefold()=='cloudflare' or bool(headers.get('CF-Ray')) or 'cloudflare' in text
+    mitigated=str(headers.get('CF-Mitigated','')).strip().casefold()=='challenge'
+    if mitigated or (cf and re.search(r'just a moment|checking your browser|verify you are human|cf-chl-',text)):
+        reason='cloudflare_challenge'
+    elif cf and re.search(r'(?:error(?: code)?\s*[:#]?\s*1015|you are being rate limited)',text):
+        reason='cloudflare_rate_limited'
+    elif cf and re.search(r'(?:error(?: code)?\s*[:#]?\s*1020|access denied.*1020)',text):
+        reason='cloudflare_access_denied'
+    elif cf:reason='cloudflare_edge_unconfirmed'
+    elif re.search(r'\baccess denied\b|\bforbidden\b|not authorized to access',text):reason='server_access_denied'
+    else:reason='forbidden_unclassified'
+    return {'reason':reason,'cloudflare_edge':cf,'challenge_header':mitigated}
+
 class FetchError(Exception):
-    def __init__(self, message, retry=0):
+    def __init__(self, message, retry=0, evidence=None, deferred=False):
         super().__init__(message)
         self.retry = retry
+        self.evidence = dict(evidence or {})
+        self.deferred = deferred
+
+def fetch_error_detail(ex):
+    message=f'{type(ex).__name__}: {ex}'
+    if isinstance(ex,FetchError):
+        reason=ex.evidence.get('reason')
+        if reason:message+=f' · {reason}'
+        if ex.deferred:message+=' · 共享冷却，本轮未请求'
+        if ex.retry:message+=f' · {ex.retry}s 后重试'
+    return message
 
 
 class RestrictedRedirect(urllib.request.HTTPRedirectHandler):
@@ -256,8 +287,14 @@ class Client:
                 except Exception:
                     delay = 0
             code = e.code
-            e.close()
-            raise FetchError('HTTP ' + str(code), max(delay, 60 if code in (429, 503) else 0)) from None
+            evidence={}
+            try:
+                if code in (403,429,503):
+                    try:body=e.read(32768)
+                    except (OSError,ValueError):body=b''
+                    evidence=denial_evidence(e.headers,body)
+            finally:e.close()
+            raise FetchError('HTTP ' + str(code), max(delay, 60 if code in (429, 503) else 0), evidence) from None
 
     def get(self, url, headers=None, timeout=20, allowed_hosts=None):
         with self.open(url, headers, timeout,allowed_hosts) as response:
@@ -293,6 +330,7 @@ class Engine:
         self._merchant_locks = {}
         self._merchant_due = {}
         self._merchant_blocked = {}
+        self._merchant_denials = {}
         self._stock_check_lock=threading.Lock()
         self._stock_check_inflight=set()
         self._stock_check_completed={}
@@ -318,26 +356,38 @@ class Engine:
         with lock:
             blocked=self._merchant_blocked.get(merchant)
             if blocked and blocked[0]>time.monotonic():
-                deferred=FetchError(blocked[1],max(1,int(blocked[0]-time.monotonic())))
-                deferred.deferred=True  # shared cooldown, no HTTP request was made
-                raise deferred
+                raise FetchError(blocked[1],max(1,int(blocked[0]-time.monotonic())),blocked[2],deferred=True)
             if self.stop.wait(max(0, self._merchant_due.get(merchant,0)-time.monotonic())):
                 raise FetchError('monitor stopping')
+            gap=max(env_int('DISCOVERY_GAP',10,6),20 if merchant in SENSITIVE_STORES else 0)
+            request_headers=dict(headers or {})
+            if merchant in SENSITIVE_STORES and 'text/html' in request_headers.get('Accept',''):
+                # Allow normal CDN caching. direct_time still enforces Age, Date and TTL.
+                for key in list(request_headers):
+                    if key.casefold()=='cache-control' and request_headers[key].casefold()=='no-cache':request_headers.pop(key)
             try:
                 with self.discovery_slots:
-                    return self.client.get(url, headers, timeout=timeout, allowed_hosts=allowed_hosts)
+                    result=self.client.get(url, request_headers, timeout=timeout, allowed_hosts=allowed_hosts)
+                if result[0]==200:
+                    self._merchant_denials.pop(merchant,None)
+                    self._merchant_blocked.pop(merchant,None)
+                return result
             except Exception as ex:
                 retry=getattr(ex,'retry',0)
-                if str(ex)=='HTTP 403':retry=max(900,retry)
+                if str(ex)=='HTTP 403':
+                    n=min(self._merchant_denials.get(merchant,0)+1,6)
+                    self._merchant_denials[merchant]=n
+                    retry=max(900*2**(n-1),retry)
                 if str(ex) in ('HTTP 403','HTTP 429','HTTP 503') or retry>60:
                     until=time.monotonic()+max(60,retry)
+                    evidence=dict(getattr(ex,'evidence',{}))
                     self._merchant_due[merchant]=until
-                    self._merchant_blocked[merchant]=(until,str(ex))
-                    raise FetchError(str(ex),max(60,retry)) from ex
-                self._merchant_due[merchant] = time.monotonic()+max(env_int('DISCOVERY_GAP',10,6),retry)
+                    self._merchant_blocked[merchant]=(until,str(ex),evidence)
+                    raise FetchError(str(ex),max(60,retry),evidence) from ex
+                self._merchant_due[merchant] = time.monotonic()+max(gap,retry)
                 raise
             finally:
-                self._merchant_due[merchant] = max(self._merchant_due.get(merchant,0),time.monotonic()+env_int('DISCOVERY_GAP',10,6))
+                self._merchant_due[merchant] = max(self._merchant_due.get(merchant,0),time.monotonic()+gap)
 
     def reconcile_snapshot(self, c, source, seen, now):
         """A disappeared ID is unknown, not sold out. Do not erase newer SSE observations."""
@@ -934,7 +984,7 @@ class Adapter:
                 self.e.health(self.name+'.snapshot','ok',detail)
                 delay=self.interval
             except Exception as ex:
-                self.e.health(self.name+'.snapshot','error',f'{type(ex).__name__}: {ex}')
+                self.e.health(self.name+'.snapshot','error',fetch_error_detail(ex))
                 locked=isinstance(ex,sqlite3.OperationalError) and ('locked' in str(ex).lower() or 'busy' in str(ex).lower())
                 delay=3 if locked else max(self.interval,min(delay*2,120 if isinstance(self,(Aggregate,PPFlight)) else 900),getattr(ex,'retry',0))
             self.e.stop.wait(delay)
@@ -1490,7 +1540,7 @@ class WHMCS(Adapter):
                 try:
                     detail=self.snapshot(m);status='ok'
                 except Exception as ex:
-                    detail=f'{type(ex).__name__}: {ex}';status='error'
+                    detail=fetch_error_detail(ex);status='error'
                 with lock:reports[m]=(status,detail)
                 delay=self.gap if self.backlog.get(m) else min(20,self.interval)
                 current=time.monotonic()
@@ -1574,7 +1624,7 @@ class WHMCS(Adapter):
                             self.e.ingest(c,self.name,r,m+':'+pid,st,ts,now,ttl=ttl,check_reason='confirmed_unlisted' if unlisted else None)
                     count+=st!='unknown';stats[m]['valid']+=int(st!='unknown')
                 except Exception as ex:
-                    stats[m]['errors']+=1;errors.append(str(ex));self.next_due[m]=time.monotonic()+max(self.gap,getattr(ex,'retry',60))
+                    stats[m]['errors']+=int(not getattr(ex,'deferred',False));stats[m]['deferred']+=int(getattr(ex,'deferred',False));errors.append(fetch_error_detail(ex));self.next_due[m]=time.monotonic()+max(self.gap,getattr(ex,'retry',60))
                     match=re.fullmatch(r'HTTP (\d{3})',str(ex))
                     reason='http_'+match.group(1) if match else 'transport_error'
                     if not getattr(ex,'deferred',False):
@@ -1585,7 +1635,7 @@ class WHMCS(Adapter):
 
         for m,s in stats.items():
             if s['cooldown']:continue
-            self.e.health('whmcs.merchant.'+m,'ok' if s['valid'] else 'error' if s['attempted'] else 'standby',f"{s['valid']}/{s['attempted']} 明确库存，{s['candidates']} 候选，{s['errors']} 请求失败")
+            self.e.health('whmcs.merchant.'+m,'ok' if s['valid'] else 'error' if s['attempted'] else 'standby',f"{s['valid']}/{s['attempted']} 明确库存，{s['candidates']} 候选，{s['errors']} 请求失败，{s['deferred']} 冷却跳过")
         if attempted and not count:
             raise ValueError(f'{attempted} 个商品页未取得明确库存；'+('; '.join(errors)[:100] if errors else '页面规则待真实样本验证'))
         return f'{count}/{attempted} 个本轮有效商品页观测；{len(candidates)} 个待补测 PID'
