@@ -87,6 +87,9 @@ class Akile(Adapter):
                 if ts is not None and (state=='unknown' or not price_fields(item['price'])):
                     c.execute('DELETE FROM quotes WHERE product=? AND source=? AND last_seen<=?',(key,self.name,ts))
                 self.e.ingest(c,self.name,item,uid,state if ts is not None else 'unknown',ts,now,ttl=ttl,record_quote=state in ('in','out'))
+                if ts is not None and state in ('in','out'):
+                    from gap_review import reconcile_akile
+                    reconcile_akile(self.e,c,item,uid,now)
                 valid+=int(ts is not None and state in ('in','out'))
             if ts is not None:self.e.reconcile_snapshot(c,self.name,seen,requested)
         if not valid:raise ValueError(f'{len(rows)} Akile plans, no valid current stock')
