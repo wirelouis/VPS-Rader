@@ -106,6 +106,13 @@ def collect(item):
     # www variants are the same explicitly identified site's public host, not arbitrary third parties.
     hosts|={'www.'+h for h in domains if not h.startswith('www.') and h.count('.')<=2}
     errors=[]
+    # Public official announcement channels verified by their website links.
+    for page in REFERENCE_PAGES.get(key,[]):
+        if not page.get('telegram'):continue
+        try:
+            found=reference_icon(page)
+            if found:return key,found
+        except Exception as ex:errors.append(type(ex).__name__)
     for domain in domains[:3]:
         base='https://'+domain;urls=[]
         try:

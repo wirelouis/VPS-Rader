@@ -9,6 +9,13 @@
   ],
   "pqs": [
     {
+      "url": "https://t.me/s/pqsnews",
+      "names": [
+        "PQS雲端服務公告"
+      ],
+      "telegram": true
+    },
+    {
       "url": "https://gemvps.com/en/providers/dg-provider-51",
       "names": [
         "PittQiao（PQS）",
@@ -19,6 +26,13 @@
     }
   ],
   "rfchost": [
+    {
+      "url": "https://t.me/s/real_rfchost",
+      "names": [
+        "RFCHost Official"
+      ],
+      "telegram": true
+    },
     {
       "url": "https://gemvps.com/providers/dg-provider-16",
       "names": [
@@ -52,6 +66,13 @@
     }
   ],
   "cloudsilk": [
+    {
+      "url": "https://t.me/s/bestidc",
+      "names": [
+        "CloudSilk通知频道"
+      ],
+      "telegram": true
+    },
     {
       "url": "https://stock.pickmyvps.com/browse?m=cloudsilk",
       "names": [

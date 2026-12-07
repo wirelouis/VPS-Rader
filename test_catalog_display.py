@@ -43,12 +43,21 @@ class PresentationTests(unittest.TestCase):
         self.assertEqual(d.location_for('EU-WEST-LZ-BRU','','Plan'),('BE','布鲁塞尔','BE-BRU'))
         self.assertEqual(d.location_for('','','Plan'),('','',''))
 
+class LocationFamilyTests(unittest.TestCase):
+    def test_greencloud_codes_are_merchant_scoped(self):
+        import catalog_display as d,features
+        for name,code in [('BudgetKVMTX-2','US-DAL'),('EPYCVDSSGDC2-1','SG'),('EPYCIL2-2','US-CHI'),('RyzenKVMJP-5 (Softbank)','JP-TYO'),('BudgetKVMCUK-2','UK-COV'),('EPYCVDSCA-2','')]:
+            self.assertEqual(d.decorate({'merchant':'greencloud','name':name})['display']['location_code'],code)
+        self.assertEqual(d.decorate({'merchant':'other','name':'BudgetKVMTX-2'})['display']['location_code'],'')
+        self.assertEqual(d.decorate({'merchant':'greencloud','name':'BudgetKVMTX-2','region':'HK'})['display']['location_code'],'HK')
+        self.assertTrue(features.match({'region':['us-dal']},{'merchant':'greencloud','name':'BudgetKVMTX-2'}))
+
 class BundledAssetsTests(unittest.TestCase):
     def test_local_assets(self):
         import brand_assets,registry
         m=brand_assets.manifest()
-        self.assertEqual(len(set(m['brands']) & set(registry.REGISTRY)),49)
-        self.assertEqual(len(m['flags']),25)
+        self.assertGreaterEqual(len(set(m['brands']) & set(registry.REGISTRY)),52)
+        self.assertEqual(len(m['flags']),43)
         for key in ('bwh','dmit','greencloud','saltyfish','ppflight','vmiss'):
             self.assertTrue(brand_assets.icon('brands',key).startswith(b'\x89PNG\r\n\x1a\n'))
         self.assertIsNone(brand_assets.icon('brands','../app.py'))

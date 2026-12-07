@@ -105,6 +105,7 @@ LOCATIONS={
  'ES-MAD':('ES','马德里','EU-SOUTH-LZ-MAD','Madrid'),'IE-DLN':('IE','都柏林','EU-WEST-LZ-DLN','Dublin'),'SE-STO':('SE','斯德哥尔摩','EU-NORTH-LZ-STO','Stockholm'),'BG-SOF':('BG','索菲亚','EU-CENTRAL-LZ-SOF','Sofia'),
  'IN':('IN','印度','IN','India','印度','YNM'),'VN':('VN','越南','VN','Vietnam','越南'),'MO':('MO','澳门','MO','Macau','Macao','澳门','澳門','中国澳门')}
 LOCATIONS.update({
+ 'US-OGD':('US','奥格登','Ogden','奥格登'),'US-NY-STATE':('US','纽约州','New York State','纽约州'),'UK-COV':('GB','考文垂','Coventry','考文垂'),'VN-HAN':('VN','河内','Hanoi','HAN','河内'),'VN-SGN':('VN','胡志明市','Ho Chi Minh','HCM','胡志明市'),
  'US-KC':('US','堪萨斯城','Kansas City','KC','堪萨斯城'),
  'US-IAD':('US','阿什本','Ashburn','IAD','阿什本'),
  'US-WDC':('US','华盛顿','Washington, DC','Washington DC','华盛顿'),
@@ -221,10 +222,38 @@ def compact_name(p):
         n=re.sub(r'\b(?:Los Angeles|Tokyo|Osaka|Amsterdam|Vancouver|San Jose)\s+(?:Digital Realty|Coresite|Equinix|Iron Mountain|Cologix)\s+([A-Z]{2,5}\d{1,3})\b',r'\1',n,flags=re.I)
     return n
 
+# GreenCloud's location naming and product families correspond to its public
+# https://greencloudvps.com/budget-kvm-vps.php and product catalogues.
+# Ambiguous CA/O/RO codes and non-specific promo/resource names stay unknown.
+GREEN_CODES={'TX':'US-DAL','VA':'US-IAD','ASH':'US-IAD','IL':'US-CHI','IL2':'US-CHI',
+ 'SJC':'US-SJC','SJCVF':'US-SJC','LA':'US-LAX','UT':'US-OGD','AZ':'US-PHX','JAX':'US-JAX',
+ 'MO':'US-KC','NY':'US-NY-STATE','NYC':'US-NYC','UK':'UK','CUK':'UK-COV','CUKVF':'UK-COV',
+ 'NL':'NL-AMS','NLVF':'NL-AMS','DE':'DE-FRA','DEVF':'DE-FRA',
+ 'SG':'SG','SG1':'SG','SG2':'SG','SGDC1':'SG','SGDC2':'SG',
+ 'HK':'HK','HK1':'HK','HK2':'HK','HKDC1':'HK','HKDC2':'HK',
+ 'JP':'JP-TYO','JPVF':'JP-TYO','JPSB':'JP-TYO','HN':'VN-HAN','HNVF':'VN-HAN','HCM':'VN-SGN'}
+GREEN_FAMILY=re.compile(r'^(?:BudgetKVM|EPYCVDS|EPYC|RyzenKVM|Ryzen|KVM)([A-Z0-9]+)-\d+(?:\s|$)',re.I)
+def product_location(p):
+    raw=str(p.get('region_raw') or '');region=str(p.get('region') or '');name=str(p.get('name') or '')
+    # Explicit provider-supplied region wins. Only fill missing region.
+    if not raw and not region and p.get('merchant')=='greencloud':
+        hit=GREEN_FAMILY.search(clean(name))
+        if hit and (code:=GREEN_CODES.get(hit.group(1).upper())):
+            return (LOCATIONS[code][0],LOCATIONS[code][1],code)
+        hit=re.match(r'^(JP|SG|IL|UT|NY)10Gbps?Storage',clean(name),re.I)
+        if hit and (code:=GREEN_CODES.get(hit.group(1).upper())):
+            return (LOCATIONS[code][0],LOCATIONS[code][1],code)
+    if not raw and not region and p.get('merchant')=='buyvm':
+        hit=re.match(r'^(LV|NY|LUX|MIA)\s+RYZEN\s+KVM\b',clean(name),re.I)
+        if hit:
+            code={'LV':'US-LAS','NY':'US-NYC','MIA':'US-MIA'}.get(hit.group(1).upper())
+            if code:return (LOCATIONS[code][0],LOCATIONS[code][1],code)
+    return location_for(region,raw,name)
+
 def region_match(term,p):
     """Canonical country/city/group filters; None means custom raw search."""
     q=clean(term).casefold()
-    country,city,code=location_for(str(p.get('region') or ''),str(p.get('region_raw') or ''),str(p.get('name') or ''))
+    country,city,code=product_location(p)
     if q in ('eu','europe','欧洲'):return country in EUROPE
     if q in ('other','其他地区'):return country_group(country)=='OTHER'
     if q in ('unknown','地区未标注','未知地区'):return not country
@@ -237,7 +266,7 @@ def region_match(term,p):
 
 def decorate(row):
     p=dict(row);n,s,t=map(str,(p.get('name') or '',p.get('specs') or '',p.get('traffic') or ''))
-    country,city,code=location_for(str(p.get('region') or ''),str(p.get('region_raw') or ''),n)
+    country,city,code=product_location(p)
     labels=networks_for(p)
     p['display']={'name':compact_name(p),'specs':dict(specs_for(n,s,t)),'route_labels':list(labels),'country':country,'location':city,'location_code':code,'region_group':country_group(country)}
     return p
