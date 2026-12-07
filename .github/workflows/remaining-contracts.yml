@@ -1,0 +1,84 @@
+name: Remaining merchant public contracts
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [.github/workflows/remaining-contracts.yml]
+permissions:
+  contents: read
+jobs:
+  whmcs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        merchant: [hostdare, racknerd, spartanhost, cubecloud, lisahost, rfchost, pqs]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Inspect public product card contracts
+        env:
+          MERCHANT: ${{ matrix.merchant }}
+        run: |
+          python - <<'PY'
+          import urllib.request, urllib.parse, json, os, re, collections
+          from discovery import Tree, parse_catalog, stock_value
+          from registry import REGISTRY, hosts_for
+          m=os.environ['MERCHANT']
+          extra={'hostdare':['https://bill.hostdare.com/index.php?rp=%2Fstore%2Fpremium-japan-kvm-vps','https://bill.hostdare.com/index.php?rp=%2Fstore%2Fcheap-nvme-kvm-vps-japan'],'racknerd':['https://my.racknerd.com/index.php?language=english&rp=%2Fstore%2Fblack-friday-2026']}
+          urls=extra.get(m,REGISTRY[m]['pages'][:2])
+          for url in urls:
+              try:
+                  with urllib.request.urlopen(urllib.request.Request(url,headers={'User-Agent':'VPS-Radar/contract-probe','Accept':'text/html','Cache-Control':'no-cache'}),timeout=20) as r:
+                      html=r.read(4000000).decode(errors='replace'); final=r.url; print('page',r.status,final,len(html),flush=True)
+                  tree=Tree(html).root
+                  nodes=list(tree.walk())
+                  rows,groups=parse_catalog(html,final,m,hosts_for(m))
+                  print('old parser rows',len(rows),'stock',collections.Counter(s for _,s in rows),'groups',groups[:6],flush=True)
+                  print('public headings',[(x.tag,x.attrs.get('class',''),x.text()[:140]) for x in nodes if x.tag in ('h1','h2','h3','h4')][:20],flush=True)
+                  print('stock nodes',[(x.tag,x.attrs.get('class',''),x.text()[:140]) for x in nodes if len(x.text())<80 and stock_value(x.text())!='unknown'][:20],flush=True)
+                  for x in [x for x in nodes if (x.tag in ('a','button','input') and (re.search(r'pid=|product[0-9]+|/store/',str({k:v for k,v in x.attrs.items() if k in ('href','id','data-href','onclick','data-pid','name')}),re.I) or re.search(r'^order now$|^立即购买$|^订购$',x.text(),re.I)))][:12]:
+                      safe={k:str(v)[:200] for k,v in x.attrs.items() if k in ('id','class','href','data-href','onclick','data-pid','name') and not re.search(r'token|session|auth|csrf',str(v),re.I)}
+                      print('product control',x.tag,safe,x.text()[:120],flush=True)
+                      for p in [x.parent,x.parent.parent if x.parent else None,x.parent.parent.parent if x.parent and x.parent.parent else None]:
+                          if p:print('parent',p.tag,p.attrs.get('class',''),p.attrs.get('id',''),p.text()[:350],flush=True)
+              except Exception as e:print('page unavailable',type(e).__name__,str(e)[:200],flush=True)
+          PY
+  api:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Check documented Akile store GET
+        run: |
+          python - <<'PY'
+          import urllib.request,json
+          def get(u):
+              with urllib.request.urlopen(urllib.request.Request(u,headers={'User-Agent':'VPS-Radar/contract-probe','Accept':'application/json'}),timeout=20) as r:
+                  return json.load(r)
+          for url in ('https://api.akile.io/swagger/ui/doc.json','https://akile.io/api/swagger.json'):
+              try:
+                  d=get(url);print('swagger',url,'base',d.get('basePath'),d.get('host'),flush=True)
+                  for k,v in d.get('paths',{}).items():
+                      if 'getvpsstore' in k.lower():
+                          p=v.get('get',{});print('documented path',k,'parameters',p.get('parameters'),'security',p.get('security'),flush=True)
+                  for k,v in d.get('definitions',{}).items():
+                      if k.endswith(('StoreShow','PlanShow','NodeGroupShow','NewAreaShow','PriceDataShow')):
+                          print('model',k,'properties',v.get('properties'),flush=True)
+              except Exception as e:print('swagger error',type(e).__name__,str(e)[:150],flush=True)
+          for url in ('https://api.akile.io/api/v1/store/GetVpsStore','https://api.akile.io/api/v1/api/storeApi/GetVpsStore','https://api.akile.ai/api/v1/api/storeApi/GetVpsStore'):
+              try:
+                  d=get(url);print('store response',url,'keys',list(d) if isinstance(d,dict) else type(d).__name__,flush=True)
+                  def shape(v,depth=0):
+                      if depth>5:return type(v).__name__
+                      if isinstance(v,dict):return {k:shape(x,depth+1) for k,x in list(v.items())[:30]}
+                      if isinstance(v,list):return {'count':len(v),'first':shape(v[0],depth+1) if v else None}
+                      if isinstance(v,(str,int,bool,float)) or v is None:return v if not isinstance(v,str) else v[:100]
+                  print('public store shape',json.dumps(shape(d),ensure_ascii=False)[:5000],flush=True)
+              except Exception as e:print('store error',url,type(e).__name__,str(e)[:150],flush=True)
+          PY
