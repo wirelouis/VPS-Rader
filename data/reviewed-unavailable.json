@@ -160,6 +160,15 @@
       "url": "https://bandwagonhost.com/cart.php?a=add&pid=158",
       "reviewed_on": "2026-12-07",
       "expires_on": "2026-12-10"
+    },
+    "bwh:147": {
+      "merchant": "bwh",
+      "pid": "147",
+      "name": "THE PLAN 2024",
+      "kind": "explicit_out",
+      "url": "https://bandwagonhost.com/cart.php?a=add&pid=147",
+      "reviewed_on": "2026-12-08",
+      "expires_on": "2026-12-10"
     }
   }
 }

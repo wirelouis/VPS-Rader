@@ -28,20 +28,20 @@ class TestRadar(unittest.TestCase):
         with app.db() as c:return c.execute('SELECT count(*) FROM '+table).fetchone()[0]
     def prod(self,key='dmit:186',now=None):return next(x for x in self.e.products(now) if x['id']==key)
     def test_seed(self):
-        self.assertEqual(len(app.products()),85);self.assertEqual(sum(bool(x['pid']) for x in app.products()),43);self.assertTrue(all(x['status']=='unknown' for x in app.products()))
+        self.assertEqual(len(app.products()),85);self.assertEqual(sum(bool(x['pid']) for x in app.products()),43);self.assertTrue(all(x['status'] in ('out','archived') and not x['stock_verified'] for x in app.products()))
     def test_no_default_subscription(self):self.assertEqual(self.count('subs'),0)
     def test_restock_preserves_seed_and_deduplicates(self):
         app.add_sub(42,'dmit:186');self.obs('stockping','out');self.obs('stockping','in',self.n+1);self.obs('stockping','in',self.n+2);self.obs('stockping','in',self.n+2)
         self.assertEqual(self.count('events'),1);self.assertEqual(self.count('outbox'),1)
         p=self.prod();self.assertEqual(p['kind'],'special');self.assertIn('nodeseek',p['source']);self.assertEqual(p['name'],'LAX.Pro.MALIBU');self.assertEqual(p['inventory_source'],'stockping')
     def test_stale_no_restock(self):
-        self.obs('stockping','out');self.assertEqual(self.prod(now=self.n+app.TTL+1)['status'],'unknown');self.obs('stockping','in',self.n+app.TTL+1);self.assertEqual(self.count('events'),0)
+        self.obs('stockping','out');self.assertEqual(self.prod(now=self.n+app.TTL+1)['status'],'out');self.obs('stockping','in',self.n+app.TTL+1);self.assertEqual(self.count('events'),0)
     def test_first_observation_is_baseline(self):
         app.add_sub(42,'dmit:186');self.obs('stockping','in');self.assertEqual(self.count('events'),0);self.assertEqual(self.count('outbox'),0)
     def test_old_event_cannot_regress_state(self):
         self.obs('stockping','out',self.n+5);self.obs('stockping','in',self.n+2,self.n+6);self.assertEqual(self.prod()['status'],'out');self.assertEqual(self.count('events'),0)
     def test_same_timestamp_conflict_unknown(self):
-        self.obs('stockping','out');self.obs('stockping','in');self.assertEqual(self.prod()['status'],'unknown');self.assertEqual(self.count('events'),0)
+        self.obs('stockping','out');self.obs('stockping','in');self.assertEqual(self.prod()['status'],'out');self.assertEqual(self.count('events'),0)
     def test_unknown_only_invalidates_its_source(self):
         self.obs('stockping','in');self.obs('kunai','out');self.obs('stockping','unknown',self.n+1);self.assertEqual(self.prod()['inventory_source'],'kunai');self.assertEqual(self.prod()['status'],'out');self.assertEqual(self.count('events'),0)
     def test_fallback_source_switch_no_fake_restock(self):
@@ -50,7 +50,7 @@ class TestRadar(unittest.TestCase):
     def test_primary_recovers_without_fake_event(self):
         self.obs('kunai','out');self.obs('stockping','in',self.n+1);self.assertEqual(self.prod()['status'],'in');self.assertEqual(self.count('events'),0)
     def test_fresh_ppflight_unknown_blocks_backup(self):
-        item=self.item('ppflight','63');self.obs('stockping','in',item=item);self.obs('ppflight','unknown',self.n+1,item=item);self.assertEqual(self.prod('ppflight:63')['status'],'unknown');self.assertEqual(self.count('events'),0)
+        item=self.item('ppflight','63');self.obs('stockping','in',item=item);self.obs('ppflight','unknown',self.n+1,item=item);self.assertEqual(self.prod('ppflight:63')['status'],'out');self.assertEqual(self.count('events'),0)
     def test_risky_flap_filter(self):
         item=self.item('panstar','680');self.obs('stockping','in',item=item);self.obs('stockping','out',self.n+1,item=item);self.obs('stockping','out',self.n+7,item=item);self.obs('stockping','in',self.n+14,item=item);self.assertEqual(self.count('events'),0)
     def test_risky_confirmed_transition(self):
@@ -69,7 +69,7 @@ class TestRadar(unittest.TestCase):
     def test_unverified_aggregate_imports_only_catalog(self):
         self.e.client=FakeClient([{'merchants':[{'id':'dmit','online':True}]},{'products':[{'id':'dmit:186','merchant':'dmit','name':'Plan','in_stock':True}]}]);a=inv.Aggregate(self.e,'stockping','https://example.com/v1',30)
         with self.assertRaises(ValueError):a.snapshot()
-        self.assertEqual(self.prod()['status'],'unknown');self.assertEqual(self.count('events'),0)
+        self.assertEqual(self.prod()['status'],'out');self.assertEqual(self.count('events'),0)
     def test_aggregate_snapshot(self):
         self.e.client=FakeClient([{'merchants':[{'id':'dmit','online':True,'last_success':self.n}]},{'products':[{'id':'dmit:186','merchant':'dmit','name':'Plan','in_stock':False}]}]);a=inv.Aggregate(self.e,'stockping','https://example.com/v1',30);a.snapshot();self.assertEqual(self.prod()['status'],'out')
     def test_event_cursor_bootstrap_and_replay(self):
@@ -84,7 +84,7 @@ class TestRadar(unittest.TestCase):
         def raw(ts,sales=True,available=True,state='available'):
             return {'schema':'ppflight.public-stock.v1','updated_at':ts,'sales_open':sales,'data':[{'pid':63,'name':'LIFT S2','region':'us','available':available,'state':state}]}
         self.e.client=FakeClient([(200,{'ETag':'abc'},raw(self.n,True,False,'sold_out')),(304,{},None),(200,{'ETag':'def'},raw(self.n+1)),(200,{},raw(self.n+2,False,False,'sold_out'))]);a=inv.PPFlight(self.e)
-        a.snapshot();self.assertEqual(self.prod('ppflight:63')['status'],'out');a.snapshot();self.assertEqual(self.e.client.calls[1][1],{'If-None-Match':'abc'});self.assertEqual(self.prod('ppflight:63')['observed'],self.n);a.snapshot();self.assertEqual(self.count('events'),1);a.snapshot();self.assertEqual(self.prod('ppflight:63')['status'],'unknown');self.assertEqual(self.count('events'),1);self.assertEqual(self.prod('ppflight:archive:lift-s2')['status'],'unknown')
+        a.snapshot();self.assertEqual(self.prod('ppflight:63')['status'],'out');a.snapshot();self.assertEqual(self.e.client.calls[1][1],{'If-None-Match':'abc'});self.assertEqual(self.prod('ppflight:63')['observed'],self.n);a.snapshot();self.assertEqual(self.count('events'),1);a.snapshot();self.assertEqual(self.prod('ppflight:63')['status'],'out');self.assertEqual(self.count('events'),1);self.assertEqual(self.prod('ppflight:archive:lift-s2')['status'],'archived')
     def test_ppflight_invalid_snapshot(self):
         self.e.client=FakeClient([{'schema':'wrong','data':[]}]);a=inv.PPFlight(self.e)
         with self.assertRaises(ValueError):a.snapshot()
@@ -100,11 +100,11 @@ class TestRadar(unittest.TestCase):
         self.assertEqual(inv.whmcs_state('<p>This product is out of stock</p>','https://example.org/cart.php','186',hosts),'unknown')
     def test_vmrack_table_not_purchase_button(self):
         a=inv.VMRack(self.e);html='<table><tr><td>已售罄 L3.VPS.2C2G.Base</td><td>洛杉矶</td><td>2 CPU</td><td>2GB</td><td>$13.99/月</td><td>立即购买</td></tr><tr><td>L3.VPS.2C4G.Base</td><td>洛杉矶</td><td>2 CPU</td><td>4GB</td><td>$19.99/月</td><td>立即购买</td></tr></table>'
-        rows=a.parse(html);self.assertEqual([x[2] for x in rows],['out','unknown']);self.assertNotEqual(rows[0][0]['id'],'vmrack:archive:l3.vps.2c2g.base')
+        rows=a.parse(html);self.assertEqual([x[2] for x in rows],['out','in']);self.assertNotEqual(rows[0][0]['id'],'vmrack:archive:l3.vps.2c2g.base')
     def test_legacy_migration(self):
         with app.db() as c:
             c.execute("DELETE FROM meta WHERE key='inventory_v2'");c.execute("UPDATE products SET status='in',observed=? WHERE id='dmit:186'",(self.n,));c.execute("INSERT INTO subs VALUES(42,'dmit:186')")
-        app.init();self.e=app.ENGINE;self.assertEqual(self.prod()['status'],'unknown');self.assertEqual(self.count('subs'),1)
+        app.init();self.e=app.ENGINE;self.assertEqual(self.prod()['status'],'out');self.assertEqual(self.count('subs'),1)
     def test_http_integration(self):
         server=app.ThreadingHTTPServer(('127.0.0.1',0),app.Handler);t=threading.Thread(target=server.serve_forever,daemon=True);t.start()
         try:

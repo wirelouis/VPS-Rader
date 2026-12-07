@@ -18,6 +18,12 @@ from collections import defaultdict
 from html.parser import HTMLParser
 from pathlib import Path
 import features
+import radar_time as rt
+import radar_config as policy
+import radar_contract as contract
+import radar_db
+from contextlib import nullcontext
+from scheduler import Scheduler
 import catalog_quality
 from registry import REGISTRY, RETIRED, hosts_for, AGGREGATE_STOCK_ONLY, AGGREGATE_METADATA_ONLY, DIRECT_STOCK_SOURCES
 
@@ -25,13 +31,9 @@ LOG = logging.getLogger('radar.inventory')
 from version import VERSION
 UA = f'VPS-Radar/{VERSION} (self-hosted public stock monitor)'
 MAX_BODY = 24 * 1024 * 1024
-PRIORITY = {'cubecloud': 400, 'akile': 400, 'ppflight': 400, 'vmrack': 400, 'stockping': 300, 'kunai': 200, 'whmcs': 100, 'official': 150, 'ovh': 400, 'custom': 340, 'detail': 160, 'buhuole': 50, 'spacevps': 45}
-LABELS = {'cubecloud': 'CubeCloud 官方配置页', 'akile': 'Akile 官方商店', 'ppflight': 'PPFlight 官方 API', 'vmrack': 'VMRack 官方定价页', 'stockping': 'StockPing', 'kunai': 'KunAI', 'whmcs': '商家商品页', 'official': '官方公开目录', 'ovh': 'OVH 官方 API', 'custom': '自定义公开接口', 'catalog': '商品发现', 'detail': '官方商品详情', 'buhuole': '补货了 · 小时快照', 'spacevps': '星空 VPS · 上游快照'}
-HOSTS = {'bwh': {'bandwagonhost.com', 'www.bandwagonhost.com'}, 'dmit': {'dmit.io', 'www.dmit.io'}, 'greencloud': {'greencloudvps.com', 'www.greencloudvps.com', 'greencloudvps.com'}}
-
-
-for _key,_entry in REGISTRY.items():
-    if _entry['adapter']=='whmcs':HOSTS.setdefault(_key,set()).update(hosts_for(_key))
+PRIORITY=policy.PRIORITY
+LABELS=policy.LABELS
+HOSTS={k:hosts_for(k) for k,v in REGISTRY.items() if v['adapter']=='whmcs'}
 
 # Reviewed checkout evidence is a short-lived purchase-availability fallback,
 # never a synthetic inventory observation or an event. A healthy live source wins.
@@ -78,7 +80,7 @@ def reviewed_unavailable(row,observations,checks,now,alternatives):
     if review['kind']=='unlisted':
         # The same precise old PID can be rechecked continuously. The
         # resulting evidence expires; an HTTP error never renews it.
-        times=[c['attempted'] for c in checks if c['source']=='whmcs' and c['reason']=='confirmed_unlisted' and c['attempted']<=now+5]
+        times=[c['attempted'] for c in checks if c['source'] in ('whmcs','gap') and c['reason']=='confirmed_unlisted' and c['attempted']<=now+5]
         if times and not any(o['status']=='in' and o['observed']>=max(times) for o in observations):
             expiry=max(times)+86400
             if now<expiry:return 'confirmed_unlisted',expiry,review['catalog_url']
@@ -148,28 +150,11 @@ def stock_refresh_schedule(rows,now,mono,last_attempt,interval,gap,ttl,watched=(
     return [x[3] for x in sorted(due)]
 
 
-def env_bool(name, default=True):
-    return os.getenv(name, '1' if default else '0').strip().lower() in ('1', 'true', 'yes', 'on')
+env_bool=policy.env_bool
+env_int=policy.env_int
 
 
-def env_int(name, default, minimum):
-    return max(minimum, int(os.getenv(name, str(default))))
-
-
-def unix(value):
-    if value is None or isinstance(value, bool):
-        return None
-    try:
-        n = float(value)
-        if n > 10**12:
-            n /= 1000
-        return int(n) if n > 0 else None
-    except (ValueError, TypeError, OverflowError):
-        try:
-            d = dt.datetime.fromisoformat(str(value).replace('Z', '+00:00'))
-            return int(d.timestamp()) if d.tzinfo else None
-        except (ValueError, TypeError, OverflowError):
-            return None
+unix = rt.parse_epoch
 
 
 def pick(row, *keys):
@@ -180,8 +165,7 @@ def stamp(row, *keys):
     return unix(pick(row, *keys))
 
 
-def fresh(ts, now, ttl):
-    return ts is not None and now - ttl <= ts <= now + 5
+fresh = rt.fresh
 
 
 def payload_rows(obj, keys):
@@ -320,12 +304,13 @@ class Engine:
         self.client = client or Client()
         self.ttl = core.TTL
         self.stop = threading.Event()
+        self.scheduler = Scheduler()
         self.risky = {core.merchant(x) for x in os.getenv('CONFIRM_MERCHANTS', 'panstar').split(',') if x.strip()}
-        self.confirm_gap = env_int('CONFIRM_GAP', 20, 3)
-        self.cooldown = env_int('RESTOCK_COOLDOWN', 20, 0)
+        self.confirm_gap = env_int('CONFIRM_GAP')
+        self.cooldown = env_int('RESTOCK_COOLDOWN')
         self.config = self.read_config()
         self.adapters = []
-        self.discovery_slots = threading.BoundedSemaphore(env_int('DISCOVERY_CONCURRENCY',4,1))
+        self.discovery_slots = threading.BoundedSemaphore(env_int('DISCOVERY_CONCURRENCY'))
         self._gate_lock = threading.Lock()
         self._merchant_locks = {}
         self._merchant_due = {}
@@ -339,7 +324,7 @@ class Engine:
         """A PID and a slug worker must not fetch the same stale plan twice."""
         with self._stock_check_lock:
             completed=self._stock_check_completed.get(key)
-            if key in self._stock_check_inflight or (completed is not None and (completed>=planned_at or time.monotonic()-completed<env_int('DISCOVERY_GAP',10,6))):
+            if key in self._stock_check_inflight or (completed is not None and (completed>=planned_at or time.monotonic()-completed<env_int('DISCOVERY_GAP'))):
                 return False
             self._stock_check_inflight.add(key)
             return True
@@ -359,7 +344,7 @@ class Engine:
                 raise FetchError(blocked[1],max(1,int(blocked[0]-time.monotonic())),blocked[2],deferred=True)
             if self.stop.wait(max(0, self._merchant_due.get(merchant,0)-time.monotonic())):
                 raise FetchError('monitor stopping')
-            gap=max(env_int('DISCOVERY_GAP',10,6),20 if merchant in SENSITIVE_STORES else 0)
+            gap=max(env_int('DISCOVERY_GAP'),20 if merchant in SENSITIVE_STORES else 0)
             request_headers=dict(headers or {})
             if merchant in SENSITIVE_STORES and 'text/html' in request_headers.get('Accept',''):
                 # Allow normal CDN caching. direct_time still enforces Age, Date and TTL.
@@ -409,13 +394,16 @@ class Engine:
         obj['whmcs_merchants']=[m for m in obj.get('whmcs_merchants',['buyvm','spartanhost','hostdare']) if m not in AGGREGATE_STOCK_ONLY]
         return obj
 
-    def init(self):
-        with self.core.db() as c:
-            c.executescript('''
+    def init(self,connection=None):
+        with (nullcontext(connection) if connection is not None else self.core.db(write=True)) as c:
+            radar_db.statements(c,'''
             CREATE TABLE IF NOT EXISTS observations(
               product TEXT NOT NULL, source TEXT NOT NULL, status TEXT NOT NULL,
               observed INTEGER NOT NULL, received INTEGER NOT NULL, ttl INTEGER NOT NULL,
               PRIMARY KEY(product,source));
+            CREATE TABLE IF NOT EXISTS observation_clock(
+              product TEXT NOT NULL, source TEXT NOT NULL, observed INTEGER NOT NULL,
+              basis TEXT NOT NULL, PRIMARY KEY(product,source));
             CREATE TABLE IF NOT EXISTS last_confirmed_stock(
               product TEXT PRIMARY KEY, status TEXT NOT NULL,
               observed INTEGER NOT NULL, source TEXT NOT NULL);
@@ -438,6 +426,11 @@ class Engine:
               attempted INTEGER NOT NULL, observed INTEGER,
               PRIMARY KEY(product,source));
             CREATE TABLE IF NOT EXISTS product_aliases(old_id TEXT PRIMARY KEY, token TEXT UNIQUE NOT NULL, product TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS product_lifecycle(
+              product TEXT PRIMARY KEY, reason TEXT NOT NULL, evidence TEXT NOT NULL,
+              archived_at INTEGER NOT NULL);
+            CREATE TABLE IF NOT EXISTS lifecycle_restored(
+              product TEXT PRIMARY KEY, restored_at INTEGER NOT NULL);
             CREATE TABLE IF NOT EXISTS seen_events(source TEXT NOT NULL, event TEXT NOT NULL,
               seen INTEGER NOT NULL, PRIMARY KEY(source,event));
             CREATE INDEX IF NOT EXISTS obs_product ON observations(product);
@@ -461,12 +454,56 @@ class Engine:
             # and the aggregate lookup prefix, rather than rewriting archived IDs.
             self.migrate_merchant_aliases(c)
             self.migrate_ppf_public(c)
+            from gap_review import reconcile_exact_catalogue
+            reconcile_exact_catalogue(self,c,rt.now_s())
+            self.migrate_lifecycle(c,rt.now_s())
             c.execute('DELETE FROM product_checks WHERE product NOT IN (SELECT id FROM products)')
             # Upgrade existing databases without treating old observations as fresh.
             c.execute("""INSERT OR IGNORE INTO last_confirmed_stock(product,status,observed,source)
                 SELECT o.product,o.status,o.observed,o.source FROM observations o
                 JOIN products p ON p.id=o.product WHERE o.status IN ('in','out')
                 AND o.observed>0 AND o.observed<=? ORDER BY o.observed DESC,o.received DESC,o.source""",(int(time.time())+5,))
+
+    def archive_product(self,c,key,reason,evidence,now):
+        """A durable sales-lifecycle decision, not an inventory observation."""
+        c.execute('INSERT OR IGNORE INTO product_lifecycle VALUES(?,?,?,?)',(key,reason,evidence,now))
+        c.execute('DELETE FROM pending WHERE product=?',(key,))
+        c.execute("UPDATE outbox SET sent=1,delivery_state='cancelled',finished_at=? WHERE sent=0 AND event IN (SELECT id FROM events WHERE product=?)",(now,key))
+
+    def migrate_lifecycle(self,c,now):
+        """Migrate reviewed withdrawals and explicit legacy archives only.
+        A missing response, unknown inventory or a generic redirect alone is
+        never enough to declare a product permanently discontinued."""
+        from discovery import product_link
+        rows=[json.loads(r[0]) for r in c.execute('SELECT payload FROM products')]
+        known=defaultdict(list)
+        bound={r[0] for r in c.execute("SELECT DISTINCT product FROM source_ids WHERE source<>'catalog'")}
+        restored={r[0] for r in c.execute('SELECT product FROM lifecycle_restored')}
+        observed={r[0] for r in c.execute("SELECT DISTINCT product FROM observations WHERE status IN ('in','out')")}
+        observed.update(r[0] for r in c.execute('SELECT product FROM last_confirmed_stock'))
+        for p in rows:
+            if p.get('pid') or p['id'] in bound:known[p['merchant']].append(p)
+        retired_groups={'/order/main/packages/bf-lax':'57','/order/main/packages/bf-fra':'58','/order/main/packages/bf-sjc':'59','/order/main/packages/bf-tyo':'60','/order/main/packages/lax-promo':'61'}
+        for p in rows:
+            key=p['id'];m=p['merchant']
+            if key in restored or m in RETIRED or c.execute('SELECT 1 FROM product_lifecycle WHERE product=?',(key,)).fetchone():continue
+            review=matching_review(p)
+            if not (review and review['kind']=='unlisted' or ':archive:' in key or m=='nosla'):continue
+            if any(alternate_model(p,q,review) for q in known[m]):continue
+            if review and review['kind']=='unlisted':
+                # Reviewed exact original checkout and complete public catalogue.
+                if c.execute("SELECT 1 FROM observations WHERE product=? AND status='in' AND observed+ttl>=?",(key,now)).fetchone():continue
+                archived_at=int(dt.datetime.fromisoformat(review['reviewed_on']).replace(tzinfo=dt.timezone.utc).timestamp())
+                self.archive_product(c,key,'reviewed_unlisted',review['url'],min(now,archived_at))
+                continue
+            if key in observed:continue
+            u=urllib.parse.urlsplit(p.get('url') or '');q=dict(urllib.parse.parse_qsl(u.query))
+            if m=='nosla' and u.hostname=='ccp.nosla.cloud' and retired_groups.get(u.path.rstrip('/'))==q.get('group_id') and q.get('group_id') and not q.get('package_id') and not q.get('pricing_id') and re.search(r'黑五|特惠',p.get('name','')):
+                self.archive_product(c,key,'withdrawn_group',p['url'],now)
+            elif ':archive:' in key and p.get('kind')=='historical' and not p.get('pid') and key not in bound and not product_link(p.get('url') or '',m,hosts_for(m)):
+                self.archive_product(c,key,'historical_catalogue',p.get('source') or '',now)
+        c.execute('DELETE FROM product_lifecycle WHERE product NOT IN (SELECT id FROM products)')
+        c.execute('DELETE FROM lifecycle_restored WHERE product NOT IN (SELECT id FROM products)')
 
     def migrate_merchant_aliases(self,c):
         for r in c.execute('SELECT id,payload FROM products').fetchall():
@@ -620,8 +657,9 @@ class Engine:
         c.execute('INSERT INTO source_cursor VALUES(?,?) ON CONFLICT(name) DO UPDATE SET value=excluded.value', (name, str(value)))
 
     def winner(self, c, key, now):
+        if c.execute('SELECT 1 FROM product_lifecycle WHERE product=?',(key,)).fetchone():return None
         rows = c.execute("SELECT * FROM observations WHERE product=? AND (status IN ('in','out') OR (source='ppflight' AND status='unknown')) AND observed<=? AND observed+ttl>=?", (key, now+5, now)).fetchall()
-        return max(rows, key=lambda r: (PRIORITY.get(r['source'], 0), r['observed']), default=None)
+        return next(iter(contract.valid_observations(rows,now)),None)
 
     @staticmethod
     def remember_stock(c,key,observation):
@@ -636,11 +674,18 @@ class Engine:
         old=c.execute('SELECT * FROM last_confirmed_stock WHERE product=?',(origin,)).fetchone()
         Engine.remember_stock(c,target,old)
         c.execute('DELETE FROM last_confirmed_stock WHERE product=?',(origin,))
+        # Transfer time provenance only for the observation that survived the merge.
+        c.execute("""INSERT OR REPLACE INTO observation_clock(product,source,observed,basis)
+            SELECT ?,a.source,a.observed,a.basis FROM observation_clock a
+            JOIN observations o ON o.product=? AND o.source=a.source AND o.observed=a.observed
+            WHERE a.product=? AND o.status IN ('in','out')""",(target,target,origin))
+        c.execute('DELETE FROM observation_clock WHERE product=?',(origin,))
 
     def identity(self, c, source, row, upstream):
         # An explicit binding is a user-reviewed mapping, never a fuzzy name match.
         binding = self.config.get('bindings', {}).get(source + ':' + upstream)
         if binding:
+            binding=contract.resolve_alias(c,binding)
             dest = c.execute('SELECT payload FROM products WHERE id=?', (binding,)).fetchone()
             if not dest or json.loads(dest[0])['merchant'] != row['merchant']:
                 raise ValueError('binding references missing or different merchant')
@@ -652,7 +697,7 @@ class Engine:
                 old = json.loads(existing[0]); old_pid = old.get('pid')
                 if old['merchant'] != row['merchant'] or (old_pid and row.get('pid') and old_pid != row['pid']):
                     raise ValueError('upstream identity conflict; review binding')
-            return mapped[0]
+            return contract.resolve_alias(c,mapped[0])
         # The two public aggregates returned the same 1,784 IDs/names in the
         # 2026-12-07 contract probe. Do not merge on a similar name alone.
         if source in ('stockping','kunai'):
@@ -677,7 +722,7 @@ class Engine:
                     other=product_link(p['url'],merchant,hosts)
                     if other and other[0]==link[0]:matches.append(candidate['id'])
                 if len(matches)==1:return matches[0]
-        return row['id']
+        return contract.resolve_alias(c,row['id'])
 
     @staticmethod
     def check_product(c,key,source,reason,now,observed=None):
@@ -691,7 +736,7 @@ class Engine:
                 attempted=excluded.attempted,observed=excluded.observed
                 WHERE excluded.attempted>=product_checks.attempted""",(key,source,reason,now,observed))
 
-    def ingest(self, c, source, row, upstream, state, observed, now, ttl=None, notify=True, record_quote=False, snapshot_cutoff=None, check_reason=None):
+    def ingest(self, c, source, row, upstream, state, observed, now, ttl=None, notify=True, record_quote=False, snapshot_cutoff=None, check_reason=None, time_basis=None):
         row = catalog_quality.normalize(row)
         if source in ('catalog','official','vmrack','detail','buhuole','cubecloud','ovh','stockping','kunai','ppflight','akile') and (row.get('specs') or row.get('traffic')):
             from catalog_display import product_specs
@@ -702,7 +747,7 @@ class Engine:
                 if v not in (None,'',False):typed.setdefault('port_mbps' if k=='bandwidth_mbps' else k,v)
             if typed:row['spec_structured']=typed
         if row.get('merchant') in RETIRED or catalog_quality.non_vps(row):return False
-        for k in ('status','observed','last_observed','last_checked','inventory_reason','inventory_source','inventory_source_label','inventory_state','availability_policy','availability_reason','availability_reference','availability_expires_at','last_known_stock','stock_fallbacks','sources','subscribe_url','quote','quotes','price_filter','reference_price_filter'):
+        for k in ('display','normalized','field_evidence','stock_checked_at','stock_received_at','stock_changed_at','stock_time_basis','last_processed_at','price_checked_at','stock_verified','classification_reason','archived_at','archive_reason','archive_evidence','status','observed','last_observed','last_checked','inventory_reason','inventory_source','inventory_source_label','inventory_state','availability_policy','availability_reason','availability_reference','availability_expires_at','last_known_stock','stock_fallbacks','sources','subscribe_url','quote','quotes','price_filter','reference_price_filter'):
             row.pop(k,None)
         ttl = self.ttl if ttl is None else ttl
         key = self.identity(c, source, row, upstream)
@@ -713,6 +758,7 @@ class Engine:
         old = c.execute('SELECT payload FROM products WHERE id=?', (key,)).fetchone()
         if old:
             payload = json.loads(old[0])
+            original_metadata=json.loads(old[0])
             # Preserve curated price/specification/name/source; only fill missing fields.
             if source=='official' and state in ('in','out') and row.get('name'):
                 fallback='PID '+str(payload['pid']) if payload.get('pid') else '商品 '+key.rsplit(':',1)[-1][:8]
@@ -744,11 +790,19 @@ class Engine:
             if source in ('stockping','kunai') and row.get('upstream_delay_s') is not None:
                 payload['upstream_delay_s']=row['upstream_delay_s']
         else:
-            payload = row
+            payload = dict(row);original_metadata=None
+        contract.record_field_evidence(payload,original_metadata,row,source,observed if fresh(observed,now,ttl) else None)
         payload=catalog_quality.normalize(payload)
         payload.pop('status', None)
         c.execute('INSERT INTO products(id,payload) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload WHERE products.payload<>excluded.payload', (key, json.dumps(payload, ensure_ascii=False)))
         c.execute('INSERT INTO source_ids VALUES(?,?,?) ON CONFLICT(source,upstream) DO UPDATE SET product=excluded.product WHERE source_ids.product<>excluded.product', (source, upstream, key))
+        # The aggregate now has an exact mapping; a gap observation must never
+        # masquerade as ongoing coverage after the upstream takes ownership.
+        if source in ('stockping','kunai') and state in ('in','out') and fresh(observed,now,ttl):
+            for table in ('observations','pending','product_checks'):
+                c.execute('DELETE FROM '+table+' WHERE product=? AND source=?',(key,'gap'))
+        if source=='catalog' and not old and (matching_review(payload) or ':archive:' in key or payload.get('merchant')=='nosla'):
+            self.migrate_lifecycle(c,now)
         if record_quote and row.get('price'):
             if source=='catalog':features.record_quote(c,key,source,row['price'],now)
             elif fresh(observed,now,ttl):features.record_quote(c,key,source,row['price'],observed)
@@ -784,6 +838,17 @@ class Engine:
         c.execute('DELETE FROM pending WHERE product=? AND source=?', (key, source))
         self.check_product(c,key,source,'ok' if state in ('in','out') else 'sales_unavailable',now,observed)
         c.execute('INSERT OR REPLACE INTO observations VALUES(?,?,?,?,?,?)', (key, source, state, observed, now, ttl))
+        if state in ('in','out'):
+            basis=time_basis or ('direct_check' if source in ('official','detail','whmcs','gap','akile','cubecloud','ovh','vmrack') else 'source_snapshot' if source in ('ppflight','spacevps','buhuole') else 'legacy_unspecified')
+            c.execute('INSERT OR REPLACE INTO observation_clock VALUES(?,?,?,?)',(key,source,observed,basis))
+        archived=c.execute('SELECT archived_at FROM product_lifecycle WHERE product=?',(key,)).fetchone()
+        # An explicit current positive observation, or an exact official
+        # listing with explicit stock, reopens an archived product. Merely
+        # reappearing as an old sold-out row in an aggregate does not.
+        if archived and (observed>=archived['archived_at'] or source+':'+upstream in self.config.get('bindings',{})) and (state=='in' or state=='out' and source in ('official','detail','whmcs','gap','akile','cubecloud','ppflight','vmrack','ovh')):
+            c.execute('DELETE FROM product_lifecycle WHERE product=?',(key,))
+            c.execute('INSERT OR REPLACE INTO lifecycle_restored VALUES(?,?)',(key,now))
+            notify=False
         winner = self.winner(c, key, now)
         self.remember_stock(c,key,winner)
         # No notification on first observation, stale baseline, source switch or replay.
@@ -795,12 +860,12 @@ class Engine:
             last_alert = c.execute("SELECT MAX(ts) FROM events WHERE product=? AND kind='restock' AND id<>?", (key, eid)).fetchone()[0]
             if last_alert is not None and observed-last_alert < self.cooldown:
                 return True
-            msg=self.alert_message(c,payload,now,source)
+            msg=self.alert_message(c,payload,now,source,observed)
             for chat in features.eligible_chats(c,payload,now,source):
                 c.execute('INSERT OR IGNORE INTO outbox(event,chat,message,url,queued_at_ms) VALUES(?,?,?,?,?)', (eid,chat,msg,payload.get('url',''),int(time.time()*1000)))
         return True
 
-    def alert_message(self,c,payload,now,source):
+    def alert_message(self,c,payload,now,source,observed=None):
         payload=catalog_quality.normalize(payload)
         quote=features.alert_quote(c,payload['id'],now,source)
         import catalog_display
@@ -815,7 +880,7 @@ class Engine:
         elif s['traffic_gb'] is not None:specs.append(gb(s['traffic_gb'])+' 流量')
         if s['bandwidth_mbps'] is not None:specs.append(amount(s['bandwidth_mbps']/1000)+' Gbps' if s['bandwidth_mbps']>=1000 else amount(s['bandwidth_mbps'])+' Mbps')
         price_line=quote['price'] if quote else ('参考价：'+payload['price']) if payload.get('price') else ''
-        return '\n'.join(x for x in ['🟢 补货提醒',REGISTRY.get(payload['merchant'],{}).get('name',payload['merchant'])+' · '+d['name'],d['location'],' · '.join(d['route_labels']),' / '.join(specs),price_line] if x)
+        return '\n'.join(x for x in ['🟢 补货提醒',REGISTRY.get(payload['merchant'],{}).get('name',payload['merchant'])+' · '+d['name'],d['location'],' · '.join(d['route_labels']),' / '.join(specs),price_line,('库存变化发现：'+rt.absolute(observed)+' UTC+8') if observed else ''] if x)
 
     def invalidate_merchant(self, source, merchant):
         with self.core.db(write=True) as c:
@@ -836,78 +901,87 @@ class Engine:
             for o in c.execute('SELECT * FROM observations'):
                 if o['product'] in keys:observations[o['product']].append(o)
             remembered={r['product']:r for r in c.execute('SELECT * FROM last_confirmed_stock') if r['product'] in keys}
+            lifecycle={r['product']:r for r in c.execute('SELECT * FROM product_lifecycle') if r['product'] in keys}
+            clocks={(r['product'],r['source'],r['observed']):r['basis'] for r in c.execute('SELECT * FROM observation_clock') if r['product'] in keys}
+            changed={r['product']:r['changed'] for r in c.execute("SELECT product,MAX(ts) changed FROM events WHERE kind IN ('restock','soldout') AND ts<=? GROUP BY product",(now+rt.FUTURE_TOLERANCE_S,)) if r['product'] in keys}
         result=[]
-        known=defaultdict(list)
-        for r in rows:
-            p=catalog_quality.normalize(json.loads(r['payload']));p['id']=r['id']
-            if p.get('pid') or r['id'] in bound:known[p.get('merchant')].append(p)
         for r in rows:
             p=catalog_quality.normalize(json.loads(r['payload']));p['id']=r['id']; obs=observations[r['id']]
             if p.get('merchant') in RETIRED or catalog_quality.non_vps(p):continue
-            valid=[o for o in obs if (o['status'] in ('in','out') or (o['source']=='ppflight' and o['status']=='unknown')) and fresh(o['observed'],now,o['ttl'])]
-            valid.sort(key=lambda o:(PRIORITY.get(o['source'],0),o['observed']),reverse=True)
-            w=valid[0] if valid else None
+            valid=contract.valid_observations(obs,now)
+            archived=lifecycle.get(r['id'])
+            w=valid[0] if valid and not archived else None
             latest=max(obs,key=lambda o:(o['received'],o['observed']),default=None)
             past=[o for o in obs if o['status'] in ('in','out') and 0<o['observed']<=now+5]
             saved=remembered.get(r['id'])
             if saved and 0<saved['observed']<=now+5:past.append(saved)
             last_known=w if w and w['status'] in ('in','out') else max(past,key=lambda o:(o['observed'],PRIORITY.get(o['source'],0)),default=None)
             stock_reference=dict(status=last_known['status'],observed=last_known['observed'],source=last_known['source']) if last_known else None
-            fallbacks=[dict(status=o['status'],observed=o['observed'],source=o['source'],source_label=LABELS.get(o['source'],o['source']),expires_at=o['observed']+o['ttl']+1) for o in valid[1:]]
+            fallbacks=[dict(status=o['status'],observed=o['observed'],source=o['source'],source_label=LABELS.get(o['source'],o['source']),expires_at=rt.expiry(o['observed'],o['ttl']),received_at=o['received'],time_basis=clocks.get((r['id'],o['source'],o['observed']),'legacy_unspecified')) for o in valid[1:] if o['status'] in ('in','out')] if w else []
             last_observed=max((o['observed'] for o in obs),default=0)
             last_attempt=max((c['attempted'] for c in checks[r['id']]),default=0)
             last_checked=max(last_attempt,latest['received'] if latest else 0)
             failed=bool(last_attempt and (not latest or last_attempt>=latest['received'])) or bool(latest and latest['status']=='unknown')
             inventory_state=('fresh' if w['status']!='unknown' else 'unavailable') if w else ('check_failed' if failed else 'stale' if latest or stock_reference else 'unverified')
-            # No live identity: use the user's conservative purchase policy
-            # only for special/historical records, never for an HTTP failure.
-            archive=(':archive:' in r['id'] or p.get('kind')=='historical')
-            limited=archive or p.get('kind')=='special'
-            assumed_out=False;availability_reason='';availability_reference='';availability_expiry=0
-            review=matching_review(p) if not w else None
-            alternatives=any(alternate_model(p,q,review) for q in known[p.get('merchant')]) if not w and (limited or review or p.get('merchant')=='nosla') else False
-            if not w and not alternatives and limited and not p.get('pid') and r['id'] not in bound and not obs:
-                from discovery import product_link
-                url=p.get('url') or ''
-                assumed_out=not (url and product_link(url,p['merchant'],hosts_for(p['merchant'])))
-            if not w and not alternatives and p.get('merchant')=='nosla' and not p.get('pid') and re.search(r'黑五|特惠',str(p.get('name') or '')) and not any(o['status'] in ('in','out') for o in obs):
-                u=urllib.parse.urlsplit(p.get('url') or '');q=dict(urllib.parse.parse_qsl(u.query))
-                retired={'/order/main/packages/bf-lax':'57','/order/main/packages/bf-fra':'58','/order/main/packages/bf-sjc':'59','/order/main/packages/bf-tyo':'60','/order/main/packages/lax-promo':'61'}
-                if u.hostname=='ccp.nosla.cloud' and retired.get(u.path.rstrip('/'))==q.get('group_id') and q.get('group_id') and not q.get('package_id') and not q.get('pricing_id'):assumed_out=True
-            if assumed_out:availability_reason='withdrawn_group' if p.get('merchant')=='nosla' else 'unlisted_archive'
-            if not w and not alternatives and p.get('merchant') not in self.config.get('disabled_merchants',[]):
-                reason,expiry,reference=reviewed_unavailable(p,obs,checks[r['id']],now,alternatives)
-                if reason:assumed_out=True;availability_reason=reason;availability_expiry=expiry;availability_reference=reference
-            p.update(id=r['id'], availability_policy='assumed_out' if assumed_out else '',availability_reason=availability_reason,availability_reference=availability_reference,availability_expires_at=availability_expiry,status=w['status'] if w else 'unknown', observed=w['observed'] if w else 0,
+            classification,verified=contract.classify(w,bool(archived))
+            classification_reason=archived['reason'] if archived else 'observed_stock' if verified else 'no_current_purchase_evidence'
+            p.update(id=r['id'],status=classification,stock_verified=verified,
+                     classification_reason=classification_reason,
+                     archived_at=archived['archived_at'] if archived else 0,
+                     archive_reason=archived['reason'] if archived else '',
+                     archive_evidence=archived['evidence'] if archived else '',
+                     observed=w['observed'] if verified else 0,
+                     stock_checked_at=w['observed'] if verified else None,
+                     stock_received_at=w['received'] if verified else None,
+                     stock_changed_at=changed.get(r['id']),
+                     stock_time_basis=clocks.get((r['id'],w['source'],w['observed']),'legacy_unspecified') if verified else None,
+                     last_processed_at=last_checked or None,
                      last_observed=last_observed,last_checked=last_checked,
-                     stock_expires_at=w['observed']+w['ttl']+1 if w else 0,
+                     stock_expires_at=rt.expiry(w['observed'],w['ttl']) if verified else 0,
                      last_known_stock=stock_reference,stock_fallbacks=fallbacks,
-                     inventory_source=w['source'] if w else '', inventory_source_label=LABELS.get(w['source'],w['source']) if w else '',
+                     inventory_source=w['source'] if verified else '', inventory_source_label=LABELS.get(w['source'],w['source']) if verified else '',
                      inventory_state=inventory_state,inventory_reason={'fresh':'verified','unavailable':'source_unavailable','check_failed':'no_valid_signal','stale':'expired','unverified':'catalog_only'}[inventory_state],
-                     sources=[{'source':o['source'],'status':o['status'],'observed':o['observed'],'expires_at':o['observed']+o['ttl']+1,'fresh':o['status'] in ('in','out') and fresh(o['observed'],now,o['ttl'])} for o in obs])
+                     sources=[{'source':o['source'],'status':o['status'],'observed':o['observed'],'expires_at':rt.expiry(o['observed'],o['ttl']),'received_at':o['received'],'time_basis':clocks.get((r['id'],o['source'],o['observed']),'legacy_unspecified') if o['status'] in ('in','out') else None,'fresh':o['status'] in ('in','out') and fresh(o['observed'],now,o['ttl'])} for o in obs])
             result.append(p)
         with self.core.db() as c:features.attach_quotes(c,result,now)
         return result
 
-    def status(self, rows=None):
-        now=int(time.time())
+    def status(self, rows=None, now=None):
+        now=rt.now_s() if now is None else now
+        schedules=self.scheduler.records()
         with self.core.db() as c:
             health=[dict(r) for r in c.execute('SELECT * FROM source_health ORDER BY name') if r['name'].rsplit('.',1)[-1] not in RETIRED and r['name'].split('.')[0] not in RETIRED]
             for h in health:
-                if h['status']=='ok' and '.merchant.' in h['name'] and now-h['updated']>max(self.ttl,env_int('BUHUOLE_INTERVAL',600,300)*3 if h['name'].startswith('buhuole.') else env_int('SPACEVPS_INTERVAL',300,120)*3 if h['name'].startswith('spacevps.') else env_int('KUNAI_INTERVAL',60,30)*3):
-                    h['status']='stale'
-                if h['status']=='ok' and h['name'].endswith(('.stream','.events')) and now-h['updated']>180:
-                    h['status']='stale'
-                if h['status']=='ok' and (h['name'].endswith('.snapshot') or h['name'].startswith(('official.','details.','custom-'))) and h['last_success'] and now-h['last_success']>max(self.ttl,env_int('DISCOVERY_INTERVAL',300,180)*3 if h['name'].startswith('official.') else env_int('DETAIL_INTERVAL',180,120)*3 if h['name'].startswith('details.') else 3600 if h['name'].startswith('custom-') else env_int('OVH_INTERVAL',300,120)*3 if h['name'].startswith('ovh.') else env_int('WHMCS_INTERVAL',180,60)*3 if h['name'].startswith('whmcs.') else env_int('VMRACK_INTERVAL',120,60)*2 if h['name'].startswith('vmrack.') else env_int('KUNAI_INTERVAL',60,30)*3 if h['name'].startswith('kunai.') else env_int('BUHUOLE_INTERVAL',600,300)*3 if h['name'].startswith('buhuole.') else env_int('SPACEVPS_INTERVAL',300,120)*3 if h['name'].startswith('spacevps.') else env_int('AKILE_INTERVAL',60,30)*3 if h['name'].startswith('akile.') else env_int('CUBECLOUD_INTERVAL',180,120)*3 if h['name'].startswith('cubecloud.') else self.ttl):
-                    h['status']='stale'
-            counts={r['source']:r['n'] for r in c.execute("SELECT source,COUNT(*) n FROM observations WHERE observed+ttl>=? AND observed<=? AND status IN ('in','out') GROUP BY source",(now,now+5))}
+                name=h['name'];prefix=name.split('.')[0]
+                schedule=schedules.get(name)
+                if not schedule and '.merchant.' in name:
+                    schedule=schedules.get(prefix+'.snapshot')
+                interval=(schedule or {}).get('interval_s') or rt.source_interval(name,self.core.INTERVAL)
+                mode=(schedule or {}).get('mode') or ('stream' if name.endswith('.stream') else 'long_poll' if name.endswith('.events') else 'poll')
+                budget=rt.STREAM_HEALTH_TTL_S if mode in ('stream','long_poll') else max(self.ttl,interval*3)
+                if h['status']=='ok' and h['updated'] and now-h['updated']>budget:h['status']='stale'
+                h['reported_at']=h['updated'] or None
+                h['last_success_at']=h['last_success'] or None
+                if name=='whmcs.snapshot':
+                    # Coordinator health is not a successful SKU check.
+                    mode='coordinator';h['last_success_at']=None
+                h['interval_s']=interval if mode=='poll' else None
+                h['mode']=mode
+                h['schedule']=schedule
+                # Shared merchant snapshot timing is explicitly attributed.
+                h['schedule_scope']='worker' if name in schedules else 'parent' if schedule else None
+                if mode in ('stream','long_poll'):
+                    h['last_transport_ok_at']=max(h['last_success'] or 0,(schedule or {}).get('last_success_at') or 0) or None
+                    h['last_success_at']=None
+            counts={r['source']:r['n'] for r in c.execute("SELECT source,COUNT(*) n FROM observations WHERE observed+ttl>=? AND observed<=? AND status IN ('in','out') AND product NOT IN (SELECT product FROM product_lifecycle) GROUP BY source",(now,now+5))}
             mapping_count=c.execute('SELECT COUNT(*) FROM source_ids').fetchone()[0]
         rows=self.products(now) if rows is None else rows
-        return {'sources':health,'coverage':counts,'total':len(rows),'fresh':sum(r['status']!='unknown' for r in rows),
+        stats=contract.stock_counts(rows)
+        return {'sources':health,'stock_counts':stats,'coverage':counts,'total':len(rows),'fresh':stats['verified'],
+                'classification':{k:stats[k] for k in ('in','out','archived')},
                 'inventory_states':{s:sum(r.get('inventory_state')==s for r in rows) for s in ('fresh','unavailable','check_failed','stale','unverified')},
-                'unverified_archives':sum(':archive:' in r['id'] and r['status']=='unknown' for r in rows),
-                'mapping_count':mapping_count, 'last_success':max((h['last_success'] for h in health),default=0),
-                'sync_status':'OK: 有有效观测' if any(r['status']!='unknown' for r in rows) else '尚无有效实时库存'}
+                'mapping_count':mapping_count, 'last_success':max((h['last_success_at'] or 0 for h in health),default=0), 'as_of':now,
+                'sync_status':'OK: 有有效观测' if any(r.get('stock_verified') for r in rows) else '尚无有效实时库存'}
 
     def clear_redundant_direct_stock(self):
         """Remove obsolete live claims/checks, never catalogue, history or subscriptions."""
@@ -924,8 +998,9 @@ class Engine:
         from spacevps import SpaceVPS
         from akile import Akile
         from cubecloud import CubeCloud
+        from gap_review import GapReview
         with self.core.db(write=True) as c:
-            if not env_bool('DISCOVERY_ENABLED',True):c.execute("DELETE FROM observations WHERE source IN ('official','detail')");c.execute("DELETE FROM pending WHERE source IN ('official','detail')")
+            if not env_bool('DISCOVERY_ENABLED',True):c.execute("DELETE FROM observations WHERE source IN ('official','detail','gap')");c.execute("DELETE FROM pending WHERE source IN ('official','detail','gap')");c.execute("DELETE FROM source_health WHERE name LIKE 'gap.%'")
             # Custom mappings may change on restart: discard cached stock and establish a fresh baseline.
             c.execute("DELETE FROM observations WHERE source='custom'");c.execute("DELETE FROM pending WHERE source='custom'")
         self.clear_redundant_direct_stock()
@@ -940,8 +1015,8 @@ class Engine:
         for merchant in self.config.get('disabled_merchants',[]):
             for source in PRIORITY:self.invalidate_merchant(source,merchant)
         self.adapters = [
-            Aggregate(self,'stockping',os.getenv('STOCKPING_API','https://stockping.meowvps.com/v1'),self.core.INTERVAL),
-            Aggregate(self,'kunai',os.getenv('KUNAI_API','https://ai.ikunl.net/v1'),env_int('KUNAI_INTERVAL',60,30)),
+            Aggregate(self,'stockping',policy.api_url('STOCKPING_API'),self.core.INTERVAL),
+            Aggregate(self,'kunai',policy.api_url('KUNAI_API'),env_int('KUNAI_INTERVAL')),
             PPFlight(self), WHMCS(self), VMRack(self), OVH(self), Buhuole(self), SpaceVPS(self), Akile(self), CubeCloud(self)]
         for adapter in self.adapters:
             enabled = env_bool(adapter.name.upper()+'_ENABLED', adapter.name not in ('buhuole','spacevps')) and (adapter.name not in ('akile','cubecloud','ppflight','ovh','vmrack') or adapter.name not in self.config.get('disabled_merchants',[]))
@@ -975,6 +1050,13 @@ class Engine:
             if entry.get('check_product_pages') and key not in AGGREGATE_STOCK_ONLY:
                 detail=ProductDetails(self,key);self.adapters.append(detail)
                 self.health(detail.health_name,'starting','等待已发现的具体商品');threading.Thread(target=detail.loop,daemon=True,name=detail.health_name).start()
+        # Only unbound, already catalogued exact product addresses can enter
+        # this low-frequency queue. No new full merchant discovery workers.
+        if env_bool('DISCOVERY_ENABLED',True):
+            for merchant in sorted(AGGREGATE_STOCK_ONLY-set(self.config.get('disabled_merchants',[]))):
+                if not hosts_for(merchant) or REGISTRY[merchant]['adapter'] not in ('whmcs','links'):continue
+                gap=GapReview(self,merchant);self.adapters.append(gap)
+                threading.Thread(target=gap.loop,daemon=True,name=gap.health_name).start()
         for config in self.config.get('custom_json',[]):
             if not isinstance(config,dict) or not config.get('enabled',False) or config.get('merchant') in RETIRED:continue
             try:
@@ -988,18 +1070,25 @@ class Adapter:
     def __init__(self, engine, name, interval):
         self.e=engine;self.name=name;self.interval=interval
 
+    def begin_cycle(self,name=None,mode='poll'):
+        return self.e.scheduler.begin(name or self.name+'.snapshot',self.interval,mode)
+
+    def finish_cycle(self,result,delay=None,name=None,minimum=1):
+        return self.e.scheduler.wait(self.e.stop,name or self.name+'.snapshot',result,self.interval,delay,minimum)
+
     def loop(self):
         delay=self.interval
         while not self.e.stop.is_set():
+            self.begin_cycle()
             try:
                 detail=self.snapshot()
                 self.e.health(self.name+'.snapshot','ok',detail)
-                delay=self.interval
+                delay=self.interval;result='ok'
             except Exception as ex:
                 self.e.health(self.name+'.snapshot','error',fetch_error_detail(ex))
                 locked=isinstance(ex,sqlite3.OperationalError) and ('locked' in str(ex).lower() or 'busy' in str(ex).lower())
-                delay=3 if locked else max(self.interval,min(delay*2,120 if isinstance(self,(Aggregate,PPFlight)) else 900),getattr(ex,'retry',0))
-            self.e.stop.wait(delay)
+                delay=3 if locked else max(self.interval,min(delay*2,120 if isinstance(self,(Aggregate,PPFlight)) else 900),getattr(ex,'retry',0));result='error'
+            self.finish_cycle(result,delay if result=='error' else None)
 
 
 class Aggregate(Adapter):
@@ -1014,6 +1103,7 @@ class Aggregate(Adapter):
         self.lock=threading.Lock()
         self.ready=threading.Event()
         self._standby_cached=(0,False)
+        self._last_gap_reconcile=-1e12
         self.ttl=max(engine.ttl,interval*3)
 
     def read_merchants(self, raw, now):
@@ -1078,6 +1168,12 @@ class Aggregate(Adapter):
         with self.lock:
             poll=self.merchant_poll.get(merchant)
         return max(self.ttl, min(900, int(poll*3))) if poll else self.ttl
+
+    @staticmethod
+    def time_basis(r,event=False):
+        if event and stamp(r,'ts','timestamp','created_at','createdAt','occurred_at','occurredAt','event_time','time'):return 'upstream_event'
+        if stamp(r,'observed_at','observedAt','checked_at','checkedAt','last_checked_at','lastCheckedAt','last_checked','lastChecked','last_success','lastSuccess','stock_updated_at','stockUpdatedAt','stock_checked_at','stockCheckedAt','last_seen_at','lastSeenAt'):return 'product_observation'
+        return 'merchant_observation'
 
     def observation_check(self, r, item, now, event=False):
         merchant=item['merchant'];ttl=self.merchant_ttl(merchant)
@@ -1150,7 +1246,7 @@ class Aggregate(Adapter):
                     key=self.e.identity(c,self.name,item,upstream)
                     if state=='unknown' or not features.price_fields(item.get('price')):
                         c.execute('DELETE FROM quotes WHERE product=? AND source=? AND last_seen<=?',(key,self.name,min(ts,requested) if ts is not None else requested))
-                    self.e.ingest(c,self.name,item,upstream,state,ts,now,ttl=ttl,record_quote=(state!='unknown'),snapshot_cutoff=requested,check_reason=reason)
+                    self.e.ingest(c,self.name,item,upstream,state,ts,now,ttl=ttl,record_quote=(state!='unknown'),snapshot_cutoff=requested,check_reason=reason,time_basis=self.time_basis(rawrow))
                     c.execute('RELEASE aggregate_item')
                 except ValueError:
                     c.execute('ROLLBACK TO aggregate_item');c.execute('RELEASE aggregate_item')
@@ -1162,6 +1258,11 @@ class Aggregate(Adapter):
             # A malformed row must not cause unrelated archived identities to be
             # treated as disappeared. Their genuine observations expire normally.
             if not incomplete:self.e.reconcile_snapshot(c,self.name,seen,requested)
+            if count and time.monotonic()-self._last_gap_reconcile>=900:
+                from gap_review import reconcile_aggregate
+                unique=[(rawrow,item,upstream) for rawrow,item,upstream in good if ids[item['id']]==1 and upstreams[upstream]==1]
+                reconcile_aggregate(self.e,c,self.name,unique,seen,now,allow_name=not incomplete)
+                self._last_gap_reconcile=time.monotonic()
         # Report merchant-specific causes even if every record is unverified.
         # Use a separate namespace; ordinary health cards show only source totals.
         checks=[]
@@ -1226,7 +1327,7 @@ class Aggregate(Adapter):
         digest=hashlib.sha256(f'{upstream}|{state}|{ts}'.encode()).hexdigest()
         if c.execute('INSERT OR IGNORE INTO seen_events VALUES(?,?,?)',(self.name,digest,now)).rowcount==0:
             return True
-        self.e.ingest(c,self.name,item,upstream,state,ts,now,ttl=ttl,notify=notify,record_quote=event_has_quote)
+        self.e.ingest(c,self.name,item,upstream,state,ts,now,ttl=ttl,notify=notify,record_quote=event_has_quote,time_basis=self.time_basis(event,True))
         return True
 
     def safe_event_record(self,c,event,now,notify,sse_id=None,event_name=None):
@@ -1344,14 +1445,15 @@ class Aggregate(Adapter):
             if self._is_standby():
                 self.e.health(self.name+'.stream','standby','主源事件通道及备用商品覆盖正常；保留备用快照')
                 self.e.stop.wait(15);continue
+            self.begin_cycle(self.name+'.stream','stream')
             try:
                 self.stream()
-                delay=3
+                result='standby';delay=3
                 self.e.health(self.name+'.stream','standby','事件流断开，正在重连')
             except Exception as ex:
                 self.e.health(self.name+'.stream','error',f'{type(ex).__name__}: {ex}')
-                delay=max(min(delay*2,120),getattr(ex,'retry',0))
-            self.e.stop.wait(delay)
+                delay=max(min(delay*2,120),getattr(ex,'retry',0));result='error'
+            self.finish_cycle(result,delay,self.name+'.stream')
 
     def event_loop(self):
         while not self.ready.wait(1):
@@ -1365,15 +1467,16 @@ class Aggregate(Adapter):
             if self._is_standby():
                 self.e.health(self.name+'.events','standby','主源事件通道及备用商品覆盖正常；保留备用快照')
                 self.e.stop.wait(15);continue
+            self.begin_cycle(self.name+'.events','long_poll')
             try:
                 n,h,initial=self.poll_events(0 if self.e.get_cursor(self.name+'.bootstrapped')!='1' else 30)
                 self.e.health(self.name+'.events','standby' if initial or (n and not h) else 'ok',f'事件补偿：识别 {h}/{n}'+('；初始化历史游标' if initial else ''))
                 delay=3
                 # Don't hammer an endpoint that returns an empty response immediately.
-                self.e.stop.wait(1 if n else 3)
+                self.finish_cycle('ok',1 if n else 3,self.name+'.events')
             except Exception as ex:
                 self.e.health(self.name+'.events','error',f'{type(ex).__name__}: {ex}')
-                delay=max(min(delay*2,120),getattr(ex,'retry',0));self.e.stop.wait(delay)
+                delay=max(min(delay*2,120),getattr(ex,'retry',0));self.finish_cycle('error',delay,self.name+'.events')
 
 
 def sse_frames(stream):
@@ -1409,7 +1512,7 @@ def sse_frames(stream):
 class PPFlight(Adapter):
     URL='https://www.ppflight.com/api/public/v1/stock'
     def __init__(self,e):
-        super().__init__(e,'ppflight',env_int('PPFLIGHT_INTERVAL',30,30))
+        super().__init__(e,'ppflight',env_int('PPFLIGHT_INTERVAL'))
         self.etag=None
         self.updated=None
 
@@ -1436,7 +1539,7 @@ class PPFlight(Adapter):
         for r in rows:
             if not isinstance(r,dict) or not str(r.get('pid','')).isdigit() or int(r['pid'])<=0 or not isinstance(r.get('name'),str) or not r['name'].strip():
                 raise ValueError('invalid PPFlight public plan')
-            pid=str(r['pid']);state='unknown'
+            pid=str(r['pid']);state='unknown' if raw['sales_open'] else 'out'
             if raw['sales_open']:
                 if r.get('state')=='available' and r.get('available') is True:
                     state='in'
@@ -1450,7 +1553,7 @@ class PPFlight(Adapter):
             raise ValueError('duplicate PPFlight PID')
         with self.e.core.db(write=True) as c:
             for item,pid,state in good:
-                self.e.ingest(c,self.name,item,pid,state,ts,now,record_quote=True)
+                self.e.ingest(c,self.name,item,pid,state,ts,now,record_quote=True,notify=raw['sales_open'])
             self.e.reconcile_snapshot(c,self.name,{self.e.identity(c,self.name,item,pid) for item,pid,_ in good},ts)
         self.etag=h.get('ETag');self.updated=ts
         count=sum(s in ('in','out') for _,_,s in good)
@@ -1537,8 +1640,8 @@ def whmcs_state(html,url,pid,hosts,requested_url=None,expected_name=None):
 
 class WHMCS(Adapter):
     def __init__(self,e):
-        super().__init__(e,'whmcs',env_int('WHMCS_INTERVAL',180,60))
-        self.gap=env_int('WHMCS_REQUEST_GAP',6,6)
+        super().__init__(e,'whmcs',env_int('WHMCS_INTERVAL'))
+        self.gap=env_int('WHMCS_REQUEST_GAP')
         self.next_due={};self.last_attempt={};self.backlog={};self.waiting_since={}
     def loop(self):
         # Independent merchant queues eliminate cross-merchant head-of-line
@@ -1548,7 +1651,7 @@ class WHMCS(Adapter):
         reports={};lock=threading.Lock()
         def work(m):
             while not self.e.stop.is_set():
-                started=time.monotonic()
+                job='whmcs.merchant.'+m;started=self.begin_cycle(job)
                 try:
                     detail=self.snapshot(m);status='ok'
                 except Exception as ex:
@@ -1556,13 +1659,13 @@ class WHMCS(Adapter):
                 with lock:reports[m]=(status,detail)
                 delay=self.gap if self.backlog.get(m) else min(20,self.interval)
                 current=time.monotonic()
-                self.e.stop.wait(max(self.gap,delay-(current-started),self.next_due.get(m,0)-current))
+                self.finish_cycle(status,max(self.gap,delay-(current-started),self.next_due.get(m,0)-current),job)
         for m in merchants:
             threading.Thread(target=work,args=(m,),name='whmcs-'+m,daemon=True).start()
         while not self.e.stop.is_set():
             with lock:current=list(reports.values())
             valid=sum(st=='ok' for st,_ in current)
-            self.e.health(self.name+'.snapshot','ok' if valid or not merchants else 'error' if current else 'starting',f'{valid}/{len(merchants)} 个商家补测队列正常；独立截止时间调度')
+            self.e.health(self.name+'.snapshot','ok' if valid else 'standby' if not merchants else 'error' if current else 'starting',f'{valid}/{len(merchants)} 个商家补测队列正常；独立截止时间调度')
             self.e.stop.wait(15)
     def snapshot(self,only_merchant=None):
         rows=self.e.products(merchant=only_merchant); merchants=set(self.e.config.get('whmcs_merchants',['buyvm','spartanhost','hostdare']))-AGGREGATE_STOCK_ONLY
@@ -1594,11 +1697,11 @@ class WHMCS(Adapter):
         # Bounded, deadline-aware batches. Keep the original request gap and
         # per-sweep cap; a backlog causes an earlier *next* sweep.
         with self.e.core.db() as c:watched={r[0] for r in c.execute('SELECT DISTINCT product FROM subs')}
-        limit=env_int('WHMCS_MAX_PER_MERCHANT',4,1)
+        limit=env_int('WHMCS_MAX_PER_MERCHANT')
         now=int(time.time());mono=time.monotonic()
         for m,items in list(queues.items()):
             indexed={x[2]['id']:x for x in items}
-            order=stock_refresh_schedule([x[2] for x in items],now,mono,self.last_attempt,self.interval,max(self.gap,env_int('DISCOVERY_GAP',10,6)),max(self.e.ttl,self.interval*3),watched,self.waiting_since)
+            order=stock_refresh_schedule([x[2] for x in items],now,mono,self.last_attempt,self.interval,max(self.gap,env_int('DISCOVERY_GAP')),max(self.e.ttl,self.interval*3),watched,self.waiting_since)
             self.backlog[m]=len(order)>limit
             stats[m]['candidates']=len(items)
             if self.next_due.get(m,0)-mono>self.gap:
@@ -1661,7 +1764,7 @@ class VMRack(Adapter):
     URL='https://www.vmrack.net/zh-CN/pricing'
     PAGES=(URL,'https://www.vmrack.net/zh-CN/vps')
     def __init__(self,e):
-        super().__init__(e,'vmrack',env_int('VMRACK_INTERVAL',120,60))
+        super().__init__(e,'vmrack',env_int('VMRACK_INTERVAL'))
     def parse(self,html):
         from discovery import Tree,CHALLENGE
         root=Tree(html).root
@@ -1681,9 +1784,10 @@ class VMRack(Adapter):
             name=match.group(0);region=row[1];price=row[7] if len(row)>=8 and re.search(r'\d',row[7]) else row[-2]
             if not re.search(r'\d',price):continue
             # “立即购买” appears on sold-out rows too; never use it as a positive signal.
-            first=row[0].lower();st='unknown'
-            if re.search(r'已售罄|缺货|无货|sold\s*out|out of stock',first):st='out'
-            elif not re.search(r'unavailable|not available|无货|暂无库存|暂不可用|库存紧张',first) and re.search(r'\bin stock\b|\bavailable\b|有货|库存充足',first):st='in'
+            first=' '.join(row).lower();st='unknown'
+            from discovery import OUT_MARKER,PURCHASE_LABEL
+            if OUT_MARKER.search(first) or re.search(r'已售罄|缺货|无货|sold\s*out|out of stock',first):st='out'
+            elif not re.search(r'unavailable|not available|无货|暂无库存|暂不可用|库存紧张',first) and re.search(r'\bin stock\b|\bavailable\b|有货|库存充足|立即购买|立即订购|order now|buy now',first):st='in'
             key='|'.join([name,region,price])
             out.append(({'id':'vmrack:public:'+hashlib.sha256(key.encode()).hexdigest()[:24],'merchant':'vmrack','pid':'','name':name,'region':region,'price':price,'specs':' / '.join([row[2]+' vCPU' if re.fullmatch(r'\d+',row[2]) else row[2],row[3]+' RAM',row[4]+' disk',row[6]]) if len(row)>=8 else ' / '.join(row[2:-2]),'kind':'unclassified','source':self.URL,'url':self.URL,'note':'公开定价表；不同区域或账期不自动合并。'},key,st))
         if not out:
@@ -1692,7 +1796,7 @@ class VMRack(Adapter):
         if not out:raise ValueError('VMRack public HTML contains no identified VPS table or card')
         return out
     def parse_cards(self,html):
-        from discovery import Tree,Node,stock_value,CHALLENGE
+        from discovery import Tree,Node,stock_value,CHALLENGE,card_stock,enabled_order
         from catalog_display import specs_for
         tree=Tree(html);root=tree.root
         if CHALLENGE.search(root.text()[:6000]):raise ValueError('challenge or maintenance page')
@@ -1713,8 +1817,7 @@ class VMRack(Adapter):
                     price=next(iter(prices));price=re.sub(r'\s+','',price)
                     region=location.group(0);key='|'.join([name,region,price])
                     signals={stock_value(x.text()) for x in parent.walk()};signals.discard('unknown')
-                    # Buy/Get Started buttons are not stock, even if enabled.
-                    st=next(iter(signals)) if len(signals)==1 else 'unknown'
+                    st=card_stock(parent,'vmrack',any(enabled_order(x) for x in parent.walk()))
                     item=dict(id='vmrack:public:'+hashlib.sha256(key.encode()).hexdigest()[:24],merchant='vmrack',pid='',name=name,region=region,price=price,specs=t,kind='regular',source='https://www.vmrack.net/zh-CN/vps',url='https://www.vmrack.net/zh-CN/vps',note='Official VPS product card; no stock inferred from purchase buttons.')
                     if key in out and out[key][2]!=st:conflicts.add(key)
                     out[key]=(item,key,st);break

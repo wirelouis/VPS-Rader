@@ -15,16 +15,16 @@ class Hardening(unittest.TestCase):
         with app.db() as c:return self.e.ingest(c,source,self.row(key),key,state,ts,self.n+10)
     def test_conflict_tombstone(self):
         self.observe('out',self.n);self.observe('in',self.n);self.observe('in',self.n)
-        self.assertEqual(self.row()['status'],'unknown')
+        self.assertEqual(self.row()['status'],'out')
         self.observe('in',self.n+1);self.assertEqual(self.row()['status'],'in')
         with app.db() as c:self.assertEqual(c.execute('SELECT count(*) FROM events').fetchone()[0],0)
     def test_unknown_prevents_old_replay(self):
         self.observe('in',self.n);self.observe('unknown',self.n+5);self.observe('in',self.n+2)
-        self.assertEqual(self.row()['status'],'unknown')
+        self.assertEqual(self.row()['status'],'out')
     def test_disappeared_snapshot_preserves_archive(self):
         self.observe('in',self.n)
         with app.db() as c:self.e.reconcile_snapshot(c,'stockping',set(),self.n+1)
-        self.assertEqual(self.row()['status'],'unknown');self.assertEqual(len(self.e.products()),85)
+        self.assertEqual(self.row()['status'],'out');self.assertEqual(len(self.e.products()),85)
     def test_newer_sse_survives_snapshot_cutoff(self):
         self.observe('in',self.n+4)
         with app.db() as c:self.e.reconcile_snapshot(c,'stockping',set(),self.n+1)
@@ -46,9 +46,9 @@ class Hardening(unittest.TestCase):
         self.assertIsNone(self.e.get_cursor('stockping.poll'));self.assertIsNone(self.e.get_cursor('stockping.sse'))
     def test_disabled_merchant_cannot_create_live_stock(self):
         self.e.config['disabled_merchants']=['dmit'];self.observe('in',self.n)
-        self.assertEqual(self.row()['status'],'unknown')
+        self.assertEqual(self.row()['status'],'out')
     def test_hidden_stock_does_not_count(self):
-        html='<div><h3>Plan</h3><span hidden>In stock</span><template><span>In stock</span></template><a href="/cart.php?a=add&amp;pid=8">Order Now</a></div>'
+        html='<div><h3>Plan</h3><span hidden>In stock</span><template><span>In stock</span></template><a aria-disabled="true" href="/cart.php?a=add&amp;pid=8">Order Now</a></div>'
         rows,_=discovery.parse_catalog(html,'https://www.dmit.io/','dmit',registry.hosts_for('dmit'))
         self.assertEqual(rows[0][1],'unknown')
     def test_direct_detail_survives_catalog_unknown(self):

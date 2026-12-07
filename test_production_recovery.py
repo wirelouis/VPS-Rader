@@ -79,7 +79,7 @@ class Recovery(unittest.TestCase):
         self.e.client=FakeClient([{'merchants':[{'id':'dmit','online':True,'last_checked':self.now}]},{'products':[p,dict(p,name='Conflict'),other]}])
         a.snapshot()
         rows={x['id']:x for x in self.e.products()}
-        self.assertEqual(rows['dmit:99001']['status'],'unknown')
+        self.assertEqual(rows['dmit:99001']['status'],'out')
         self.assertEqual(rows['dmit:99002']['status'],'out')
     def test_ppflight_stale_contract_reports_reason(self):
         self.e.client=FakeClient([{'schema':'ppflight.public-stock.v1','sales_open':True,'updated_at':self.now-10000,'data':[]}])

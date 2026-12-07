@@ -1,6 +1,8 @@
 """Regression tests for recovery of genuine merchant observations and dashboard state."""
 import json
 import unittest
+from unittest.mock import patch
+import radar_time as rt
 from dashboard_cache import DashboardSnapshot
 from inventory import whmcs_state
 from discovery import parse_catalog, stock_value, detail_state, nosla_rows, evoxt_rows
@@ -20,7 +22,7 @@ class GapRecoveryTests(unittest.TestCase):
         self.assertEqual(item['pid'],'952')
         self.assertEqual(product_specs(item)['ram_mb'],1024)
         rows,_=parse_catalog(html.replace('46 Available','Limited offer'),base,'dmit',{'www.dmit.io'})
-        self.assertEqual(rows[0][1],'unknown')
+        self.assertEqual(rows[0][1],'in')
 
     def test_whmcs_identity_on_redirect(self):
         h={'www.dmit.io'}
@@ -72,7 +74,7 @@ class GapRecoveryTests(unittest.TestCase):
         self.assertEqual(len(rows),1)
         self.assertEqual(rows[0][2],'out')
         self.assertEqual(product_specs(rows[0][0])['disk_gb'],40)
-        self.assertEqual(worker.parse(html.replace('已售罄','立即购买'))[0][2],'unknown')
+        self.assertEqual(worker.parse(html.replace('已售罄','立即购买'))[0][2],'in')
 
     def test_retired_merchants_removed_from_active_scope(self):
         import registry
@@ -88,12 +90,23 @@ class GapRecoveryTests(unittest.TestCase):
     def test_snapshot_and_strict_diagnostics(self):
         cache=DashboardSnapshot()
         self.assertIsNone(cache.get())
-        payload={'products':[{'id':'a'}],'snapshot_at':123}
-        cache.publish(payload)
-        with self.assertRaises(ValueError):cache.publish({'products':None})
-        self.assertEqual(json.loads(cache.get()),payload)
-        rows=[{'id':'old','status':'unknown','kind':'historical'},{'id':'new','status':'unknown','kind':'regular'}]
+        now=1704067200
+        payload={'products':[{'id':'a'}],'snapshot_at':now}
+        with patch('dashboard_cache.time.time',return_value=now), patch('dashboard_cache.time.monotonic',return_value=100):
+            cache.publish(payload)
+            with self.assertRaises(ValueError):cache.publish({'products':None})
+            self.assertEqual(json.loads(cache.get()),payload)
+        # A cached snapshot cannot become fresh merely by being re-read.
+        with patch('dashboard_cache.time.time',return_value=now+rt.SNAPSHOT_STALE_S+1), patch('dashboard_cache.time.monotonic',return_value=101):
+            self.assertIsNone(cache.get())
+        # Monotonic age also bounds the lifetime when the wall clock stops.
+        with patch('dashboard_cache.time.time',return_value=now), patch('dashboard_cache.time.monotonic',return_value=100+rt.SNAPSHOT_STALE_S+1):
+            self.assertIsNone(cache.get())
+        # A backward wall-clock jump cannot make a future snapshot valid.
+        with patch('dashboard_cache.time.time',return_value=now-rt.FUTURE_TOLERANCE_S-1), patch('dashboard_cache.time.monotonic',return_value=101):
+            self.assertIsNone(cache.get())
+        rows=[{'id':'old','status':'archived','kind':'historical'},{'id':'new','status':'out','kind':'regular'}]
         gaps=product_gaps(rows)
-        self.assertEqual((gaps['pending_total'],gaps['pending_active'],gaps['pending_historical'],gaps['missing_specs_total']),(2,1,1,2))
+        self.assertEqual((gaps['classified_total'],gaps['fallback_out_total'],gaps['archived_total'],gaps['missing_specs_total']),(2,1,1,2))
 
 if __name__=='__main__':unittest.main()

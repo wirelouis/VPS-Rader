@@ -1,9 +1,10 @@
 """P2: conservative read-only public catalogue discovery and official stock adapters.
 Only configured HTTPS hosts, bounded traversal, no checkout / login / POST.
-An order link is catalogue evidence, not proof of stock.
+An enabled, product-specific order control without a sold-out signal is purchase evidence.
 """
 import hashlib, json, re, time, urllib.parse
 import catalog_quality
+import radar_time as rt
 from collections import defaultdict, deque
 from email.utils import parsedate_to_datetime
 from html.parser import HTMLParser
@@ -50,6 +51,29 @@ class Tree(HTMLParser):
             if n.tag==t:self.current=n.parent;return
             n=n.parent
     def handle_data(self,d):self.current.children.append(d)
+
+PURCHASE_LABEL=re.compile(r'^(?:order(?: now| this package)?|buy(?: now)?|add to cart|checkout|deploy(?: vps| now)?|purchase(?: plan| now)?|get started|configure(?: server| product)?|立即(?:购买|订购|下单|開通|開啟|訂購|購買|开通|申请)|订购|购买|下单|加入购物车|選購|select(?: plan)?)(?:\s*[-–].*)?$',re.I)
+OUT_MARKER=re.compile(r'(?:\b(?:out of stock|sold\s*out|0\s*(?:available(?: in stock)?|in stock|orders?)|stock\s*[:=]\s*0)\b|已售罄|暂时售罄|暫時售罄|库存不足|暂无库存|暫無庫存|名额已满|名額已滿|缺货|缺貨|售完|无货|無貨|(?:库存|庫存|剩余|剩餘)\s*(?:为|為|[:：])?\s*0\s*(?:台|件|个|個)?(?:\s|$))',re.I)
+
+def enabled_order(n):
+    a=n.attrs;classes=set((a.get('class') or '').casefold().split())
+    if n.tag not in ('a','button','input') or 'disabled' in a or a.get('aria-disabled')=='true' or classes.intersection({'disabled','sold-out','out-of-stock'}):return False
+    if not PURCHASE_LABEL.fullmatch(n.text() or a.get('value') or a.get('aria-label') or ''):return False
+    if n.tag=='a':
+        href=(a.get('href') or '').strip()
+        return bool(href and not href.startswith(('#','javascript:')) or a.get('data-href') or a.get('data-url') or a.get('onclick'))
+    return n.tag=='button' or a.get('type','').lower() in ('submit','button')
+
+def card_stock(card,merchant,can_order):
+    nodes=list(card.walk())
+    # Scope labels to one product, including nested stock count/label elements.
+    # Explicit zero and sold-out always override a still visible order control.
+    for n in nodes:
+        t=n.text()
+        if len(t)<=160 and (stock_value(t,merchant)=='out' or OUT_MARKER.search(t)):
+            return 'out'
+    if any(stock_value(n.text(),merchant)=='in' for n in nodes if n.text().casefold()!='available' and len(n.text())<160):return 'in'
+    return 'in' if can_order else 'unknown'
 
 def digest(s):return hashlib.sha256(s.encode()).hexdigest()[:24]
 
@@ -130,14 +154,7 @@ def stock_value(v,merchant=None):
     if STOCK_IN.fullmatch(v) or re.fullmatch(r'[1-9]\d*\s+(?:in stock|可用|可訂購|可订购|available in stock)',v,re.I):return 'in'
     return 'unknown'
 
-def direct_time(headers,now,ttl):
-    """Direct GET receipt is not a merchant event timestamp. Respect explicit cache age/date."""
-    try:age=int(headers.get('Age','0'));ts=now-max(age,0)
-    except (ValueError,TypeError):return None
-    if headers.get('Date'):
-        try:ts=min(ts,int(parsedate_to_datetime(headers['Date']).timestamp()))
-        except (ValueError,TypeError,OverflowError):return None
-    return ts if fresh(ts,now,ttl) else None
+direct_time = rt.direct_observation
 
 def heading(node,merchant=None):
     for child in node.walk():
@@ -192,7 +209,7 @@ def parse_catalog(html,base,merchant,hosts,allow_stock=True):
                 if len(product_titles)>1:break
                 card=parent;name=h
                 if re.search(r'\b(?:CPU|vCPU|RAM|memory|storage|SSD|NVMe|HDD)\b|内存|硬盘',parent.text(),re.I) and len(parent.text())<3000 and merchant!='dedione':
-                    if merchant not in ('buyvm','greencloud') or any(stock_value(x.text(),merchant)!='unknown' for x in children) or re.search(r'\s+\d+\s+(?:available|in stock)\s*$',h,re.I):break
+                    if any(stock_value(x.text(),merchant)!='unknown' or OUT_MARKER.search(x.text()) for x in children if len(x.text())<160):break
             parent=parent.parent
         # DigitalVirt's public Tokyo storefront uses custom div titles rather
         # than h2/h3. Identify the card by its one exact PID, title and fields.
@@ -224,7 +241,10 @@ def parse_catalog(html,base,merchant,hosts,allow_stock=True):
             signals={stock_value(x,merchant) for x in lines if x.casefold()!='available'}
             signals.add(title_stock);signals.discard('unknown')
             # Exact stock labels only; generic order buttons and location availability are not signals.
-            if allow_stock and len(signals)==1:st=next(iter(signals))
+            if allow_stock:
+                can_order=any(enabled_order(a) and anchors.get(a,(None,))[0]==key for a in card.walk())
+                st='out' if title_stock=='out' else card_stock(card,merchant,can_order)
+                if st=='unknown' and title_stock=='in':st='in'
             prices=list(dict.fromkeys(PRICE.findall(card.text())))
             if len(prices)==1:price=prices[0]
             elif prices and len(set(prices))==1:price=prices[0]
@@ -386,9 +406,7 @@ def nosla_rows(html,base,hosts):
         # with another group or an archive. Only one unique name may exist.
         key='nosla:package:'+pkg if pkg else 'nosla:official:'+digest(u.path.rstrip('/')+'|'+q['group_id']+'|'+name)
         if key in rows:conflicts.add(key);continue
-        signals={stock_value(x.text()) for x in card.walk() if x.tag not in ('table','tr','td') and x.text().casefold()!='available'}
-        signals.discard('unknown')
-        st=next(iter(signals)) if len(signals)==1 else 'unknown'
+        st=card_stock(card,'nosla',any(enabled_order(x) for x in card.walk()))
         from catalog_display import explicit_spec_fields
         vals=dict(fields)
         typed=explicit_spec_fields(fields)
@@ -494,19 +512,19 @@ def bwh_catalog_metadata(raw):
 class OfficialStore(Adapter):
     """One independent worker per merchant. Catalogue and live coverage reported separately."""
     def __init__(self,e,merchant):
-        super().__init__(e,'official',env_int('DISCOVERY_INTERVAL',300,180));self.merchant=merchant;self.entry=REGISTRY[merchant];self.hosts=hosts_for(merchant);self.gap=env_int('DISCOVERY_GAP',10,6);self.limit=max(env_int('DISCOVERY_MAX_PAGES',12,1),24 if merchant in ('lisahost','racknerd','rfchost','lightlayer','nosla') else 12);self.health_name='official.'+merchant
+        super().__init__(e,'official',env_int('DISCOVERY_INTERVAL'));self.merchant=merchant;self.entry=REGISTRY[merchant];self.hosts=hosts_for(merchant);self.gap=env_int('DISCOVERY_GAP');self.limit=max(env_int('DISCOVERY_MAX_PAGES'),24 if merchant in ('lisahost','racknerd','rfchost','lightlayer','nosla') else 12);self.health_name='official.'+merchant
         self.category_queue=deque();self.category_seen=set();self.last_valid=0
         if merchant in AGGREGATE_METADATA_ONLY:self.interval=max(self.interval,3600);self.limit=max(self.limit,len(self.entry['pages']))
     def loop(self):
         delay=self.interval
         while not self.e.stop.is_set():
-            started=time.monotonic()
+            started=self.begin_cycle(self.health_name)
             try:
-                detail=self.snapshot();self.e.health(self.health_name,'ok' if self.last_valid else 'standby',detail);delay=self.interval
-                self.e.stop.wait(max(0,delay-(time.monotonic()-started)))
+                detail=self.snapshot();result='ok' if self.last_valid else 'standby';self.e.health(self.health_name,result,detail);delay=self.interval
+                self.finish_cycle(result,name=self.health_name)
             except Exception as ex:
                 self.e.health(self.health_name,'error',fetch_error_detail(ex));delay=max(self.interval,min(delay*2,3600),getattr(ex,'retry',0))
-                self.e.stop.wait(delay)
+                self.finish_cycle('error',delay,self.health_name)
     def snapshot(self):
         if self.merchant in AGGREGATE_STOCK_ONLY and self.merchant not in AGGREGATE_METADATA_ONLY:
             self.last_valid=0
@@ -547,7 +565,7 @@ class OfficialStore(Adapter):
                 if self.entry['adapter']=='table':rows=matrix_rows(html,final);groups=[]
                 elif self.merchant=='evoxt':rows=evoxt_rows(html,final);groups=[]
                 elif self.merchant=='nosla':rows,groups=nosla_rows(html,final,self.hosts)
-                else:rows,groups=parse_catalog(html,final,self.merchant,self.hosts,allow_stock=self.entry['adapter']=='whmcs' or self.merchant in ('digitalvirt','lightlayer'))
+                else:rows,groups=parse_catalog(html,final,self.merchant,self.hosts,allow_stock=self.entry['adapter'] in ('whmcs','links'))
                 for g in groups:
                     if g not in self.category_seen and len(self.category_seen)<500:
                         self.category_seen.add(g);self.category_queue.append(g)
@@ -609,7 +627,7 @@ class OVH(Adapter):
     BASE='https://api.eu.ovhcloud.com/v1'
     DOC='https://developers.us.ovhcloud.com/reference/bare-metal-cloud/vps/catalog/'
     def __init__(self,e):
-        super().__init__(e,'ovh',env_int('OVH_INTERVAL',300,120));self.subsidiary='FR';self.base=self.BASE
+        super().__init__(e,'ovh',env_int('OVH_INTERVAL'));self.subsidiary='FR';self.base=self.BASE
     def snapshot(self):
         _,headers,catalog=self.e.client.json(self.base+'/order/catalog/public/vps?ovhSubsidiary='+self.subsidiary)
         if not isinstance(catalog,dict) or not isinstance(catalog.get('plans'),list):raise ValueError('invalid OVH catalog')
@@ -672,7 +690,8 @@ def detail_state(html,url,merchant,expected_key,hosts,requested_url=None,expecte
                 if any(v.casefold()=='configure server' for v in headings) and any(v.casefold()=='configuration summary' for v in headings) and any(re.search(r'configureproduct|confproduct',str(a.get('id',''))+' '+str(a.get('action','')),re.I) for a in p.forms):
                     return 'in'
     if not link or link[0]!=expected_key:return 'unknown'
-    text=Tree(html).root.text()
+    root=Tree(html).root
+    text=root.text()
     if CHALLENGE.search(text[:6000]):return 'unknown'
     if REGISTRY.get(merchant,{}).get('adapter')=='whmcs' and merchant!='digitalvirt':
         if link[1]:
@@ -682,7 +701,8 @@ def detail_state(html,url,merchant,expected_key,hosts,requested_url=None,expecte
         # message is sufficient; absence of it never implies stock.
         if re.search(r'\bwe are currently out of stock on this (?:plan|item|product)\b',text,re.I):return 'out'
         if re.search(r'\b(?:the (?:plan|product) you (?:selected|have selected)|this (?:product|plan)) (?:is|has been) (?:currently |temporarily )?(?:out of stock|sold out)\b|该产品已售罄|此产品已售罄',text,re.I):return 'out'
-        return 'unknown'
+        rows,_=parse_catalog(html,url,merchant,hosts,allow_stock=True)
+        return next((st for p,st in rows if p['id']==expected_key),'unknown')
     if merchant=='lightlayer':
         # Explicit SKU-specific message only. A cart form or marketing CTA
         # alone is not proof of stock for HostBill.
@@ -691,8 +711,10 @@ def detail_state(html,url,merchant,expected_key,hosts,requested_url=None,expecte
     if merchant=='cloudcone':
         out=bool(re.search(r'\bthis plan is out of stock\b',text,re.I))
         count=re.findall(r'\b(?:only\s+)?(\d+)\s+available in stock\b',text,re.I)
-        sig=set(['out'] if out else [])|{('in' if int(n)>0 else 'out') for n in count}
-        return next(iter(sig)) if len(sig)==1 else 'unknown'
+        if out or '0' in count:return 'out'
+        if count:return 'in'
+        rows,_=parse_catalog(html,url,merchant,hosts,allow_stock=True)
+        return next((st for p,st in rows if p['id']==expected_key),'unknown')
     if merchant=='digitalvirt':
         # Official product page has a product-specific sold-out message. Configuration pages
         # redirect to a cart index and cannot be attributed to the slug without further evidence.
@@ -700,28 +722,31 @@ def detail_state(html,url,merchant,expected_key,hosts,requested_url=None,expecte
     if merchant=='shlii':
         # Package-level sold-out message is meaningful for a specific linked package.
         if re.search(r'the linked package is sold out|所选套餐已售罄|链接的套餐已售罄',text,re.I):return 'out'
+    if merchant=='digitalvirt':
+        rows,_=parse_catalog(html,url,merchant,hosts,allow_stock=True)
+        return next((st for p,st in rows if p['id']==expected_key),'unknown')
     return 'unknown'
 
 class ProductDetails(Adapter):
     """Read public product configuration pages for providers with documented explicit messages."""
     def __init__(self,e,merchant):
-        super().__init__(e,'detail',env_int('DETAIL_INTERVAL',180,120));self.merchant=merchant;self.hosts=hosts_for(merchant);self.health_name='details.'+merchant;self.gap=env_int('DISCOVERY_GAP',10,6);self.index=0;self.last_valid=0;self.last_attempt={};self.backlog=False;self.waiting_since={}
+        super().__init__(e,'detail',env_int('DETAIL_INTERVAL'));self.merchant=merchant;self.hosts=hosts_for(merchant);self.health_name='details.'+merchant;self.gap=env_int('DISCOVERY_GAP');self.index=0;self.last_valid=0;self.last_attempt={};self.backlog=False;self.waiting_since={}
     def loop(self):
         delay=self.interval
         while not self.e.stop.is_set():
-            started=time.monotonic()
+            started=self.begin_cycle(self.health_name)
             try:
-                detail=self.snapshot();self.e.health(self.health_name,'ok' if self.last_valid else 'standby',detail);delay=self.interval
+                detail=self.snapshot();result='ok' if self.last_valid else 'standby';self.e.health(self.health_name,result,detail);delay=self.interval
                 # Observe expiring upstream signals before they disappear; keep
                 # checking due queues while preserving the shared HTTP gate.
                 target=self.gap if self.backlog else min(20,self.interval)
-                self.e.stop.wait(max(self.gap,target-(time.monotonic()-started)))
+                self.finish_cycle(result,max(self.gap,target-(time.monotonic()-started)),self.health_name)
             except Exception as ex:
                 self.e.health(self.health_name,'error',fetch_error_detail(ex))
                 # The per-product retry window prevents repeated bad pages
                 # monopolizing the queue; explicit HTTP cooldown still wins.
                 delay=max(min(30,self.interval),getattr(ex,'retry',0))
-                self.e.stop.wait(delay)
+                self.finish_cycle('error',delay,self.health_name)
     def snapshot(self):
         if self.merchant in AGGREGATE_STOCK_ONLY:
             self.last_valid=0
@@ -746,7 +771,7 @@ class ProductDetails(Adapter):
         indexed={x[0]['id']:x for x in candidates}
         mono=time.monotonic()
         order=stock_refresh_schedule([x[0] for x in candidates],int(time.time()),mono,self.last_attempt,self.interval,self.gap,max(self.e.ttl,self.interval*2),watched,self.waiting_since)
-        n=env_int('DETAIL_MAX_PRODUCTS',12,1)
+        n=env_int('DETAIL_MAX_PRODUCTS')
         selected=[indexed[k] for k in order[:n]]
         self.backlog=len(order)>n
         if not selected:
@@ -812,9 +837,10 @@ class CustomJSON(Adapter):
     def loop(self):
         delay=self.interval
         while not self.e.stop.is_set():
-            try:self.e.health(self.health_name,'ok',self.snapshot());delay=self.interval
-            except Exception as ex:self.e.health(self.health_name,'error',fetch_error_detail(ex));delay=max(self.interval,min(delay*2,3600),getattr(ex,'retry',0))
-            self.e.stop.wait(delay)
+            self.begin_cycle(self.health_name)
+            try:self.e.health(self.health_name,'ok',self.snapshot());delay=self.interval;result='ok'
+            except Exception as ex:self.e.health(self.health_name,'error',fetch_error_detail(ex));delay=max(self.interval,min(delay*2,3600),getattr(ex,'retry',0));result='error'
+            self.finish_cycle(result,delay if result=='error' else None,self.health_name)
     def snapshot(self):
         code,h,body,final=self.e.merchant_get(self.merchant,self.url,{'Accept':'application/json','Cache-Control':'no-cache'},timeout=20,allowed_hosts=self.hosts)
         if code!=200 or not allowed_url(final,self.hosts):raise ValueError('unexpected JSON response')
@@ -838,7 +864,7 @@ class CustomJSON(Adapter):
             item=dict(id=key,merchant=self.merchant,pid='',name=name[:200],region=field('region'),price=field('price'),specs=field('specs'),traffic=field('traffic'),route=field('route'),kind='unclassified',source=self.url,url=url,note='Operator-reviewed public JSON mapping; separate source identity.')
             items.append((item,uid,st,ts))
         with self.e.core.db(write=True) as c:
-            for item,uid,st,ts in items:self.e.ingest(c,self.name,item,self.merchant+':'+uid,st,ts,now,ttl=ttl,record_quote=True)
+            for item,uid,st,ts in items:self.e.ingest(c,self.name,item,self.merchant+':'+uid,st,ts,now,ttl=ttl,record_quote=True,time_basis='product_observation' if self.cfg.get('timestamp_field') else 'direct_check')
         valid=sum(st!='unknown' for _,_,st,_ in items)
         if not valid:raise ValueError(f'{len(items)} catalogue rows; no validated stock timestamps or states')
         return f'{valid}/{len(items)} 个有效库存'

@@ -22,10 +22,10 @@ class Tests(unittest.TestCase):
   self.observe('official','in');x=registry.coverage(self.e.products(),[],{});self.assertEqual(x['direct_live_merchants'],1);self.assertEqual(x['live_merchants'],1)
  def test_public_product_card(self):
   html='<div><h3>Plan 1</h3><span>3 Available</span><span>$49/year</span><a href="/cart.php?a=add&amp;pid=8">Order Now</a></div><div><h3>Plan 2</h3><span>Sold Out</span><a href="/cart.php?a=add&amp;pid=9">Order Now</a></div><div><h3>Plan 3</h3><a href="/cart.php?a=add&amp;pid=10">Buy Now</a></div>'
-  rows,_=discovery.parse_catalog(html,'https://www.dmit.io/store/specials','dmit',registry.hosts_for('dmit'));self.assertEqual({p['pid']:s for p,s in rows},{'8':'in','9':'out','10':'unknown'})
+  rows,_=discovery.parse_catalog(html,'https://www.dmit.io/store/specials','dmit',registry.hosts_for('dmit'));self.assertEqual({p['pid']:s for p,s in rows},{'8':'in','9':'out','10':'in'})
  def test_conflicting_signals(self):
   h='<div><h3>Plan 1</h3><span>3 Available</span><span>Sold Out</span><a href="/cart.php?a=add&amp;pid=8">Order Now</a></div>'
-  self.assertEqual(discovery.parse_catalog(h,'https://www.dmit.io/','dmit',registry.hosts_for('dmit'))[0][0][1],'unknown')
+  self.assertEqual(discovery.parse_catalog(h,'https://www.dmit.io/','dmit',registry.hosts_for('dmit'))[0][0][1],'out')
  def test_catalog_no_stock_by_default(self):
   h='<div><h3>Plan 1</h3><span>3 Available</span><a href="/cart.php?a=add&amp;pid=8">Order Now</a></div>'
   self.assertEqual(discovery.parse_catalog(h,'https://www.dmit.io/','dmit',registry.hosts_for('dmit'),False)[0][0][1],'unknown')
@@ -36,7 +36,7 @@ class Tests(unittest.TestCase):
   u='https://app.cloudcone.com/vps/3/create?token=vps-3';hosts=registry.hosts_for('cloudcone');key=discovery.product_link(u,'cloudcone',hosts)[0]
   self.assertEqual(discovery.detail_state('<p>Only 4 available in stock</p>',u,'cloudcone',key,hosts),'in');self.assertEqual(discovery.detail_state('<p>This plan is out of stock</p>',u,'cloudcone',key,hosts),'out');self.assertEqual(discovery.detail_state('<p>Buy Now</p>',u,'cloudcone',key,hosts),'unknown');self.assertEqual(discovery.detail_state('<p>Only 4 available in stock</p>',u,'cloudcone','different',hosts),'unknown')
  def test_ovh_variants(self):
-  self.e.client=FakeClient([{'plans':[{'planCode':'vps-2025-model1','invoiceName':'Example'}]},{'models':[{'planCode':'vps-2025-model1','datacenters':[{'code':'gra','datacenter':'gra','linuxStatus':'available','windowsStatus':'unknown','remoteStorage':False},{'code':'rbx','datacenter':'rbx','linuxStatus':'unavailable','windowsStatus':'available','remoteStorage':False}]}]}]);discovery.OVH(self.e).snapshot();rows=[r for r in self.e.products() if r['merchant']=='ovh'];self.assertEqual(len(rows),4);self.assertEqual(sorted(r['status'] for r in rows),['in','in','out','unknown']);self.assertEqual(self.count('events'),0)
+  self.e.client=FakeClient([{'plans':[{'planCode':'vps-2025-model1','invoiceName':'Example'}]},{'models':[{'planCode':'vps-2025-model1','datacenters':[{'code':'gra','datacenter':'gra','linuxStatus':'available','windowsStatus':'unknown','remoteStorage':False},{'code':'rbx','datacenter':'rbx','linuxStatus':'unavailable','windowsStatus':'available','remoteStorage':False}]}]}]);discovery.OVH(self.e).snapshot();rows=[r for r in self.e.products() if r['merchant']=='ovh'];self.assertEqual(len(rows),4);self.assertEqual(sorted(r['status'] for r in rows),['in','in','out','out']);self.assertEqual(self.count('events'),0)
  def test_custom_json(self):
   cfg=dict(id='demo',merchant='akile',url='https://akile.io/public-demo',id_field='id',name_field='name',state_field='stock',timestamp_field='meta.ts',rows_path='items',states={'yes':'in','no':'out'})
   class Client:

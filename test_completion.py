@@ -18,7 +18,7 @@ class CompletionTests(unittest.TestCase):
     def tearDown(self):self.e.stop.set();app.DB=self.old;self.temp.cleanup()
     def test_akile_quantity_preorder_and_price(self):
         rows=akile.parse_store(store([plan(1,3),plan(2,0),plan(3,1,True),plan(4,-1),plan(5,True),plan(6,'3'),plan(7,2,None)]))
-        self.assertEqual([r[2] for r in rows],['in','out','unknown','unknown','unknown','unknown','unknown']);self.assertEqual(len({r[0]['id'] for r in rows}),7)
+        self.assertEqual([r[2] for r in rows],['in','out','out','unknown','unknown','unknown','unknown']);self.assertEqual(len({r[0]['id'] for r in rows}),7)
         self.assertTrue(all(r[0]['price']=='CNY 9.99 month' and not r[0]['pid'] for r in rows))
     def test_akile_null_groups_and_public_price_units(self):
         raw=store([dict(plan(),memory=1024,disk=10,bandwidth=1000,flow=2500,price_datas=[{'cycle':1,'price':2499},{'cycle':12,'price':24990}])]);nodes=raw['data']['areas'][0]['nodes'];nodes.append({'id':8,'group_name':'Empty','plans':None})
@@ -42,7 +42,7 @@ class CompletionTests(unittest.TestCase):
         first=akile.parse_store(store([plan(1)]))[0][0]['id'];app.add_sub(123,first)
         snapshot([plan(1,4)],now+1)
         rows={p['id']:p for p in self.e.products(now+1) if p['id'] in keys}
-        self.assertEqual(rows[first]['status'],'in');self.assertEqual(sorted(r['status'] for r in rows.values()),['in','unknown'])
+        self.assertEqual(rows[first]['status'],'in');self.assertEqual(sorted(r['status'] for r in rows.values()),['in','out'])
         with app.db() as c:self.assertEqual(c.execute('SELECT count(*) FROM outbox').fetchone()[0],1);self.assertEqual(c.execute('SELECT count(*) FROM quotes').fetchone()[0],1)
     def test_whmcs_standard_product_id_name_and_qty(self):
         html='''<div class="product"><header><span id="product1-name">JSSD0</span><span class="qty">0 Available</span></header><div><ul><li>1 vCPU Core</li></ul></div><footer><a id="product1-order-button" href="/cart.php?a=add&amp;pid=129">Order Now</a></footer></div><div class="product"><header><span id="product2-name">JSSD1</span><span class="qty">3 Available</span><span style="display: none">Sold Out</span></header><footer><a href="/cart.php?a=add&amp;pid=130">Order Now</a></footer></div><div class="product"><header><span id="product3-name">DEDICATED - Server</span><span class="qty">3 Available</span></header><a href="/cart.php?a=add&amp;pid=131">Order Now</a></div>'''

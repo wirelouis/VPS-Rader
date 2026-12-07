@@ -1,6 +1,10 @@
 """Small, self-hosted catalogue and Telegram notification MVP (stdlib only)."""
 import csv, io, json, os, re, sqlite3, threading, time, gzip, socket, urllib.request, urllib.parse, urllib.error, hashlib, pathlib, sys, logging
 from inventory import Engine, Aggregate
+import radar_time as rt
+import radar_config as policy
+import radar_contract as contract
+import radar_db
 from version import VERSION
 import features
 import catalog_display
@@ -15,16 +19,16 @@ from dashboard_cache import DashboardCache, DashboardSnapshot, Busy as Dashboard
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 ROOT=pathlib.Path(__file__).resolve().parent
 DB=os.getenv('DB_PATH',str(ROOT/'data'/'radar.db'))
-API=os.getenv('STOCKPING_API','https://stockping.meowvps.com/v1').rstrip('/')
-INTERVAL=max(15,int(os.getenv('POLL_INTERVAL','30')))
-TTL=max(INTERVAL*3,int(os.getenv('OBSERVATION_TTL','120')))
+API=policy.api_url('STOCKPING_API')
+INTERVAL=policy.env_int('POLL_INTERVAL')
+TTL=policy.observation_ttl()
 TOKEN=os.getenv('TG_BOT_TOKEN','').strip(); BOT=os.getenv('TG_BOT_USERNAME','').lstrip('@')
 PORT=int(os.getenv('PORT','8080'))
 ENGINE=None
 WRITE_GATE=WriteGate()
 DASHBOARD_CACHE=DashboardCache()
 DASHBOARD_SNAPSHOT=DashboardSnapshot()
-ALIASES={'bandwagonhost':'bwh','bandwagon':'bwh','搬瓦工':'bwh','bwg':'bwh','ppf':'ppflight','v.ps':'vps','绿云':'greencloud','greencloudvps':'greencloud','咸鱼云':'saltyfish','saltyfish':'saltyfish','vmrack':'vmrack','ppflight':'ppflight','vps.taxi':'vps.taxi','vpstaxi':'vps.taxi','qqpw':'qq.pw','sa.net':'sa.net','sanet':'sa.net','blossomhost':'blossom host','bugnet':'bug net','pittqiao':'pqs','akilecloud':'akile','nosla cloud':'nosla','spartan host':'spartanhost','ovhcloud':'ovh','zgo cloud':'zgovps','zgo':'zgovps','akko':'akkocloud','blossom':'blossom host','bugpw':'bug net','clouds666':'666clouds','flawless':'flawlessnode','highend':'highendnetwork','novix':'novixlink','salty':'saltyfish','zoro':'zorocloud'}
+ALIASES=registry.ALIASES
 
 @contextmanager
 def db(write=False,priority=False):
@@ -42,12 +46,16 @@ def db(write=False,priority=False):
 def init():
  global ENGINE
  pathlib.Path(DB).parent.mkdir(parents=True,exist_ok=True)
- with db() as c:
-  c.execute('PRAGMA journal_mode=WAL')
-  c.executescript('''CREATE TABLE IF NOT EXISTS products(id TEXT PRIMARY KEY, payload TEXT NOT NULL, status TEXT DEFAULT 'unknown', observed INTEGER DEFAULT 0); CREATE TABLE IF NOT EXISTS subs(chat INTEGER, product TEXT, PRIMARY KEY(chat,product)); CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY AUTOINCREMENT, product TEXT, kind TEXT, ts INTEGER); CREATE TABLE IF NOT EXISTS outbox(event INTEGER, chat INTEGER, message TEXT, url TEXT, sent INTEGER DEFAULT 0, PRIMARY KEY(event,chat)); CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT);''')
-  for r in json.loads((ROOT/'data/seed.json').read_text())+json.loads((ROOT/'data/official-seed.json').read_text())+json.loads((ROOT/'data/archive-extra.json').read_text()): c.execute('INSERT OR IGNORE INTO products(id,payload) VALUES(?,?)',(r['id'],json.dumps(r,ensure_ascii=False)))
- ENGINE=Engine(sys.modules[__name__]); ENGINE.init()
- with db() as c:subscriptions.init(c);bot_link.init(c)
+ radar_db.prepare(DB)
+ with db() as c:c.execute('PRAGMA journal_mode=WAL')
+ engine=Engine(sys.modules[__name__])
+ with db(write=True) as c:
+  radar_db.statements(c,'''CREATE TABLE IF NOT EXISTS products(id TEXT PRIMARY KEY, payload TEXT NOT NULL, status TEXT DEFAULT 'unknown', observed INTEGER DEFAULT 0); CREATE TABLE IF NOT EXISTS subs(chat INTEGER, product TEXT, PRIMARY KEY(chat,product)); CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY AUTOINCREMENT, product TEXT, kind TEXT, ts INTEGER); CREATE TABLE IF NOT EXISTS outbox(event INTEGER, chat INTEGER, message TEXT, url TEXT, sent INTEGER DEFAULT 0, PRIMARY KEY(event,chat)); CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT);''')
+  aliases={r[0] for r in c.execute('SELECT old_id FROM product_aliases')} if c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='product_aliases'").fetchone() else set()
+  for r in json.loads((ROOT/'data/seed.json').read_text())+json.loads((ROOT/'data/official-seed.json').read_text())+json.loads((ROOT/'data/archive-extra.json').read_text()):
+   if r['id'] not in aliases:c.execute('INSERT OR IGNORE INTO products(id,payload) VALUES(?,?)',(r['id'],json.dumps(r,ensure_ascii=False)))
+  engine.init(c);subscriptions.init(c);bot_link.init(c);radar_db.finish(c)
+ ENGINE=engine
 
 def http_json(url,data=None,timeout=15):
  headers={'Accept':'application/json','User-Agent':f'VPS-Radar/{VERSION} (self-hosted; public API)'}
@@ -57,9 +65,7 @@ def http_json(url,data=None,timeout=15):
 def meta(key,val):
  with db(write=True) as c:c.execute('INSERT INTO meta VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value',(key,str(val)))
 
-def merchant(v):
- if isinstance(v,dict):v=v.get('slug') or v.get('id') or v.get('name')
- v=str(v or '').strip().lower();return ALIASES.get(v,v)
+def merchant(v):return registry.canonical_merchant(v)
 
 def pick(r,*keys):
  for k in keys:
@@ -184,8 +190,11 @@ def extract(payload):
 def sync_once():
  return Aggregate(ENGINE,'stockping',API,INTERVAL).snapshot()
 
-def products():
- return [catalog_display.decorate(p) for p in ENGINE.products()]
+def products(now=None,include_normalized=False):
+ rows=[catalog_display.decorate(p) for p in ENGINE.products(now=now)]
+ if include_normalized:
+  for p in rows:p['normalized']=contract.normalized_product(p)
+ return rows
 
 class TelegramError(RuntimeError):
  def __init__(self,code,retry=0):super().__init__('Telegram HTTP '+str(code));self.code=code;self.retry=retry
@@ -216,7 +225,8 @@ def resolve(token):
  return next((r for r in products() if (alias and r['id']==alias[0]) or token_for(r['id'])==token),None)
 
 def add_sub(chat,key):
- with db(write=True) as c:c.execute('INSERT OR IGNORE INTO subs VALUES(?,?)',(chat,key))
+ with db(write=True) as c:
+  key=contract.resolve_alias(c,key);c.execute('INSERT OR IGNORE INTO subs VALUES(?,?)',(chat,key))
 
 def chat_allowed(chat):
  ids={x.strip() for x in os.getenv('TG_ALLOWED_CHAT_IDS','').split(',') if x.strip()}
@@ -276,10 +286,10 @@ def bot_menu_action(cid,arg):
  if arg=='merchants':
   return bot_merchant_page(cid,0)
  if arg=='stock':
-  rows=products();n=sum(p['status']=='in' for p in rows)
+  rows=products();n=sum(p['status']=='in' for p in rows);out=sum(p['status']=='out' for p in rows);archived=sum(p['status']=='archived' for p in rows)
   buttons=[[{'text':'查看库存','url':public_url()}]] if public_url() else []
   buttons.append([{'text':'返回','callback_data':'menu:home'}])
-  return send(cid,'当前 '+str(n)+' 个套餐有货。',buttons)
+  return send(cid,f'有货 {n} · 缺货 {out} · 历史停售 {archived}\n缺货包括当前无有效销售证据的套餐。',buttons)
  if arg=='test':
   with db(write=True) as c:allowed=subscriptions.reserve_test(c,cid)
   return send(cid,'VPS Radar · 测试通知' if allowed else '请稍后再测试。')
@@ -333,7 +343,7 @@ def handle(update):
    return send(chat['id'],'已取消条件订阅。' if n else '未找到该条件订阅。')
   r=resolve(tok)
   if not r:return send(chat['id'],'商品不存在。')
-  if op=='sub':add_sub(chat['id'],r['id']);send(chat['id'],'已订阅 '+r['name']+('\n该商品尚无有效库存观测，订阅暂不能保证收到补货通知。' if r.get('status')=='unknown' else ''))
+  if op=='sub':add_sub(chat['id'],r['id']);send(chat['id'],'已订阅 '+r['name']+('\n历史停售，重新开放后恢复监测。' if r.get('status')=='archived' else '\n当前没有有效销售证据，恢复观测后继续监测。' if not r.get('stock_verified') else ''))
   elif op=='unsub':
    with db(write=True) as c:c.execute('DELETE FROM subs WHERE chat=? AND product=?',(chat['id'],r['id']))
    send(chat['id'],'已取消 '+r['name'])
@@ -408,7 +418,7 @@ def bot_loop():
   except Exception as e:meta('tg_status',type(e).__name__);time.sleep(max(5,getattr(e,'retry',0)))
 
 def outbox_once():
- ttl=max(30,int(os.getenv('NOTIFICATION_TTL','120')))
+ ttl=policy.env_int('NOTIFICATION_TTL')
  with db(write=True,priority=True) as c:
   c.execute("UPDATE outbox SET sent=1,delivery_state='expired',finished_at=? WHERE sent=0 AND event IN (SELECT id FROM events WHERE ts<?)",(int(time.time()),int(time.time())-ttl))
   rows=c.execute('SELECT o.*, e.product, e.ts, e.source FROM outbox o JOIN events e ON e.id=o.event WHERE o.sent=0 AND o.next_try<=? ORDER BY o.event LIMIT 30',(int(time.time()),)).fetchall()
@@ -421,10 +431,10 @@ def outbox_once():
    newer=c.execute("SELECT 1 FROM events WHERE product=? AND id>? AND kind='soldout'",(r['product'],r['event'])).fetchone()
    pending=c.execute('SELECT 1 FROM outbox WHERE event=? AND chat=? AND sent=0',(r['event'],r['chat'])).fetchone()
    payload=json.loads(payload_row['payload']) if payload_row else {}
-   message=ENGINE.alert_message(c,payload,now,winner['source']) if payload and winner else ''
+   message=ENGINE.alert_message(c,payload,now,winner['source'],r['ts']) if payload and winner else ''
    url=payload.get('url','')
   outcome='cancelled'
-  if now-r['ts']>ttl:outcome='expired'
+  if not rt.fresh(r['ts'],now,ttl):outcome='expired'
   elif pending and active and winner and winner['status']=='in' and winner['source']==r['source'] and not newer and now-r['ts']<=winner['ttl']:
    try:
     send(r['chat'],message,[[{'text':'查看商品','url':url}]] if url else None)
@@ -462,7 +472,8 @@ def delivery_status():
   values=sorted(values)
   return {'samples':len(values),'p50_ms':values[(len(values)-1)//2] if values else None,'p95_ms':values[(95*len(values)+99)//100-1] if values else None,'max_ms':values[-1] if values else None}
  latency={'queue_to_delivery':stats([r['delivered_at_ms']-r['queued_at_ms'] for r in recent]),'observation_to_delivery':stats([max(0,r['delivered_at_ms']-1000*r['ts']) for r in recent]),'sample_limit':200}
- return {'enabled':bool(TOKEN),'counts':counts,'oldest_pending_age':max(0,int(time.time())-oldest) if oldest else 0,'last_status':last[0] if last else 'not_started','latency':latency}
+ terminal=counts.get('delivered',0)+counts.get('permanent_error',0)+counts.get('expired',0)
+ return {'enabled':bool(TOKEN),'counts':counts,'delivery_success_rate':counts.get('delivered',0)/terminal if terminal else None,'delivery_success_denominator':terminal,'oldest_pending_age':max(0,int(time.time())-oldest) if oldest else 0,'last_status':last[0] if last else 'not_started','latency':latency}
 
 def outbox_loop():
  while True:
@@ -472,31 +483,34 @@ def outbox_loop():
 
 # Compact browser view keeps every raw field used by search/detail/price, but
 # omits repeated source observations and quote history (full API unchanged).
-BROWSE_FIELDS=frozenset('id merchant name pid kind region region_raw route route_raw category specs traffic price quote price_filter url status observed last_checked last_observed inventory_source inventory_source_label inventory_state inventory_reason stock_expires_at quote_expires_at display supplement_key subscribe_url availability_policy availability_reason availability_reference availability_expires_at last_known_stock stock_fallbacks'.split())
+BROWSE_FIELDS=frozenset('id merchant name pid kind region region_raw route route_raw category specs traffic price quote price_filter url status stock_verified stock_checked_at stock_received_at stock_changed_at stock_time_basis last_processed_at price_checked_at classification_reason archived_at archive_reason archive_evidence observed last_checked last_observed inventory_source inventory_source_label inventory_state inventory_reason stock_expires_at quote_expires_at display supplement_key subscribe_url availability_policy availability_reason availability_reference availability_expires_at last_known_stock stock_fallbacks'.split())
+def public_product_aliases():
+ with db() as c:return {r['old_id']:r['product'] for r in c.execute('SELECT old_id,product FROM product_aliases')}
+
 def dashboard_result(compact=False):
- started=int(time.time());rows=products()
+ started=rt.now_s();rows=products(started,include_normalized=not compact)
  for r in rows:r['subscribe_url']='https://t.me/'+BOT+'?start=sub_'+token_for(r['id']) if BOT and re.fullmatch(r'[A-Za-z0-9_]+',BOT) else ''
- health=dict(ENGINE.status(rows),delivery=delivery_status(),database=WRITE_GATE.stats(),clock=ENGINE.clock_status())
+ health=dict(ENGINE.status(rows,now=started),delivery=delivery_status(),database=WRITE_GATE.stats(),clock=ENGINE.clock_status(started))
  cov=registry.coverage(rows,health['sources'],ENGINE.config)
  return {'version':VERSION,'health':health,'coverage':cov,'products':[{k:v for k,v in r.items() if k in BROWSE_FIELDS} for r in rows] if compact else rows,
-         'activity':recent_activity(),'assets':brand_assets.manifest(),'snapshot_at':started}
+         'activity':recent_activity(started),'assets':brand_assets.manifest(),'snapshot_at':started,'time_contract':rt.contract(),'contract_version':contract.VERSION,'product_aliases':public_product_aliases()}
 def dashboard_snapshot_loop():
  while not ENGINE.stop.is_set():
-  started=time.monotonic()
-  try:DASHBOARD_SNAPSHOT.publish(dashboard_result(True))
-  except Exception as ex:logging.getLogger(__name__).warning('Dashboard rebuild failed: %s',type(ex).__name__)
-  ENGINE.stop.wait(max(1,12-(time.monotonic()-started)))
+  ENGINE.scheduler.begin('dashboard.snapshot',rt.DASHBOARD_INTERVAL_S)
+  try:DASHBOARD_SNAPSHOT.publish(dashboard_result(True));result='ok'
+  except Exception as ex:result='error';logging.getLogger(__name__).warning('Dashboard rebuild failed: %s',type(ex).__name__)
+  ENGINE.scheduler.wait(ENGINE.stop,'dashboard.snapshot',result,rt.DASHBOARD_INTERVAL_S)
 
-def product_gaps(rows, engine=None, checks=None):
+def product_gaps(rows, engine=None, checks=None, now=None):
  """Every unresolved product has identity, source observations and configuration evidence.
  Old databases have no past per-attempt reason: explicitly label that case.
  No raw HTTP bodies, custom endpoints, credentials, Telegram IDs or env values.
  """
  from collections import Counter,defaultdict
- public={'stockping','kunai','ppflight','akile','cubecloud','ovh','vmrack','whmcs','official','detail','buhuole','spacevps','catalog'}
+ public=policy.PUBLIC_SOURCES
  byobs=defaultdict(list);bymap=defaultdict(list);bycheck=defaultdict(dict)
  keys={p.get('id') for p in rows}
- now=int(time.time())
+ now=rt.now_s() if now is None else now
  if engine is not None:
   with engine.core.db() as c:
    for r in c.execute('SELECT * FROM observations'):
@@ -524,6 +538,7 @@ def product_gaps(rows, engine=None, checks=None):
   entry=registry.REGISTRY.get(merchant,{})
   candidates={x['source'] for x in mapped if x['source']!='catalog'}|{x['source'] for x in observations}|set(attempts)
   if entry.get('aggregate'):candidates.update(('stockping','kunai'))
+  if merchant in registry.AGGREGATE_STOCK_ONLY and registry.hosts_for(merchant) and not any(x['source'] in ('stockping','kunai') for x in mapped):candidates.add('gap')
   adapter=entry.get('adapter')
   if adapter in ('whmcs','links','table'):candidates.add('official')
   if entry.get('check_product_pages'):candidates.add('detail')
@@ -539,7 +554,7 @@ def product_gaps(rows, engine=None, checks=None):
    refs=[source+'.merchant.'+merchant,('details.' if source=='detail' else source+'.')+merchant,source+'.snapshot']
    h=next((health[x] for x in refs if x in health),{})
    o=status_by_source.get(source);a=attempts.get(source,{})
-   disabled=(merchant in registry.AGGREGATE_STOCK_ONLY and source in registry.DIRECT_STOCK_SOURCES) or h.get('status')=='disabled' or (source in ('whmcs','vmrack','ppflight','buhuole','stockping','kunai','spacevps','ovh','akile','cubecloud') and switches.get(source.upper()+'_ENABLED') is False) or (source in ('official','detail') and switches.get('DISCOVERY_ENABLED') is False)
+   disabled=(merchant in registry.AGGREGATE_STOCK_ONLY and source in registry.DIRECT_STOCK_SOURCES) or h.get('status')=='disabled' or (source in ('whmcs','vmrack','ppflight','buhuole','stockping','kunai','spacevps','ovh','akile','cubecloud') and switches.get(source.upper()+'_ENABLED') is False) or (source in ('official','detail','gap') and switches.get('DISCOVERY_ENABLED') is False)
    if disabled:reason='source_disabled'
    elif a and (not o or a['attempted']>=o['received']):reason=a['reason']
    elif o and o['status']=='unknown':reason='unknown_legacy_observation'
@@ -554,7 +569,8 @@ def product_gaps(rows, engine=None, checks=None):
                        observation_state=o['status'] if o else None,last_attempt=a.get('attempted'),attempt_observed=a.get('observed')))
   archive=(':archive:' in key or p.get('kind')=='historical') and p.get('status') not in ('in','out') and not any(o['status'] in ('in','out') for o in observations)
   reasons={e['reason'] for e in entries}
-  if p.get('status') in ('in','out'):group='verified_inventory'
+  if p.get('stock_verified'):group='verified_inventory'
+  elif p.get('status')=='archived':group='historical_archive'
   elif 'offline' in reasons:group='upstream_merchant_offline'
   elif archive:group='archive_without_live_observation'
   elif 'source_disabled' in reasons and not observations:group='disabled_source_or_unbound_product'
@@ -563,26 +579,24 @@ def product_gaps(rows, engine=None, checks=None):
   elif p.get('inventory_state')=='stale':group='expired_observation'
   else:group='no_valid_stock_signal'
   return {'id':key,'merchant':merchant,'name':p.get('name'),'kind':p.get('kind'),'inventory_state':p.get('inventory_state'),'last_checked':p.get('last_checked'),'last_observed':p.get('last_observed'),'last_known_stock':p.get('last_known_stock'),'pid':p.get('pid'),'region':p.get('region'),'product_url':public_url(p.get('url'),merchant),'archive_reference':archive,'reason_group':group,'source_bindings':mapped,'source_checks':entries}
- pending=[];missing=[];assumed=[]
+ missing=[];fallback=[];archives=[]
  for p in rows:
   specs=catalog_display.product_specs(p)
   fields=[k for k in ('cpu','ram_mb','disk_gb','bandwidth_mbps') if specs.get(k) is None]
   if specs.get('traffic_gb') is None and not specs.get('traffic_unlimited'):fields.append('traffic_gb')
-  if p.get('status') in ('in','out') and not fields:continue
+  if p.get('stock_verified') and not fields:continue
   item=evidence(p)
-  if p.get('status') not in ('in','out'):
-   item['availability_policy']=p.get('availability_policy','')
-   item['availability_reason']=p.get('availability_reason','')
-   item['availability_reference']=p.get('availability_reference','')
-   item['availability_expires_at']=p.get('availability_expires_at',0)
-   pending.append(item)
-   if p.get('availability_policy')=='assumed_out':assumed.append(item)
+  if p.get('status')=='archived':
+   archives.append(dict(item,archive_reason=p.get('archive_reason'),archived_at=p.get('archived_at')))
+  elif not p.get('stock_verified'):
+   fallback.append(dict(item,classification='out',classification_reason=p.get('classification_reason')))
   if fields:
    # Structured and descriptive input are necessary to distinguish absent
    # source data from a parsing failure. Custom source strings are omitted.
    raw={} if any(x.get('source')=='custom' for x in p.get('sources',[])) else {'specs':str(p.get('specs') or '')[:1800],'traffic':str(p.get('traffic') or '')[:1000],'structured':catalog_display.structured_spec(p.get('spec_structured'))}
    missing.append(dict(item,fields=fields,raw_configuration=raw,parsed_configuration=specs))
- return {'schema_version':3,'pending_total':len(pending),'pending_actionable':len(pending)-len(assumed),'assumed_out_total':len(assumed),'assumed_out_products':assumed,'pending_active':sum(not p['archive_reference'] for p in pending),'pending_active_actionable':sum(not p['archive_reference'] and p.get('availability_policy')!='assumed_out' for p in pending),'pending_historical':sum(p['archive_reference'] for p in pending),'missing_specs_total':len(missing),'pending_by_reason':dict(Counter(p['reason_group'] for p in pending)),'pending_by_merchant':dict(Counter(p['merchant'] for p in pending)),'pending_actionable_by_merchant':dict(Counter(p['merchant'] for p in pending if p.get('availability_policy')!='assumed_out')),'pending_actionable_by_state':dict(Counter(p.get('inventory_state') or 'unverified' for p in pending if p.get('availability_policy')!='assumed_out')),'assumed_out_by_reason':dict(Counter(p.get('availability_reason','') for p in assumed)),'missing_specs_by_field':dict(Counter(f for p in missing for f in p['fields'])),'pending_products':pending,'missing_specs':missing}
+ stats=contract.stock_counts(rows)
+ return {'schema_version':4,'classification':{k:stats[k] for k in ('in','out','archived')},'classified_total':len(rows),'fallback_out_total':len(fallback),'fallback_out_by_reason':dict(Counter(p['reason_group'] for p in fallback)),'fallback_out_products':fallback,'archived_total':len(archives),'archived_products':archives,'missing_specs_total':len(missing),'missing_specs_by_field':dict(Counter(f for p in missing for f in p['fields'])),'missing_specs':missing}
 
 def accepts_gzip(header):
  for item in str(header or '').lower().split(','):
@@ -600,7 +614,7 @@ class Handler(BaseHTTPRequestHandler):
   try:
    self.connection.settimeout(30)
    self.send_response(status);self.send_header('X-Content-Type-Options','nosniff');self.send_header('Referrer-Policy','no-referrer');self.send_header('X-Frame-Options','DENY');self.send_header('Content-Security-Policy',"default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'");self.send_header('Content-Type',ctype);self.send_header('Content-Length',str(len(data)));self.send_header('Cache-Control',cache)
-   self.send_header('Vary','Accept-Encoding')
+   self.send_header('Vary','Accept-Encoding');self.send_header('X-Radar-Server-Time-Ms',str(time.time_ns()//1000000))
    if cookie is not None:self.send_header('Set-Cookie',cookie)
    if compress:self.send_header('Content-Encoding','gzip')
    self.end_headers();self.wfile.write(data)
@@ -683,6 +697,7 @@ class Handler(BaseHTTPRequestHandler):
     key=obj.get('product')
     if not isinstance(key,str) or not 0<len(key)<=500:raise ValueError('商品标识无效。')
     with db(write=True) as c:
+     key=contract.resolve_alias(c,key)
      if action=='follow':
       if key.split(':',1)[0] in registry.RETIRED:raise ValueError('该商家已停止监控。')
       if not c.execute('SELECT 1 FROM products WHERE id=?',(key,)).fetchone():raise ValueError('商品不存在。')
@@ -712,6 +727,12 @@ class Handler(BaseHTTPRequestHandler):
    return self.respond((ROOT/'web'/'ui.css').read_bytes(),'text/css; charset=utf-8')
   if path=='/assets/workspace.css':
    return self.respond((ROOT/'web'/'workspace.css').read_bytes(),'text/css; charset=utf-8')
+  if path=='/assets/contract.js':
+   return self.respond(('globalThis.RadarContract='+json.dumps(contract.public_contract(),ensure_ascii=True,separators=(',',':'))+';').encode(),'text/javascript; charset=utf-8')
+  if path=='/assets/query.js':
+   return self.respond((ROOT/'web'/'query.js').read_bytes(),'text/javascript; charset=utf-8')
+  if path=='/assets/time.js':
+   return self.respond((ROOT/'web'/'time.js').read_bytes(),'text/javascript; charset=utf-8')
   if path=='/assets/theme.js':
    return self.respond((ROOT/'web'/'theme.js').read_bytes(),'text/javascript; charset=utf-8')
   if path=='/assets/InterVariable.woff2':
@@ -726,11 +747,14 @@ class Handler(BaseHTTPRequestHandler):
    key=urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).get('id',[''])[0]
    if not 0<len(key)<=500:return self.respond({'error':'套餐不存在。'},status=404)
    with db() as c:
+    key=contract.resolve_alias(c,key)
     row=c.execute('SELECT payload FROM products WHERE id=?',(key,)).fetchone()
    if not row:return self.respond({'error':'套餐不存在。'},status=404)
    p=catalog_display.decorate(json.loads(row['payload']));m=p.get('merchant','')
    if m in registry.RETIRED:return self.respond({'error':'套餐已停止监控。'},status=404)
-   return self.respond({'id':key,'name':p.get('name',''),'merchant_name':registry.REGISTRY.get(m,{}).get('name',m),'display':p['display']})
+   current=next((r for r in ENGINE.products(merchant=m) if r['id']==key),None)
+   if current:p=catalog_display.decorate(current)
+   return self.respond({'id':key,'name':p.get('name',''),'merchant_name':registry.REGISTRY.get(m,{}).get('name',m),'display':p['display'],'normalized':contract.normalized_product(p)})
   if path=='/api/subscription-options':
    return self.respond({'merchants':[{'id':k,'name':v['name']} for k,v in registry.REGISTRY.items()],'regions':[{'id':k,'name':v[1]} for k,v in catalog_display.LOCATIONS.items()]+[{'id':'EU','name':'欧洲'},{'id':'OTHER','name':'其他地区'}],'routes':[x[0] for x in catalog_display.NETWORKS]})
   if path=='/api/brand-assets':return self.respond(brand_assets.manifest(),cache='public, max-age=3600')
@@ -747,33 +771,33 @@ class Handler(BaseHTTPRequestHandler):
    except sqlite3.OperationalError:return self.respond({'error':'数据库暂时繁忙，请稍后重试。'},status=503)
    return self.respond(data)
   if path in ('/api/products','/api/summary'):
-   rows=products()
+   now=rt.now_s();rows=products(now,include_normalized=path=='/api/products')
    for r in rows:r['subscribe_url']='https://t.me/'+BOT+'?start=sub_'+token_for(r['id']) if BOT and re.fullmatch(r'[A-Za-z0-9_]+',BOT) else ''
    if path=='/api/summary':
-    health=dict(ENGINE.status(rows),delivery=delivery_status(),database=WRITE_GATE.stats(),clock=ENGINE.clock_status())
-    result={'version':VERSION,'health':health,'coverage':registry.coverage(rows,health['sources'],ENGINE.config)}
+    health=dict(ENGINE.status(rows,now=now),delivery=delivery_status(),database=WRITE_GATE.stats(),clock=ENGINE.clock_status(now))
+    result={'version':VERSION,'health':health,'coverage':registry.coverage(rows,health['sources'],ENGINE.config),'as_of':now,'time_contract':rt.contract()}
     return self.respond(result)
    return self.respond(rows)
   if path=='/api/diagnostics':
-   rows=products();health=ENGINE.status(rows);cov=registry.coverage(rows,health['sources'],ENGINE.config)
+   now=rt.now_s();rows=products(now);health=ENGINE.status(rows,now=now);cov=registry.coverage(rows,health['sources'],ENGINE.config)
    # Only the configured public adapters; no custom URL, environment dump or
    # Telegram/user data is exported. Details are limited to known source names.
-   prefixes={'stockping','kunai','ppflight','akile','cubecloud','ovh','vmrack','whmcs','official','details','buhuole','spacevps'}
+   prefixes=policy.PUBLIC_HEALTH_PREFIXES
    def safe_check(h):
-    return {k:h[k] for k in ('name','status','last_success','failures','detail')}
+    return {k:h.get(k) for k in ('name','status','last_success','last_success_at','reported_at','last_transport_ok_at','interval_s','mode','schedule','schedule_scope','failures','detail')}
    checks=[safe_check(h) for h in health['sources'] if h['name'].split('.')[0] in prefixes]
-   return self.respond({'version':VERSION,'server_time':int(time.time()),'coverage':{k:v for k,v in cov.items() if k!='merchants'},'sources':checks,'inventory_states':health['inventory_states'],'product_gaps':product_gaps(rows,ENGINE,checks),'runtime':dict(ENGINE.diagnostics(),database=WRITE_GATE.stats(),clock=ENGINE.clock_status(),dashboard=DASHBOARD_CACHE.stats()),'merchants':[{k:m[k] for k in ('id','name','products','fresh','fast_fresh','direct_fresh','monitor_state','sources','catalog_only','check_failed','stale')} for m in cov['merchants']]})
+   return self.respond({'version':VERSION,'server_time':now,'time_contract':rt.contract(),'coverage':{k:v for k,v in cov.items() if k!='merchants'},'sources':checks,'inventory_states':health['inventory_states'],'product_gaps':product_gaps(rows,ENGINE,checks,now),'runtime':dict(ENGINE.diagnostics(),settings=policy.public_settings(),database=WRITE_GATE.stats(),clock=ENGINE.clock_status(now),dashboard=DASHBOARD_CACHE.stats()),'merchants':[{k:m[k] for k in ('id','name','products','fresh','fast_fresh','direct_fresh','monitor_state','sources','catalog_only','check_failed','stale','in_stock','out_of_stock','archived','fallback_out')} for m in cov['merchants']]})
   if path=='/api/status':return self.respond(dict(ENGINE.status(),delivery=delivery_status(),database=WRITE_GATE.stats(),clock=ENGINE.clock_status()))
   if path=='/api/merchants':
-   rows=products();return self.respond(registry.coverage(rows,ENGINE.status(rows)['sources'],ENGINE.config))
+   now=rt.now_s();rows=products(now);return self.respond(registry.coverage(rows,ENGINE.status(rows,now=now)['sources'],ENGINE.config))
   if path=='/api/history':
    key=urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).get('id',[''])[0]
    with db() as c:
-    alias=c.execute('SELECT product FROM product_aliases WHERE old_id=?',(key,)).fetchone()
-    if alias:key=alias[0]
+    key=contract.resolve_alias(c,key)
     if not c.execute('SELECT 1 FROM products WHERE id=?',(key,)).fetchone():return self.send_error(404)
     return self.respond(features.history(c,key))
-  if path=='/api/version':return self.respond({'version':VERSION})
+  if path=='/api/contract':return self.respond(contract.public_contract())
+  if path=='/api/version':return self.respond({'version':VERSION,'contract_version':contract.VERSION,'database_version':radar_db.SCHEMA_VERSION})
   if path=='/healthz':return self.respond({'ok':True})
   if path=='/readyz':
    health=ENGINE.status();data=json.dumps({'ready':health['fresh']>0,'fresh_products':health['fresh'],'total':health['total']}).encode()
@@ -782,13 +806,13 @@ class Handler(BaseHTTPRequestHandler):
   if path=='/api/events':
    with db() as c: return self.respond([dict(r) for r in c.execute('SELECT * FROM events ORDER BY id DESC LIMIT 100')])
   if path=='/api/export.csv':
-   rows=products();f=io.StringIO();w=csv.DictWriter(f,fieldnames=sorted({k for r in rows for k in r}));w.writeheader()
+   rows=products(include_normalized=True);f=io.StringIO();w=csv.DictWriter(f,fieldnames=sorted({k for r in rows for k in r}));w.writeheader()
    for r in rows:w.writerow({k:("'"+v if isinstance(v,str) and v.startswith(('=','+','-','@')) else json.dumps(v,ensure_ascii=False) if isinstance(v,(list,dict)) else v) for k,v in r.items()})
    return self.respond(('\ufeff'+f.getvalue()).encode(),'text/csv; charset=utf-8')
   self.send_error(404)
 
 if __name__=='__main__':
- logging.basicConfig(level=logging.INFO,format='%(asctime)s %(levelname)s %(name)s: %(message)s')
+ handler=logging.StreamHandler();handler.setFormatter(rt.BeijingFormatter('%(asctime)s %(levelname)s %(name)s: %(message)s'));logging.basicConfig(level=logging.INFO,handlers=[handler])
  init();ENGINE.start()
  threading.Thread(target=dashboard_snapshot_loop,daemon=True,name='dashboard-snapshot').start()
  if TOKEN:

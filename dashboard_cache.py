@@ -3,6 +3,7 @@ No persistent cache and no extension of stock/quote validity.
 """
 import json,threading,time
 from collections import Counter
+import radar_time as rt
 
 class Busy(RuntimeError):pass
 class DashboardCache:
@@ -46,12 +47,18 @@ class DashboardSnapshot:
     Process restart clears this in-memory copy.
     """
     def __init__(self):
-        self.lock=threading.Lock();self.raw=None
+        self.lock=threading.Lock();self.raw=None;self.snapshot_at=None;self.published_mono=None
     def publish(self,result):
         if not isinstance(result.get('products'),list) or not isinstance(result.get('snapshot_at'),(int,float)):
             raise ValueError('invalid dashboard snapshot')
         raw=json.dumps(result,ensure_ascii=False,separators=(',',':')).encode('utf-8')
-        with self.lock:self.raw=raw
+        with self.lock:self.raw=raw;self.snapshot_at=result['snapshot_at'];self.published_mono=time.monotonic()
         return raw
     def get(self):
-        with self.lock:return self.raw
+        with self.lock:
+            if self.raw is None:return None
+            # A cached response keeps the original as-of timestamp. Reject
+            # a stale/future generation rather than laundering it as live.
+            now=time.time()
+            if not self.snapshot_at-rt.FUTURE_TOLERANCE_S<=now<=self.snapshot_at+rt.SNAPSHOT_STALE_S or time.monotonic()-self.published_mono>rt.SNAPSHOT_STALE_S:return None
+            return self.raw

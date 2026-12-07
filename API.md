@@ -1,0 +1,23 @@
+# API 契约
+
+公共 JSON 接口不返回 Bot Token、会话密钥或完整私有接口地址。应用版本由 /api/version 提供；数据契约版本与数据库版本独立。
+
+| 接口 | 含义 |
+| --- | --- |
+| /api/version | 应用、契约及数据库版本 |
+| /api/contract | 公共商家、来源、状态、查询与文案定义 |
+| /api/dashboard?view=compact | 浏览器库存快照、覆盖、活动、时间契约和商品别名 |
+| /api/products | 完整商品数据及 normalized 标准结构 |
+| /api/product?id=... | 商品详情，支持已核实的旧商品别名 |
+| /api/summary | 同一时刻的库存及商家汇总 |
+| /api/merchants | 商家支持与实际覆盖 |
+| /api/diagnostics | 公共运行诊断及商品证据 |
+| /api/history?id=... | 单品价格及库存变化历史 |
+| /api/export.csv | 全部商品导出；网页导出当前筛选快照 |
+| /api/activity | 最近库存事件 |
+
+状态仅有 in/out/archived；stock_verified 表示是否存在有效库存证据。stock_checked_at、stock_received_at、stock_changed_at、stock_expires_at、price_checked_at、archived_at、snapshot_at 为 Unix 秒。无可验证的新增时间字段为 null；部分旧字段保留 0 以兼容旧客户端。响应头 X-Radar-Server-Time-Ms 为当前服务器毫秒时间，不是库存时间。
+
+标准化配置保留原始单位与旧数值。normalized 的新资源、网络方向及价格结构不根据不完整资料猜测。价格过滤使用币种、账期及当前有效报价；参考价不触发条件通知。
+
+订阅条件：merchant、region、route、kind、keyword、keyword_all、min_cpu、min_ram、min_disk、min_traffic、min_bandwidth、currency、cycle、max_price。价格上限须同时提供币种和账期。订阅修改必须通过已授权会话；公开契约不包含私人订阅。

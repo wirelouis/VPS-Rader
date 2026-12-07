@@ -66,7 +66,7 @@ def parse_store(raw):
                 seen.add(key)
                 if len(seen)>10000:raise ValueError('too many Akile plans')
                 stock=plan.get('stock');pre=plan.get('is_pre_sale')
-                state=('in' if stock>0 else 'out') if type(stock) is int and stock>=0 and pre is False else 'unknown'
+                state='out' if pre is True else ('in' if stock>0 else 'out') if type(stock) is int and stock>=0 and pre is False else 'unknown'
                 specs,traffic=specs_and_traffic(plan)
                 item=dict(id=key,merchant='akile',pid='',name=name if name.casefold().startswith(group.casefold()) else group+' · '+name,region=region,route='',price=quote(plan),specs=specs,traffic=traffic,kind='unclassified',url='https://akile.ai/zh-cn/shop/server',source=DOC,note='Akile 官方商店；库存按地区、节点和套餐隔离；预售不推送；报价优先月付，其次年付。')
                 rows.append((item,uid,state))
@@ -75,7 +75,7 @@ def parse_store(raw):
 
 
 class Akile(Adapter):
-    def __init__(self,e):super().__init__(e,'akile',env_int('AKILE_INTERVAL',60,30))
+    def __init__(self,e):super().__init__(e,'akile',env_int('AKILE_INTERVAL'))
     def snapshot(self):
         requested=int(time.time())
         code,h,body,final=self.e.merchant_get('akile',API,{'Accept':'application/json','Cache-Control':'no-cache'},timeout=20,allowed_hosts=HOSTS)
@@ -87,6 +87,9 @@ class Akile(Adapter):
                 if ts is not None and (state=='unknown' or not price_fields(item['price'])):
                     c.execute('DELETE FROM quotes WHERE product=? AND source=? AND last_seen<=?',(key,self.name,ts))
                 self.e.ingest(c,self.name,item,uid,state if ts is not None else 'unknown',ts,now,ttl=ttl,record_quote=state in ('in','out'))
+                if ts is not None and state in ('in','out'):
+                    from gap_review import reconcile_akile
+                    reconcile_akile(self.e,c,item,uid,now)
                 valid+=int(ts is not None and state in ('in','out'))
             if ts is not None:self.e.reconcile_snapshot(c,self.name,seen,requested)
         if not valid:raise ValueError(f'{len(rows)} Akile plans, no valid current stock')

@@ -15,9 +15,31 @@ def main():
    with sync_playwright() as pw:
     browser=pw.chromium.launch(headless=True,executable_path=a.executable,args=['--no-sandbox','--disable-dev-shm-usage'],timeout=10000)
     for width,height in [(1440,900),(390,844)]:
-     context=browser.new_context(viewport={'width':width,'height':height});page=context.new_page();errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
+     context=browser.new_context(viewport={'width':width,'height':height},timezone_id='America/Los_Angeles');page=context.new_page();errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
      page.goto(a.url,wait_until='domcontentloaded',timeout=15000);expect(page.locator('#total')).not_to_have_text('—',timeout=15000);expect(page.locator('#app-version')).to_have_text('v'+app.VERSION)
      assert page.locator('#rows tr').count()>0,'no product rows'
+     # Force a different viewer time zone and wall clock without changing
+     # server time. Absolute time and stock expiry use RadarTime only.
+     assert page.evaluate("RadarTime.absolute(1704067200)")== '2024-01-01 08:00:00'
+     assert page.evaluate("""()=>{const start=serverEstimate(),original=Date.now;
+       try{Date.now=()=>original()+86400000*7;const end=serverEstimate();
+       return start!==null&&Math.abs(end-start)<2&&RadarTime.absolute(1704067200)==='2024-01-01 08:00:00'}
+       finally{Date.now=original}}"""),'browser clock affected inventory time'
+     assert page.evaluate("lastCompleteDashboard.time_contract.timezone==='Asia/Shanghai'")
+     assert page.evaluate("lastCompleteDashboard.snapshot_at===lastCompleteDashboard.health.as_of")
+     rows=page.evaluate("all")
+     for rule in ({'merchant':['dmit'],'keyword_all':['malibu']},{'region':['jp','hk']},
+                  {'region':['la'],'route':['cn2gia']},{'route':['as9929','CMIN2']},
+                  {'keyword':['lift','malibu'],'min_ram':1024},
+                  {'currency':'USD','cycle':'year','max_price':50}):
+      expected=sorted(p['id'] for p in rows if app.features.match(rule,p))
+      actual=page.evaluate("(rule)=>all.filter(p=>RadarQuery.matches(rule,p)).map(p=>p.id).sort()",rule)
+      assert expected==actual,('query mismatch',rule,expected,actual)
+     assert page.evaluate("JSON.stringify(RadarContract.stock_labels)===JSON.stringify({in:'有货',out:'缺货',archived:'历史停售'})")
+
+
+     assert page.evaluate("all.every(p=>['in','out','archived'].includes(p.status)) && countStats(all).total===countStats(all).in+countStats(all).out+countStats(all).archived")
+     assert page.locator('#stock option').evaluate_all("els=>els.map(x=>x.value)")==['','in','out','archived']
      mobile=width<=950
      def open_filters():
       if mobile and not page.locator('#filter-drawer').evaluate('(el)=>el.open'):
@@ -63,10 +85,10 @@ def main():
      city.get_by_role('button',name='清除已选机房').click()
      expect(page.locator('#region')).to_have_value('JP')
      clear_filters()
-     page.locator('#stat-in').click();expect(page.locator('#stat-in')).to_have_attribute('aria-pressed','true');page.locator('#stat-restock').click();expect(page.locator('#activity-panel')).to_be_visible();assert page.locator('.stats button[aria-pressed=true]').count()==1;expect(page.locator('#stat-restock')).to_have_attribute('aria-pressed','true');page.locator('#stat-out').click();assert page.locator('.stats button[aria-pressed=true]').count()==1;expect(page.locator('#stat-out')).to_have_attribute('aria-pressed','true');page.locator('#stat-all').click();assert page.locator('.stats button[aria-pressed=true]').count()==1;page.locator('#tab-activity').click();expect(page.locator('#activity-panel')).to_be_visible();expect(page.locator('#restock-count')).not_to_have_text('—');page.locator('#events-all').click();page.locator('#tab-products').click();page.locator('#theme-toggle').click();page.locator('#theme-toggle').click();expect(page.locator('html')).to_have_attribute('data-theme','dark');page.locator('#theme-toggle').click()
-     page.locator('#query').fill('DMIT MALIBU');expect(page.locator('#rows')).to_contain_text('MALIBU');assert page.locator('#unknown').inner_text()==page.evaluate("String(all.filter(p=>visibleCatalog(p)&&p.status==='unknown'&&p.name.toLowerCase().includes('malibu')&&p.merchant==='dmit').length)");expect(page.locator('#rows .spec-grid').first).to_contain_text('1');expect(page.locator('#rows .provider-mark').first).to_be_visible()
+     page.locator('#stat-in').click();expect(page.locator('#stat-in')).to_have_attribute('aria-pressed','true');page.locator('#stat-archived').click();expect(page.locator('#products-panel')).to_be_visible();expect(page.locator('#stock')).to_have_value('archived');assert page.evaluate("[...document.querySelectorAll('#rows tr[data-product]')].every(tr=>tr.dataset.stock==='archived')");assert page.locator('.stats button[aria-pressed=true]').count()==1;expect(page.locator('#stat-archived')).to_have_attribute('aria-pressed','true');page.locator('#stat-out').click();assert page.locator('.stats button[aria-pressed=true]').count()==1;expect(page.locator('#stat-out')).to_have_attribute('aria-pressed','true');page.locator('#stat-all').click();assert page.locator('.stats button[aria-pressed=true]').count()==1;page.locator('#tab-activity').click();expect(page.locator('#activity-panel')).to_be_visible();expect(page.locator('#archived-count')).not_to_have_text('—');page.locator('#events-all').click();page.locator('#tab-products').click();page.locator('#theme-toggle').click();page.locator('#theme-toggle').click();expect(page.locator('html')).to_have_attribute('data-theme','dark');page.locator('#theme-toggle').click()
+     page.locator('#query').fill('DMIT MALIBU');expect(page.locator('#rows')).to_contain_text('MALIBU');assert page.locator('#quick-archived-count').inner_text()==page.evaluate("String(all.filter(p=>visibleCatalog(p)&&p.status==='archived'&&RadarQuery.matches({keyword_all:['dmit','malibu']},p)).length)");expect(page.locator('#rows .spec-grid').first).to_contain_text('1');expect(page.locator('#rows .provider-mark').first).to_be_visible()
      page.locator('#rows button').filter(has_text='详情').first.click();expect(page.locator('#history-dialog')).to_be_visible();expect(page.locator('#history-info')).not_to_contain_text('正在');expect(page.locator('#history-specs .spec-grid')).to_be_visible();expect(page.locator('#history-actions')).to_contain_text('订阅补货提醒');expect(page.locator('#history-price')).to_be_visible();expect(page.locator('#history-title')).to_contain_text('MALIBU');assert not page.locator('#history-info').inner_text().startswith('dmit:');page.locator('.detail-raw summary').click();expect(page.locator('#history-raw')).to_contain_text('MALIBU')
-     page.locator('#history-close').click();page.locator('#rows tr').filter(has_text='MALIBU').first.locator('.pin').click();page.locator('#quick-pinned').click();expect(page.locator('#rows')).to_contain_text('MALIBU');assert page.locator('#rows tr').filter(has_text='MALIBU').first.locator('.pin').get_attribute('aria-pressed')=='true';page.locator('#quick-pinned').click();page.locator('#stat-unknown').click();expect(page.locator('#stock')).to_have_value('unknown');assert page.locator('.quick-filters button[aria-pressed=true]').count()==1;page.locator('#quick-archive').click();expect(page.locator('#stock')).to_have_value('');assert page.locator('.quick-filters button[aria-pressed=true]').count()==1;clear_filters();page.locator('#quick-in').click();expect(page.locator('#stock')).to_have_value('in');clear_filters();assert page.locator('#query').input_value()=='' and page.locator('#stock').input_value()=='';page.locator('#quick-archive').click();assert page.locator('#quick-archive').get_attribute('aria-pressed')=='true';clear_filters();page.locator('#sort-order').select_option('price');assert '币种与账期' in page.locator('#count').inner_text();clear_filters();
+     page.locator('#history-close').click();page.locator('#rows tr').filter(has_text='MALIBU').first.locator('.pin').click();page.locator('#quick-pinned').click();expect(page.locator('#rows')).to_contain_text('MALIBU');assert page.locator('#rows tr').filter(has_text='MALIBU').first.locator('.pin').get_attribute('aria-pressed')=='true';page.locator('#quick-pinned').click();page.locator('#quick-archived').click();expect(page.locator('#stock')).to_have_value('archived');assert page.locator('.quick-filters button[aria-pressed=true]').count()==1;page.locator('#quick-archive').click();expect(page.locator('#stock')).to_have_value('');assert page.locator('.quick-filters button[aria-pressed=true]').count()==1;clear_filters();page.locator('#quick-in').click();expect(page.locator('#stock')).to_have_value('in');clear_filters();assert page.locator('#query').input_value()=='' and page.locator('#stock').input_value()=='';page.locator('#quick-archive').click();assert page.locator('#quick-archive').get_attribute('aria-pressed')=='true';clear_filters();page.locator('#sort-order').select_option('price');assert '币种与账期' in page.locator('#count').inner_text();clear_filters();
      if width<650:expect(page.locator('.catalog-main table')).to_have_css('display','block')
      page.locator('#tab-merchants').click();expect(page.locator('#coverage')).to_be_visible()
      assert page.locator('#coverage-rows tr').count()>=len(app.registry.REGISTRY),'merchant coverage missing'
@@ -82,9 +104,9 @@ def main():
      if a.screenshots:
       a.screenshots.mkdir(parents=True,exist_ok=True);page.screenshot(path=str(a.screenshots/f'{width}.png'),full_page=True)
      page.route('**/api/dashboard?view=compact',lambda route:route.abort());evaluate('refresh()');expect(page.locator('#status')).to_contain_text('自动重试中',timeout=20000)
-     assert page.locator('#available').inner_text()=='—','unconfirmed stock cannot appear available'
-     assert evaluate("all.every(r=>r.status==='unknown')"), 'unconfirmed stock promoted'
-     expect(page.locator('#rows .stock-reason').first).to_have_text('尚未观测')
+     assert page.locator('#available').inner_text()=='0','unverified stock cannot appear available'
+     assert evaluate("all.every(r=>['out','archived'].includes(r.status)&&!r.stock_verified)"), 'unverified stock promoted'
+     assert evaluate("countStats(all).total===countStats(all).in+countStats(all).out+countStats(all).archived"), 'three-way partition broken'
      page.unroute('**/api/dashboard?view=compact');expect(page.locator('#status')).to_have_attribute('data-state','connected',timeout=15000)
      assert page.locator('#available').inner_text()=='0','automatic recovery failed'
      assert not page.locator('#rows').get_by_text('仅档案',exact=True).count()

@@ -2,6 +2,7 @@
 import re,unicodedata,urllib.parse,json
 from pathlib import Path
 import registry
+import radar_contract as contract
 import network_profiles
 from functools import lru_cache
 
@@ -447,7 +448,7 @@ def explicit_spec_fields(pairs):
 def structured_spec(raw):
     if not isinstance(raw,dict):return {}
     out={}
-    for k,maximum in (('cpu',1024),('ram_mb',1024**3),('disk_gb',1024**4),('port_mbps',1000000),('traffic_gb',1024**4)):
+    for k,maximum in (('cpu',1024),('ram_mb',1024**3),('disk_gb',1024**4),('port_mbps',1000000),('bandwidth_in_mbps',1000000),('bandwidth_out_mbps',1000000),('traffic_gb',1024**4)):
         v=raw.get(k)
         if not isinstance(v,(int,float)) or isinstance(v,bool):continue
         v=num(v,maximum)
@@ -613,12 +614,17 @@ def product_specs(p, *, include_reference=True):
         raw_specs=clean(p.get('specs'))
         if BW.fullmatch(raw_traffic) and not any(pattern.search(raw_specs) for pattern in (TRAFFIC,TRAFFIC_FIRST,AFTER_AT)):
             result['traffic_unlimited']=True
+    for key in ('bandwidth_in_mbps','bandwidth_out_mbps'):
+        if key in typed:result[key]=typed[key]
+    if result.get('bandwidth_in_mbps') is not None and result.get('bandwidth_out_mbps') is not None:
+        if result['bandwidth_in_mbps']!=result['bandwidth_out_mbps']:
+            result['bandwidth_mbps']=None
     return result
 
 try:BRAND_DOMAINS=json.loads((Path(__file__).resolve().parent/'data'/'brand-domains.json').read_text())
 except (ValueError,OSError):BRAND_DOMAINS={}
 def merchant_hosts(merchant):
-    return set(BRAND_DOMAINS.get(merchant,[]))|registry.hosts_for(merchant)
+    return registry.link_hosts_for(merchant)
 
 def clean_product_url(url,merchant):
     if not isinstance(url,str) or not url:return ''
@@ -644,7 +650,7 @@ def product_link_info(p):
     if not url and m=='ppflight' and str(p.get('pid') or '') in {'56','57','58','59','60','61','70','71','72','73','74','75','76','77'}:
         # Public SKU IDs; official landing-page PID, no referral code.
         url='https://www.ppflight.com/?pid='+str(p['pid'])
-    official=BRAND_DOMAINS.get(m,[])
+    official=registry.ALL_MERCHANTS.get(m,{}).get('link_hosts',[])
     home='https://'+official[0]+'/' if official else ''
     if m=='datawave' and 'datawave.sh' in merchant_hosts(m):home='https://datawave.sh/console/product/createServer'
     if not home:
@@ -667,6 +673,7 @@ def decorate(row):
     # are opt-in in the browser. An actual observation always stays visible.
     browseable=bool(p.get('status') in ('in','out') or has_specs or has_price or link_kind=='product')
     p['display']={'name':compact_name(p),'specs':specs,'route_labels':list(labels),'route_keys':route_filter_keys(labels),'product_url':url,'merchant_url':home,'link_kind':link_kind,'has_specs':has_specs,'browseable':browseable,'route_scope':(route_profile(p) or {}).get('scope','fixed'),'country':country,'location':city,'location_code':code,'region_group':country_group(country)}
+    p['display'].update(contract.query_projection(p,p['display']))
     return p
 def route_match(term,p):
     q=clean(term).casefold();q=ROUTE_ALIASES.get(q,q)
