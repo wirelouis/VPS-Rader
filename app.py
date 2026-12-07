@@ -459,6 +459,8 @@ class Handler(BaseHTTPRequestHandler):
   except (TimeoutError,OSError):return self.respond({'error':'请求超时，请重试。'},status=408)
  def do_GET(self):
   path=urllib.parse.urlsplit(self.path).path
+  if path in ('/assets/ui.css','/assets/dashboard.css','/assets/subscriptions.css'):
+   return self.respond((ROOT/'web'/path.removeprefix('/assets/')).read_bytes(),'text/css; charset=utf-8')
   if path in ('/assets/brand','/assets/flag'):
    key=urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).get('id',[''])[0]
    data=brand_assets.icon('brands' if path=='/assets/brand' else 'flags',key)

@@ -26,7 +26,13 @@ def main():
      page.locator('#query').fill('DMIT MALIBU');expect(page.locator('#rows')).to_contain_text('MALIBU');expect(page.locator('#rows .spec-grid').first).to_contain_text('1');expect(page.locator('#rows .provider-mark').first).to_be_visible()
      page.locator('#rows button').filter(has_text='详情').first.click();expect(page.locator('#history-dialog')).to_be_visible();expect(page.locator('#history-info')).not_to_contain_text('正在');expect(page.locator('#history-specs .spec-grid')).to_be_visible();page.locator('.detail-raw summary').click();expect(page.locator('#history-raw')).to_contain_text('MALIBU')
      page.locator('#history-close').click();page.locator('#rows tr').filter(has_text='MALIBU').first.locator('.pin').click();page.locator('#quick-pinned').click();expect(page.locator('#rows')).to_contain_text('MALIBU');assert page.locator('#rows tr').filter(has_text='MALIBU').first.locator('.pin').get_attribute('aria-pressed')=='true';page.locator('#quick-pinned').click();page.locator('#stat-unknown').click();expect(page.locator('#stock')).to_have_value('unknown');page.locator('#reset-filters').click();page.locator('#quick-in').click();expect(page.locator('#stock')).to_have_value('in');page.locator('#reset-filters').click();assert page.locator('#query').input_value()=='' and page.locator('#stock').input_value()=='';page.locator('#quick-archive').click();assert page.locator('#quick-archive').get_attribute('aria-pressed')=='true';page.locator('#reset-filters').click();page.locator('#sort-order').select_option('price');assert '币种与账期' in page.locator('#count').inner_text();page.locator('#reset-filters').click();
-     if width<650:expect(page.locator('.catalog-main table')).to_have_css('display','block')
+     if width<650:
+      catalog=page.locator('#catalog-view')
+      expect(catalog.locator('thead')).to_be_visible()
+      assert catalog.evaluate('(el) => el.scrollWidth > el.clientWidth'), 'mobile list must scroll within its container'
+      page.locator('#view-cards').click()
+      expect(catalog.locator('thead')).to_be_hidden()
+      assert catalog.evaluate('(el) => el.scrollWidth <= el.clientWidth + 1'), 'mobile cards must fit their container'
      page.locator('#tab-merchants').click();expect(page.locator('#coverage')).to_be_visible()
      assert page.locator('#coverage-rows tr').count()>=57,'merchant coverage missing'
      page.locator('#coverage-rows button').first.click();expect(page.locator('#merchant-dialog')).to_be_visible();page.locator('#merchant-close').click();page.locator('#tab-products').click();expect(page.locator('#products-panel')).to_be_visible();page.locator('#tab-health').click();expect(page.locator('#diagnostics-download')).to_be_visible();page.locator('#tab-products').click();
