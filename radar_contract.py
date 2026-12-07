@@ -169,3 +169,90 @@ def public_contract():
             'merchants':registry.public_merchants(),'countries':countries,'europe':sorted(cd.EUROPE),
             'region_aliases':region_dictionary(),'route_aliases':cd.ROUTE_ALIASES,
             'route_keys':sorted(cd.ROUTE_KEYS),'folds':folds}
+
+# The historical numeric *_gb and ram_mb fields remain compatibility fields
+# for existing saved rules. Exact stated units are preserved independently.
+UNIT_BYTES={'B':1,'KB':1000,'MB':1000**2,'GB':1000**3,'TB':1000**4,
+            'KIB':1024,'MIB':1024**2,'GIB':1024**3,'TIB':1024**4}
+
+def stated_quantity(patterns,text,legacy):
+    if legacy is None:return None
+    values={}
+    for pattern in patterns:
+        for m in pattern.finditer(text):
+            amount,unit=m.groups()[:2]
+            scale=UNIT_BYTES.get(unit.upper())
+            if scale is None:continue # M/G/T shorthand does not identify SI vs IEC
+            try:
+                number=Decimal(amount);size=number*scale
+                if not number.is_finite() or number<=0 or size!=size.to_integral_value():continue
+            except (InvalidOperation,ValueError):continue
+            values[int(size)]={'amount':format(number,'f'),'unit':unit,'standard_bytes':int(size)}
+    return next(iter(values.values())) if len(values)==1 else None
+
+def normalized_product(p):
+    """Lossless, nullable structured detail; no inferred renewal/route direction."""
+    import catalog_display as cd
+    import features
+    d=p.get('display') or {};sp=d.get('specs') or cd.product_specs(p)
+    text=cd.clean(' '.join(str(p.get(k) or '') for k in ('specs','traffic')))
+    ref=set(sp.get('reference_fields',[]))
+    provenance=p.get('field_evidence') or {}
+    def basis(field,raw_field):
+        if field in ref:return {'basis':'reviewed_reference','source':sp.get('reference_url') or None}
+        return provenance.get('spec.'+field) or provenance.get(raw_field) or {'basis':'legacy_or_parsed','source':p.get('source') or None}
+    def quantity(field,patterns,raw_field,legacy_unit):
+        value=sp.get(field)
+        if value is None:return None
+        return {'legacy_value':value,'legacy_unit':legacy_unit,
+                'stated':stated_quantity(patterns,text,value) if field not in ref else None,
+                'evidence':basis(field,raw_field)}
+    def offer(q,source=None,checked_at=None):
+        if not q or q.get('amount') is None:return None
+        return {'amount':format(Decimal(str(q['amount'])),'f'),'currency':q['currency'],
+                'cycle':q['cycle'],'months':CYCLE_MONTHS.get(q['cycle']),
+                'source':source,'checked_at':checked_at}
+    current=offer(p.get('price_filter'),(p.get('quote') or {}).get('source'),p.get('price_checked_at'))
+    reference=offer(features.price_fields(p.get('price')),p.get('source'))
+    country=d.get('country') or None
+    code=d.get('location_code') or None
+    return {'version':VERSION,'id':p['id'],'merchant':registry.canonical_merchant(p.get('merchant')),
+        'external_pid':p.get('pid') or None,'kind':p.get('kind','unclassified'),
+        'location':{'country':country,'city_code':code if code and '-' in code else None,
+                    'datacenter':p.get('datacenter') or None,'original':p.get('region_raw') or p.get('region') or None},
+        'resources':{'vcpu':sp.get('cpu'),'memory':quantity('ram_mb',(cd.RAM,cd.RAM_FIRST),'specs','legacy_mib'),
+                     'disk':quantity('disk_gb',(cd.DISK,cd.DISK_FIRST),'specs','legacy_gb'),
+                     'disk_type':sp.get('disk_type') or None,
+                     'traffic':quantity('traffic_gb',(cd.TRAFFIC,cd.TRAFFIC_FIRST),'traffic','legacy_gb'),
+                     'traffic_unlimited':True if sp.get('traffic_unlimited') else False if sp.get('traffic_gb') is not None else None,
+                     'traffic_reset':p.get('traffic_reset') or None,
+                     'bandwidth_mbps':sp.get('bandwidth_mbps'),
+                     'bandwidth_in_mbps':sp.get('bandwidth_in_mbps'),
+                     'bandwidth_out_mbps':sp.get('bandwidth_out_mbps')},
+        'network':{'labels':d.get('route_labels',[]),'scope':d.get('route_scope'),
+                   'original':p.get('route_raw') or p.get('route') or None,
+                   'directions':None},
+        'pricing':{'current':current,'reference':reference,'initial':None,'renewal':None,
+                   'original':(p.get('quote') or {}).get('price') or p.get('price') or None},
+        'inventory':{'status':p.get('status'),'verified':verified(p),'source':p.get('inventory_source') or None,
+                     'checked_at':p.get('stock_checked_at'),'received_at':p.get('stock_received_at'),
+                     'changed_at':p.get('stock_changed_at'),'expires_at':p.get('stock_expires_at') or None,
+                     'archived_at':p.get('archived_at') or None},
+        'field_evidence':provenance}
+
+def record_field_evidence(payload,previous,incoming,source,observed):
+    """Persist provenance only when an actual field is adopted; replay does not
+    advance metadata or stock timestamps. Keep conflict candidates bounded.
+    """
+    old=previous or {}
+    evidence=dict(old.get('field_evidence') or {})
+    for k in ('name','region','route','category','specs','traffic','price','url'):
+        value=payload.get(k)
+        if value not in (None,'') and value==incoming.get(k) and (not old or old.get(k)!=value):
+            evidence[k]={'basis':'accepted_source','source':source,'observed_at':observed or None}
+    typed=payload.get('spec_structured') or {};prior=old.get('spec_structured') or {}
+    offered=incoming.get('spec_structured') or {}
+    for k,value in typed.items():
+        if k in offered and value==offered[k] and (not old or prior.get(k)!=value):
+            evidence['spec.'+k]={'basis':'accepted_source','source':source,'observed_at':observed or None}
+    if evidence:payload['field_evidence']=evidence
