@@ -41,7 +41,7 @@ jobs:
           curl -fsS http://127.0.0.1:8080/api/version | python -c "import json,sys; from version import VERSION; assert json.load(sys.stdin)['version']==VERSION"
           test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/readyz)" = 503
           curl -fsS http://127.0.0.1:8080/api/dashboard > /tmp/dashboard.json
-          python -c "import json; x=json.load(open('/tmp/dashboard.json')); assert len(x['products'])==134 and x['coverage']['target_merchants']==50 and x['health']['fresh']==0"
+          python -c "import json; x=json.load(open('/tmp/dashboard.json')); assert len(x['products'])==138 and x['coverage']['target_merchants']==50 and x['health']['fresh']==0"
           curl -fsS http://127.0.0.1:8080/api/diagnostics > /tmp/diagnostics.json
           python -c "import json; x=json.load(open('/tmp/diagnostics.json')); assert all(m['products']==m['in_stock']+m['out_of_stock'] for m in x['merchants'])"
           curl -fsS http://127.0.0.1:8080/api/summary > /tmp/summary.json
@@ -49,7 +49,7 @@ jobs:
           docker compose restart radar
           for n in $(seq 1 20); do curl -fsS http://127.0.0.1:8080/healthz && break; sleep 1; done
           curl -fsS http://127.0.0.1:8080/api/dashboard > /tmp/dashboard-restart.json
-          python -c "import json; assert len(json.load(open('/tmp/dashboard-restart.json'))['products'])==134"
+          python -c "import json; assert len(json.load(open('/tmp/dashboard-restart.json'))['products'])==138"
       - name: Browser test against Docker (desktop/mobile)
         run: |
           python -m pip install playwright
