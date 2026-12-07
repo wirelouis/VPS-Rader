@@ -215,7 +215,7 @@ def parse_catalog(html,base,merchant,hosts,allow_stock=True):
                 if len(product_titles)>1:break
                 card=parent;name=h
                 if re.search(r'\b(?:CPU|vCPU|RAM|memory|storage|SSD|NVMe|HDD)\b|内存|硬盘',parent.text(),re.I) and len(parent.text())<3000 and merchant!='dedione':
-                    if any(stock_value(x.text(),merchant)!='unknown' or OUT_MARKER.search(x.text()) or enabled_order(x) for x in children if len(x.text())<160):break
+                    if any(stock_value(x.text(),merchant)!='unknown' or OUT_MARKER.search(x.text()) for x in children if len(x.text())<160):break
             parent=parent.parent
         # DigitalVirt's public Tokyo storefront uses custom div titles rather
         # than h2/h3. Identify the card by its one exact PID, title and fields.
