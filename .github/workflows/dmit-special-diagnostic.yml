@@ -1,0 +1,114 @@
+name: DMIT special catalog diagnostic
+on:
+  push:
+    branches: [diagnostics/dmit-special-20261208]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - name: Read public stock feeds and compare official PIDs
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import json,re,urllib.request,urllib.parse,urllib.robotparser,concurrent.futures,datetime,html
+          from html.parser import HTMLParser
+          targets={'181','178','179','182','183','186','187','188','209','217','218','219','220','231','233'}
+          aliases={'181':'LAX.Pro.Irvine','178':'HKG.Pro.Victoria','179':'TYO.Pro.Shinagawa','182':'LAX.Pro.PalmSpring','183':'LAX.Pro.WEE','186':'LAX.Pro.MALIBU','187':'HKG.Pro.Lokmachau','188':'LAX.EB.WEE','209':'HKG.EB.WEEv2','217':'HKG.Pro.MongKok','218':'LAX.EB.CORONA','219':'LAX.EB.FONTANA','220':'TYO.EB.WEE','231':'LAX.EB.INTRO','233':'HKG.Pro.Tsuenwan'}
+          endpoints=[
+            ('stockping-products','https://stockping.meowvps.com/v1/products?merchant=dmit',True),
+            ('stockping-health','https://stockping.meowvps.com/v1/merchants',True),
+            ('kunai-products','https://ai.ikunl.net/v1/products?merchant=dmit',True),
+            ('kunai-health','https://ai.ikunl.net/v1/merchants',True),
+            ('dmitstock','https://dmitstock.com/',False),
+            ('lookvps','https://lookvps.com/tools/stock-dmit.html',False),
+            ('pickmyvps','https://stock.pickmyvps.com/store/dmit',False),
+            ('rankings','https://stocks.vpsrankings.com/',False),
+            ('official-pricing','https://www.dmit.io/pages/pricing',False),
+          ]
+          UA='VPS-Rader-public-stock-diagnostic/1.0'
+          def get(url):
+              req=urllib.request.Request(url,headers={'User-Agent':UA,'Accept':'application/json,text/html;q=0.9,*/*;q=0.1'})
+              with urllib.request.urlopen(req,timeout=15) as r:
+                  b=r.read(8*1024*1024)
+                  return {'http':r.status,'final_url':r.geturl(),'date':r.headers.get('Date'),'age':r.headers.get('Age'),'type':r.headers.get('Content-Type'),'bytes':len(b)},b.decode('utf-8','replace')
+          def walk(v):
+              if isinstance(v,dict):
+                  yield v
+                  for child in v.values():yield from walk(child)
+              elif isinstance(v,list):
+                  for child in v:yield from walk(child)
+          def pids(v):
+              out=set()
+              if not isinstance(v,dict):return out
+              for k,x in v.items():
+                  if k.lower() in ('pid','product_id','productid','id') and str(x) in targets:out.add(str(x))
+                  if isinstance(x,str):
+                      out.update(re.findall(r'[?&]pid=(\d+)(?:[&#]|$)',html.unescape(x)))
+                      m=re.fullmatch(r'dmit[:_-](\d+)',x,re.I)
+                      if m:out.add(m.group(1))
+              return out & targets
+          def safe(r):
+              return {k:v for k,v in r.items() if not isinstance(v,(dict,list)) and re.search(r'(^id$|pid|product.?id|name|slug|status|stock|available|health|online|checked|observed|last.?success|timestamp|updated|delay|interval|^url$|link|^merchant$)',k,re.I) and not re.search(r'pass|secret|token|cookie|auth|email|key',k,re.I)}
+          class Page(HTMLParser):
+              def __init__(self):
+                  super().__init__(convert_charrefs=True)
+                  self.links=[];self.scripts=[];self.current=None;self.text=[]
+              def handle_starttag(self,tag,attrs):
+                  a=dict(attrs)
+                  if tag=='a' and 'href' in a:self.links.append(a['href'])
+                  if tag=='script':
+                      self.current=[]
+                      if 'src' in a:self.scripts.append(a['src'])
+              def handle_data(self,data):
+                  if self.current is not None:self.current.append(data)
+                  elif data.strip():self.text.append(data.strip())
+              def handle_endtag(self,tag):
+                  if tag=='script' and self.current is not None:self.current=None
+          def check(ep):
+              name,url,api=ep
+              result={'source':name,'url':url}
+              try:
+                  if not api:
+                      u=urllib.parse.urlsplit(url)
+                      try:
+                          _,robots=get(u.scheme+'://'+u.netloc+'/robots.txt')
+                          rp=urllib.robotparser.RobotFileParser();rp.parse(robots.splitlines())
+                          if not rp.can_fetch(UA,url):return dict(result,error='robots disallows')
+                      except urllib.error.HTTPError as e:
+                          if e.code not in (404,410):return dict(result,error='robots HTTP '+str(e.code))
+                  meta,body=get(url);result.update(meta)
+                  if api:
+                      raw=json.loads(body);rows=list(walk(raw))
+                      result['root_keys']=list(raw)[:30] if isinstance(raw,dict) else ['array']
+                      if isinstance(raw,dict):
+                          result['root_meta']={k:v for k,v in raw.items() if isinstance(v,(str,int,float,bool,type(None))) and re.search(r'count|total|time|updated|next',k,re.I)}
+                      if name.endswith('health'):
+                          result['dmit_health']=[safe(r) for r in rows if any(str(r.get(k,'')).lower()=='dmit' for k in ('id','slug','name','merchant','merchant_id'))][:10]
+                      else:
+                          hits=[];nameonly=[]
+                          for r in rows:
+                              row_pids=pids(r)
+                              if row_pids:hits.append({'pids':sorted(row_pids),'fields':safe(r)})
+                              elif any(str(r.get(k,'')).lower() in {v.lower() for v in aliases.values()} for k in ('name','plan_name','product_name','title')):nameonly.append(safe(r))
+                          result['matched_pids']=sorted({pid for r in hits for pid in r['pids']})
+                          result['records']=hits[:40]
+                          result['name_only']=nameonly[:20]
+                          result['sample_keys']=[list(r.keys())[:60] for r in rows if 'id' in r and len(r)>5][:2]
+                  else:
+                      p=Page();p.feed(body)
+                      text=' '.join(p.text)
+                      result['pid_links']=sorted(set(re.findall(r'[?&]pid=(\d+)', '\n'.join(p.links)))&targets)
+                      result['sku_mentions']=[{'pid':pid,'name':sku,'context':text[max(0,m.start()-25):m.end()+110]} for pid,sku in aliases.items() if (m:=re.search(re.escape(sku),text,re.I))]
+                      result['script_paths']=[urllib.parse.urlsplit(s).path for s in p.scripts][:20]
+                      result['update_text']=[m.group() for m in re.finditer(r'(?:最后更新|数据更新于|上次更新|更新时间|Last updated|Updated at|最近检查|上游数据时间)[^。]{0,90}',text,re.I)][:4]
+                      result['challenge']=bool(re.search(r'just a moment|verify you are human|checking your browser|access denied',text[:3000],re.I))
+              except Exception as e:result['error']=str(e)[:200]
+              return result
+          print('OBSERVED_AT',datetime.datetime.now(datetime.timezone.utc).isoformat(),flush=True)
+          with concurrent.futures.ThreadPoolExecutor(max_workers=5) as ex:
+              for r in ex.map(check,endpoints):
+                  print('RESULT '+json.dumps(r,ensure_ascii=True,default=str),flush=True)
+          PY
