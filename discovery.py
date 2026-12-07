@@ -60,7 +60,8 @@ def allowed_url(url,hosts):
     except ValueError:return False
 
 def category_url(url, label, hosts):
-    if not allowed_url(url,hosts) or not label or EXCLUDE_GROUP.search(label) or not VPS_GROUP.search(label):return ''
+    if not allowed_url(url,hosts) or not label or EXCLUDE_GROUP.search(label):return ''
+    if not VPS_GROUP.search(label) and not (urllib.parse.urlsplit(url).hostname in ('my.rfchost.com','www.rfchost.com','rfchost.com') and re.search(r'China Optimization Network|International Optimization Network',label,re.I)):return ''
     p=urllib.parse.urlsplit(url);q=dict(urllib.parse.parse_qsl(p.query));route=q.get('rp','') or p.path
     if re.fullmatch(r'(?:/billing)?/store/[a-zA-Z0-9_/-]+/?',route):
         return urllib.parse.urlunsplit(('https',p.netloc,p.path,urllib.parse.urlencode({'rp':route}),'') ) if q.get('rp') else urllib.parse.urlunsplit(('https',p.netloc,route,'',''))
@@ -430,9 +431,13 @@ class OVH(Adapter):
         if not count:raise ValueError(f'{total} OVH variants imported, no recognized fresh stock')
         return f'{count}/{total} 型号 × 机房 × 系统组合具备有效库存（法国站）'
 
-def detail_state(html,url,merchant,expected_key,hosts):
+def detail_state(html,url,merchant,expected_key,hosts,requested_url=None,expected_name=None):
     if not allowed_url(url,hosts):return 'unknown'
     link=product_link(url,merchant,hosts)
+    original=product_link(requested_url,merchant,hosts) if requested_url else None
+    if original and original[0]==expected_key and original[1] and REGISTRY.get(merchant,{}).get('adapter')=='whmcs' and merchant!='digitalvirt':
+        from inventory import whmcs_state
+        return whmcs_state(html,url,original[1],hosts,requested_url,expected_name)
     if not link or link[0]!=expected_key:return 'unknown'
     text=Tree(html).root.text()
     if CHALLENGE.search(text[:6000]):return 'unknown'
@@ -511,7 +516,7 @@ class ProductDetails(Adapter):
             attempted+=1
             try:
                 code,h,body,final=self.e.merchant_get(self.merchant,url,{'Accept':'text/html','Cache-Control':'no-cache'},timeout=20,allowed_hosts=self.hosts)
-                st=detail_state(body.decode('utf-8',errors='replace'),final,self.merchant,expected_key,self.hosts) if code==200 else 'unknown'
+                st=detail_state(body.decode('utf-8',errors='replace'),final,self.merchant,expected_key,self.hosts,url,r.get('name')) if code==200 else 'unknown'
                 now=int(time.time());ttl=max(self.e.ttl,self.interval*2);ts=direct_time(h,now,ttl)
                 with self.e.core.db(write=True) as c:
                     self.e.ingest(c,self.name,r,r['id'],st if ts is not None else 'unknown',ts,now,ttl=ttl)
