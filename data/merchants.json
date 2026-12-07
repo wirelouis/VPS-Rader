@@ -462,18 +462,19 @@
     "adapter": "vmrack",
     "evidence": "official_page_reference",
     "live_verified": false,
-    "note": "Anonymous package search returns 12156401 (login required); compute groups are not package stock. Experimental static pricing adapter remains off."
+    "note": "Public pricing table has explicit sold-out labels. Generic buy buttons and unauthenticated compute groups are not stock. Enable direct table adapter for visible SKUs."
   },
   {
     "id": "racknerd",
     "name": "RackNerd",
     "aggregate": false,
     "pages": [
-      "https://my.racknerd.com/index.php?language=english&rp=%2Fstore%2Fblack-friday-2026",
-      "https://my.racknerd.com/cart.php",
-      "https://my.racknerd.com/index.php?rp=/store/new-year-specials",
+      "https://my.racknerd.com/index.php?rp=/store/black-friday-2026",
+      "https://racknerd.com/specials/",
+      "https://my.racknerd.com/index.php?rp=/store/kvm-vps",
       "https://my.racknerd.com/index.php?rp=/store/special-promos",
-      "https://www.racknerd.com/"
+      "https://racknerd.com/BlackFriday/",
+      "https://my.racknerd.com/cart.php"
     ],
     "hosts": [
       "my.racknerd.com",
@@ -483,7 +484,8 @@
     "adapter": "whmcs",
     "evidence": "official_page_reference",
     "live_verified": false,
-    "check_product_pages": true
+    "check_product_pages": true,
+    "note": "Official promotion landing pages and WHMCS catalogues; only exact stock labels or product-specific configuration evidence count."
   },
   {
     "id": "cloudcone",
@@ -529,6 +531,7 @@
     "name": "PQS",
     "aggregate": false,
     "pages": [
+      "https://www.pqs.pw/cart.php",
       "https://www.pqs.pw/"
     ],
     "hosts": [
@@ -538,7 +541,8 @@
     "adapter": "whmcs",
     "evidence": "official_page_reference",
     "live_verified": false,
-    "check_product_pages": true
+    "check_product_pages": true,
+    "note": "Official public store only; production HTTP 403 and external reports of interactive verification. Respect access restriction; do not synthesize stock."
   },
   {
     "id": "buyvm",
@@ -638,8 +642,10 @@
     "name": "RFCHOST",
     "aggregate": false,
     "pages": [
-      "https://my.rfchost.com/",
-      "https://www.rfchost.com/aff"
+      "https://my.rfchost.com/index.php?rp=/store/vn-premium",
+      "https://my.rfchost.com/index.php?rp=/store/jp-1-china-optimization-network",
+      "https://my.rfchost.com/cart.php",
+      "https://my.rfchost.com/"
     ],
     "hosts": [
       "rfchost.com",
@@ -649,7 +655,8 @@
     "adapter": "whmcs",
     "evidence": "official_page_reference",
     "live_verified": false,
-    "check_product_pages": true
+    "check_product_pages": true,
+    "note": "Seed actual billing categories, including https://t.me/s/real_rfchost official category announcement; categories are not stock."
   },
   {
     "id": "cubecloud",
@@ -688,7 +695,6 @@
     "name": "EVOXT",
     "aggregate": false,
     "pages": [
-      "https://evoxt.com/vps/vps-united-states/",
       "https://evoxt.com/pricing/"
     ],
     "hosts": [
@@ -702,7 +708,8 @@
     "adapter": "links",
     "evidence": "official_page_reference",
     "live_verified": false,
-    "api_reference": "https://api.evoxt.com/"
+    "api_reference": "https://api.evoxt.com/",
+    "note": "Official pricing table, three network tiers. Public table is catalogue only; official stock-related API requires account Basic authentication and IP allowlist."
   },
   {
     "id": "lisahost",
@@ -719,13 +726,19 @@
     "adapter": "whmcs",
     "evidence": "official_page_reference",
     "live_verified": false,
-    "check_product_pages": true
+    "check_product_pages": true,
+    "note": "Official category list and exact PID configuration. A marketing order button or limited promotional quota is not stock."
   },
   {
     "id": "nosla",
     "name": "Nosla",
     "aggregate": false,
     "pages": [
+      "https://ccp.nosla.cloud/order/forms/",
+      "https://ccp.nosla.cloud/order/main/packages/lax-winter26/?group_id=64",
+      "https://ccp.nosla.cloud/order/main/packages/sjc-winter26/?group_id=66",
+      "https://ccp.nosla.cloud/order/main/packages/tyo-winter26/?group_id=67",
+      "https://ccp.nosla.cloud/order/main/packages/tyo-pre-nor/?group_id=32",
       "https://ccp.nosla.cloud/order/main/packages/sjc-pre-mon/?group_id=56"
     ],
     "hosts": [
@@ -734,15 +747,18 @@
     ],
     "adapter": "links",
     "evidence": "official_page_reference",
-    "live_verified": false
+    "live_verified": false,
+    "note": "Public Blesta package-group forms; package_id identifies SKU, pricing_id identifies billing variant. Never treat group ID as package ID."
   },
   {
     "id": "lightlayer",
     "name": "LightLayer",
     "aggregate": false,
     "pages": [
-      "https://www.lightlayer.net/",
-      "https://account.lightlayer.net/index.php?%2Fnews=&action=default&languagechange=Chinese"
+      "https://account.lightlayer.net/?cmd=cart",
+      "https://account.lightlayer.net/index.php?%2Fcart%2F=",
+      "https://account.lightlayer.net/",
+      "https://www.lightlayer.net/"
     ],
     "hosts": [
       "lightlayer.net",
@@ -751,7 +767,9 @@
     ],
     "adapter": "links",
     "evidence": "official_page_reference",
-    "live_verified": false
+    "live_verified": false,
+    "check_product_pages": true,
+    "note": "HostBill exact ?cmd=cart&action=add&id= SKU links; catalogue links are not stock."
   },
   {
     "id": "matrixidc",
