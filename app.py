@@ -493,7 +493,7 @@ def product_gaps(rows, engine=None, checks=None):
  No raw HTTP bodies, custom endpoints, credentials, Telegram IDs or env values.
  """
  from collections import Counter,defaultdict
- public={'stockping','kunai','ppflight','akile','cubecloud','ovh','vmrack','whmcs','official','detail','buhuole','spacevps','catalog'}
+ public={'stockping','kunai','ppflight','akile','cubecloud','ovh','vmrack','whmcs','official','detail','buhuole','spacevps','gap','catalog'}
  byobs=defaultdict(list);bymap=defaultdict(list);bycheck=defaultdict(dict)
  keys={p.get('id') for p in rows}
  now=int(time.time())
@@ -524,6 +524,7 @@ def product_gaps(rows, engine=None, checks=None):
   entry=registry.REGISTRY.get(merchant,{})
   candidates={x['source'] for x in mapped if x['source']!='catalog'}|{x['source'] for x in observations}|set(attempts)
   if entry.get('aggregate'):candidates.update(('stockping','kunai'))
+  if merchant in registry.AGGREGATE_STOCK_ONLY and registry.hosts_for(merchant) and not any(x['source'] in ('stockping','kunai') for x in mapped):candidates.add('gap')
   adapter=entry.get('adapter')
   if adapter in ('whmcs','links','table'):candidates.add('official')
   if entry.get('check_product_pages'):candidates.add('detail')
@@ -539,7 +540,7 @@ def product_gaps(rows, engine=None, checks=None):
    refs=[source+'.merchant.'+merchant,('details.' if source=='detail' else source+'.')+merchant,source+'.snapshot']
    h=next((health[x] for x in refs if x in health),{})
    o=status_by_source.get(source);a=attempts.get(source,{})
-   disabled=(merchant in registry.AGGREGATE_STOCK_ONLY and source in registry.DIRECT_STOCK_SOURCES) or h.get('status')=='disabled' or (source in ('whmcs','vmrack','ppflight','buhuole','stockping','kunai','spacevps','ovh','akile','cubecloud') and switches.get(source.upper()+'_ENABLED') is False) or (source in ('official','detail') and switches.get('DISCOVERY_ENABLED') is False)
+   disabled=(merchant in registry.AGGREGATE_STOCK_ONLY and source in registry.DIRECT_STOCK_SOURCES) or h.get('status')=='disabled' or (source in ('whmcs','vmrack','ppflight','buhuole','stockping','kunai','spacevps','ovh','akile','cubecloud') and switches.get(source.upper()+'_ENABLED') is False) or (source in ('official','detail','gap') and switches.get('DISCOVERY_ENABLED') is False)
    if disabled:reason='source_disabled'
    elif a and (not o or a['attempted']>=o['received']):reason=a['reason']
    elif o and o['status']=='unknown':reason='unknown_legacy_observation'
@@ -758,7 +759,7 @@ class Handler(BaseHTTPRequestHandler):
    rows=products();health=ENGINE.status(rows);cov=registry.coverage(rows,health['sources'],ENGINE.config)
    # Only the configured public adapters; no custom URL, environment dump or
    # Telegram/user data is exported. Details are limited to known source names.
-   prefixes={'stockping','kunai','ppflight','akile','cubecloud','ovh','vmrack','whmcs','official','details','buhuole','spacevps'}
+   prefixes={'stockping','kunai','ppflight','akile','cubecloud','ovh','vmrack','whmcs','official','details','buhuole','spacevps','gap'}
    def safe_check(h):
     return {k:h[k] for k in ('name','status','last_success','failures','detail')}
    checks=[safe_check(h) for h in health['sources'] if h['name'].split('.')[0] in prefixes]
