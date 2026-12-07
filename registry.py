@@ -23,10 +23,10 @@ def coverage(products, health, config):
     out=[]
     for key in sorted(set(REGISTRY)|set(groups)):
         entry=REGISTRY.get(key,{'id':key,'name':key,'adapter':'unregistered','aggregate':False,'pages':[]})
-        rows=groups[key]; live=[p for p in rows if p['status'] in ('in','out')]
+        rows=groups[key]; live=[p for p in rows if p['status'] in ('in','out') and p.get('stock_verified',p.get('inventory_state')=='fresh')]
         fast=[p for p in live if p.get('inventory_source') not in LOW_FREQUENCY]
         slow=[p for p in live if p.get('inventory_source') in LOW_FREQUENCY]
-        direct=[p for p in rows if any(o.get('fresh') and o.get('status') in ('in','out') and o['source'] not in {'stockping','kunai',*LOW_FREQUENCY} for o in p.get('sources',[]))]
+        direct=[p for p in live if any(o.get('fresh') and o.get('status') in ('in','out') and o['source'] not in {'stockping','kunai',*LOW_FREQUENCY} for o in p.get('sources',[]))]
         seen={o['source'] for p in rows for o in p.get('sources',[]) if o.get('fresh') and o.get('status') in ('in','out')}
         # Report actual relevant workers, not generic adapter labels. Aggregate
         # transport errors apply to its known merchants, even before any product exists.
@@ -50,7 +50,7 @@ def coverage(products, health, config):
         elif rows:status='catalogued'
         else:status='pending'
         out.append(dict(id=key,name=entry['name'],target=key in REGISTRY,aggregate_reported=entry['aggregate'],adapter=entry['adapter'],
-            official_pages=entry['pages'],products=len(rows),in_stock=sum(p['status']=='in' for p in rows),out_of_stock=sum(p['status']=='out' for p in rows),fresh=len(live),fast_fresh=len(fast),slow_fresh=len(slow),direct_fresh=len(direct),unknown=sum(p['status']=='unknown' and p.get('availability_policy')!='assumed_out' for p in rows),assumed=sum(p['status']=='unknown' and p.get('availability_policy')=='assumed_out' for p in rows),check_failed=sum(p.get('inventory_state')=='check_failed' for p in rows),stale=sum(p.get('inventory_state')=='stale' for p in rows),catalog_only=sum(p.get('inventory_state')=='unverified' for p in rows),
+            official_pages=entry['pages'],products=len(rows),in_stock=sum(p['status']=='in' for p in rows),out_of_stock=sum(p['status']=='out' for p in rows),fresh=len(live),fast_fresh=len(fast),slow_fresh=len(slow),direct_fresh=len(direct),archived=sum(p['status']=='archived' for p in rows),fallback_out=sum(p['status']=='out' and not p.get('stock_verified',p.get('inventory_state')=='fresh') for p in rows),check_failed=sum(p.get('inventory_state')=='check_failed' for p in rows),stale=sum(p.get('inventory_state')=='stale' for p in rows),catalog_only=sum(p.get('inventory_state')=='unverified' for p in rows),
             special=sum(p.get('kind') in ('special','historical') for p in rows),with_pid=sum(bool(p.get('pid')) for p in rows),
             sources=sorted(seen),state=status,monitor_state=monitor,checks=h))
     return {'target_merchants':len(REGISTRY),'catalogued_merchants':sum(bool(x['products']) for x in out if x['target']),
