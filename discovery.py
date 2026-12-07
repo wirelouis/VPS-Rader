@@ -339,7 +339,16 @@ class ProductDetails(Adapter):
         if not candidates:
             self.last_valid=0
             return f'等待唯一官方商品地址；{conflicts} 个身份冲突'
-        n=min(len(candidates),env_int('DETAIL_MAX_PRODUCTS',12,1));start=self.index%len(candidates);selected=(candidates+candidates)[start:start+n];self.index+=n;valid=0;attempted=0;errors=[]
+        # Keep a watched, unverified SKU near the front, without starving the
+        # round-robin scan. A merchant with no live coverage gets a bounded
+        # initial set instead of spending the entire interval on one sweep.
+        with self.e.core.db() as c:watched={r[0] for r in c.execute('SELECT DISTINCT product FROM subs')}
+        n=min(len(candidates),env_int('DETAIL_MAX_PRODUCTS',12,1))
+        if self.merchant in ('lisahost','spartanhost','racknerd','rfchost','pqs'):n=min(n,4)
+        start=self.index%len(candidates);selected=(candidates+candidates)[start:start+n];self.index+=n
+        preferred=next((x for x in (candidates+candidates)[start:start+len(candidates)] if x[0]['id'] in watched and x[0]['status']=='unknown'),None)
+        if preferred and preferred not in selected and n>1:selected=[preferred]+selected[:-1]
+        valid=0;attempted=0;errors=[]
         for r,url,expected_key in selected:
             if attempted and self.e.stop.wait(self.gap):break
             attempted+=1

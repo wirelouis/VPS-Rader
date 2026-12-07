@@ -28,7 +28,7 @@ class TestRadar(unittest.TestCase):
         with app.db() as c:return c.execute('SELECT count(*) FROM '+table).fetchone()[0]
     def prod(self,key='dmit:186',now=None):return next(x for x in self.e.products(now) if x['id']==key)
     def test_seed(self):
-        self.assertEqual(len(app.products()),88);self.assertEqual(sum(bool(x['pid']) for x in app.products()),43);self.assertTrue(all(x['status']=='unknown' for x in app.products()))
+        self.assertEqual(len(app.products()),87);self.assertEqual(sum(bool(x['pid']) for x in app.products()),43);self.assertTrue(all(x['status']=='unknown' for x in app.products()))
     def test_no_default_subscription(self):self.assertEqual(self.count('subs'),0)
     def test_restock_preserves_seed_and_deduplicates(self):
         app.add_sub(42,'dmit:186');self.obs('stockping','out');self.obs('stockping','in',self.n+1);self.obs('stockping','in',self.n+2);self.obs('stockping','in',self.n+2)
@@ -88,9 +88,9 @@ class TestRadar(unittest.TestCase):
     def test_ppflight_invalid_snapshot(self):
         self.e.client=FakeClient([{'schema':'wrong','data':[]}]);a=inv.PPFlight(self.e)
         with self.assertRaises(ValueError):a.snapshot()
-        self.assertEqual(len(app.products()),88)
+        self.assertEqual(len(app.products()),87)
     def test_explicit_archive_binding(self):
-        self.e.config['bindings']={'ppflight:63':'ppflight:archive:lift-s2'};self.obs('ppflight','out',item=self.item('ppflight','63'),upstream='63');self.assertEqual(self.prod('ppflight:archive:lift-s2')['status'],'out');self.assertEqual(len(app.products()),88)
+        self.e.config['bindings']={'ppflight:63':'ppflight:archive:lift-s2'};self.obs('ppflight','out',item=self.item('ppflight','63'),upstream='63');self.assertEqual(self.prod('ppflight:archive:lift-s2')['status'],'out');self.assertEqual(len(app.products()),87)
     def test_whmcs_positive_negative_unknown(self):
         url='https://www.dmit.io/cart.php?a=add&pid=186';hosts={'www.dmit.io'}
         self.assertEqual(inv.whmcs_state('<p>This product is currently out of stock.</p>',url,'186',hosts),'out')
@@ -108,7 +108,7 @@ class TestRadar(unittest.TestCase):
     def test_http_integration(self):
         server=app.ThreadingHTTPServer(('127.0.0.1',0),app.Handler);t=threading.Thread(target=server.serve_forever,daemon=True);t.start()
         try:
-            base='http://127.0.0.1:'+str(server.server_port);self.assertEqual(len(json.load(urllib.request.urlopen(base+'/api/products'))),88);self.assertIn('sources',json.load(urllib.request.urlopen(base+'/api/status')));self.assertIn('VPS',urllib.request.urlopen(base+'/').read().decode());self.assertIn(b'inventory_source',urllib.request.urlopen(base+'/api/export.csv').read())
+            base='http://127.0.0.1:'+str(server.server_port);self.assertEqual(len(json.load(urllib.request.urlopen(base+'/api/products'))),87);self.assertIn('sources',json.load(urllib.request.urlopen(base+'/api/status')));self.assertIn('VPS',urllib.request.urlopen(base+'/').read().decode());self.assertIn(b'inventory_source',urllib.request.urlopen(base+'/api/export.csv').read())
         finally:server.shutdown();server.server_close();t.join()
     def test_outbox_filters_soldout_and_expired(self):
         app.add_sub(42,'dmit:186');self.obs('stockping','out');self.obs('stockping','in',self.n+1);self.obs('stockping','out',self.n+2)

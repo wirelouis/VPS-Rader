@@ -313,16 +313,19 @@ class Engine:
             c.execute('DELETE FROM products WHERE id=?',(old_id,))
 
     def health(self, name, status, detail='', now=None):
-        now = int(time.time()) if now is None else now
-        detail = str(detail)[:240]
+        self.health_many([(name,status,detail)],now)
+        if status=='error' and '.merchant.' not in name:LOG.warning('%s: %s',name,str(detail)[:240])
+
+    def health_many(self, rows, now=None):
+        now=int(time.time()) if now is None else now
+        records=[(name,status,now,now if status=='ok' else 0,int(status=='error'),str(detail)[:240]) for name,status,detail in rows]
+        if not records:return
         with self.core.db(write=True) as c:
-            c.execute('''INSERT INTO source_health(name,status,updated,last_success,failures,detail)
+            c.executemany('''INSERT INTO source_health(name,status,updated,last_success,failures,detail)
                          VALUES(?,?,?,?,?,?) ON CONFLICT(name) DO UPDATE SET status=excluded.status,
                          updated=excluded.updated, last_success=CASE WHEN excluded.status='ok' THEN excluded.updated ELSE source_health.last_success END,
                          failures=CASE WHEN excluded.status='ok' THEN 0 WHEN excluded.status='error' THEN source_health.failures+1 ELSE source_health.failures END,
-                         detail=excluded.detail''', (name, status, now, now if status == 'ok' else 0, int(status == 'error'), detail))
-        if status == 'error' and '.merchant.' not in name:
-            LOG.warning('%s: %s', name, detail)
+                         detail=excluded.detail''',records)
 
     def record_contract(self, name, payload):
         # Fixed adapter names, aggregate counts and epoch times only.
@@ -709,7 +712,7 @@ class Aggregate(Adapter):
 
     def normalize(self, r):
         item=self.e.core.normalize(r)
-        if not item or catalog_quality.non_vps(item):
+        if not item or item.get('merchant') in RETIRED or catalog_quality.non_vps(item):
             return None
         item['source']=self.base+'/products'
         with self.lock:item['upstream_delay_s']=self.merchant_delay.get(item['merchant'])
@@ -821,10 +824,12 @@ class Aggregate(Adapter):
             if not incomplete:self.e.reconcile_snapshot(c,self.name,seen,requested)
         # Report merchant-specific causes even if every record is unverified.
         # Use a separate namespace; ordinary health cards show only source totals.
+        checks=[]
         for m in set(self.merchants)|set(stats):
             info=stats[m];valid=info.get('ok',0);total=info.get('total',0)
             reasons=','.join(f'{k}={v}' for k,v in sorted(info.items()) if k not in ('ok','total') and v)
-            self.e.health(self.name+'.merchant.'+m,'ok' if valid else 'error' if total else 'standby',f'{valid}/{total}'+(' '+reasons if reasons else ''))
+            checks.append((self.name+'.merchant.'+m,'ok' if valid else 'error' if total else 'standby',f'{valid}/{total}'+(' '+reasons if reasons else '')))
+        self.e.health_many(checks)
         # Persist reason counts even when every upstream product is invalid.
         from collections import Counter
         reason_totals=Counter()
@@ -1151,7 +1156,7 @@ def whmcs_state(html,url,pid,hosts):
     p=PageParser();p.feed(html)
     query=dict(urllib.parse.parse_qsl(u.query))
     inputs={a.get('name'):a.get('value') for a in p.inputs if a.get('type','').lower()=='hidden'}
-    if query.get('pid')!=pid and inputs.get('pid')!=pid:return 'unknown'
+    if (query.get('pid') and query['pid']!=pid) or (inputs.get('pid') and inputs['pid']!=pid) or (query.get('pid')!=pid and inputs.get('pid')!=pid):return 'unknown'
     text=' '.join(' '.join(p.text).split()).lower()
     if re.search(r'captcha|verify you are human|checking your browser|just a moment|access denied|cloudflare ray id|temporarily unavailable|maintenance mode|invalid product|product not found|no such product',text):
         return 'unknown'
