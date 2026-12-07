@@ -1,0 +1,57 @@
+name: V2.1 live inventory acceptance
+on:
+  pull_request:
+    paths:
+      - 'inventory.py'
+      - 'vmrack_render.py'
+      - 'data/seed.json'
+      - 'data/official-seed.json'
+      - 'data/archive-extra.json'
+      - 'radar_config.py'
+      - 'radar_contract.py'
+      - 'tools/probe-*'
+      - '.github/workflows/v21-live.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  dmit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Probe the twelve special PIDs
+        run: |
+          mkdir -p verification
+          set -o pipefail
+          python tools/probe-dmit-pids.py | tee verification/dmit-pids.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dmit-live-evidence
+          path: verification/dmit-pids.json
+          if-no-files-found: ignore
+  vmrack:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install playwright==1.56.0
+      - run: python -m playwright install --with-deps chromium
+      - name: Probe public pricing combinations
+        run: |
+          mkdir -p verification
+          set -o pipefail
+          python tools/probe-vmrack-rendered.py | tee verification/vmrack-rendered.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: vmrack-live-evidence
+          path: verification/vmrack-rendered.json
+          if-no-files-found: ignore
