@@ -1568,7 +1568,10 @@ class WHMCS(Adapter):
                     ttl=max(self.e.ttl,self.interval*3);ts=direct_time(h,now,ttl)
                     if ts is None:st='unknown'
                     with self.e.core.db(write=True) as c:
-                        self.e.ingest(c,self.name,r,m+':'+pid,st,ts,now,ttl=ttl,check_reason='expired_http_response' if ts is None else 'confirmed_unlisted' if unlisted else 'no_explicit_stock_signal')
+                        if st=='unknown' and not unlisted:
+                            self.e.check_product(c,r['id'],self.name,'expired_http_response' if ts is None else 'no_explicit_stock_signal',now,ts)
+                        else:
+                            self.e.ingest(c,self.name,r,m+':'+pid,st,ts,now,ttl=ttl,check_reason='confirmed_unlisted' if unlisted else None)
                     count+=st!='unknown';stats[m]['valid']+=int(st!='unknown')
                 except Exception as ex:
                     stats[m]['errors']+=1;errors.append(str(ex));self.next_due[m]=time.monotonic()+max(self.gap,getattr(ex,'retry',60))
