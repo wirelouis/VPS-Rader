@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
     paths:
+      - ".github/workflows/release-1.0.yml"
       - discovery.py
       - registry.py
       - data/merchants.json

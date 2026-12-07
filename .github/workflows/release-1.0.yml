@@ -95,20 +95,51 @@ jobs:
           test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$GITHUB_SHA"
           IMAGE="ghcr.io/${GITHUB_REPOSITORY,,}"
           PREVIEW="$IMAGE:preview-$GITHUB_SHA"
-          docker buildx imagetools inspect "$PREVIEW" --raw > release-evidence/manifest.json
+          trap 'code=$?; echo "::error::Image promotion failed at line $LINENO (exit $code)"; exit "$code"' ERR
+          echo "Inspecting tested preview: $PREVIEW"
+          docker buildx imagetools inspect "$PREVIEW" > release-evidence/preview-inspect.txt
+          cat release-evidence/preview-inspect.txt
+          # Consume the entire command output before parsing. Never exit early in
+          # a pipeline with pipefail; buildx can fail on a closed stdout pipe.
+          digest_from_file() {
+            python - "$1" <<'PY'
+          import re,sys,pathlib
+          text=pathlib.Path(sys.argv[1]).read_text()
+          m=re.search(r'^Digest:[ \t]+(sha256:[a-f0-9]{64})[ \t]*$',text,re.M)
+          if not m:raise SystemExit('No valid top-level image digest in inspect output')
+          print(m.group(1))
+          PY
+          }
+          DIGEST="$(digest_from_file release-evidence/preview-inspect.txt)"
+          echo "Validated preview digest: $DIGEST"
+          docker buildx imagetools inspect "$IMAGE@$DIGEST" --raw > release-evidence/manifest.json
           python - <<'PY'
           import json
           x=json.load(open('release-evidence/manifest.json'))
           platforms={(p.get('platform',{}).get('os'),p.get('platform',{}).get('architecture')) for p in x['manifests']}
-          assert {('linux','amd64'),('linux','arm64')} <= platforms
+          assert {('linux','amd64'),('linux','arm64')} <= platforms, platforms
+          print('Required platforms verified: linux/amd64 and linux/arm64')
           PY
-          DIGEST="$(docker buildx imagetools inspect "$PREVIEW" | awk '$1=="Digest:" {print $2;exit}')"
-          [[ "$DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]]
-          # Promote the immutable manifest instead of rebuilding a different image.
-          docker buildx imagetools create --tag "$IMAGE:1.0.0" --tag "$IMAGE:latest" "$IMAGE@$DIGEST"
-          for TAG in 1.0.0 latest; do
-            test "$(docker buildx imagetools inspect "$IMAGE:$TAG" | awk '$1=="Digest:" {print $2;exit}')" = "$DIGEST"
-          done
+          # A retry can reuse the same immutable version tag, but must not
+          # replace a different image or mistake an access/network error for 404.
+          if docker buildx imagetools inspect "$IMAGE:1.0.0" > release-evidence/stable-existing.txt 2> release-evidence/stable-existing.err; then
+            EXISTING="$(digest_from_file release-evidence/stable-existing.txt)"
+            test "$EXISTING" = "$DIGEST" || { echo "::error::Version tag 1.0.0 points to a different digest; refusing overwrite"; exit 1; }
+            echo "Version tag already points to the tested image."
+          else
+            cat release-evidence/stable-existing.err >&2
+            grep -Eiq 'manifest unknown|manifest_unknown|not found|name unknown|(^|[^0-9])404([^0-9]|$)' release-evidence/stable-existing.err || { echo "::error::Unable to establish whether the version tag exists"; exit 1; }
+            echo "Promoting immutable version tag"
+            docker buildx imagetools create --tag "$IMAGE:1.0.0" "$IMAGE@$DIGEST"
+          fi
+          echo "Verifying immutable version before updating latest"
+          docker buildx imagetools inspect "$IMAGE:1.0.0" > release-evidence/stable-inspect.txt
+          test "$(digest_from_file release-evidence/stable-inspect.txt)" = "$DIGEST"
+          echo "Updating latest to tested image"
+          docker buildx imagetools create --tag "$IMAGE:latest" "$IMAGE@$DIGEST"
+          docker buildx imagetools inspect "$IMAGE:latest" > release-evidence/latest-inspect.txt
+          test "$(digest_from_file release-evidence/latest-inspect.txt)" = "$DIGEST"
+          echo "Both release tags match the tested digest"
           export IMAGE DIGEST
           python - <<'PY'
           import json,os,pathlib
@@ -181,5 +212,7 @@ jobs:
           path: |
             dist/
             release-evidence/RELEASE-VERIFICATION.json
+            release-evidence/*-inspect.txt
+            release-evidence/stable-existing.err
           retention-days: 7
           if-no-files-found: warn
