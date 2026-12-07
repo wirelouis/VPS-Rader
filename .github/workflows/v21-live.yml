@@ -1,5 +1,19 @@
 name: V2.1 live inventory acceptance
 on:
+  push:
+    branches: [main]
+    paths:
+      - 'version.py'
+      - '.github/workflows/v21-live.yml'
+      - 'inventory.py'
+      - 'dmit_special.py'
+      - 'vmrack_nuxt.py'
+      - 'data/seed.json'
+      - 'data/official-seed.json'
+      - 'data/archive-extra.json'
+      - 'radar_config.py'
+      - 'radar_contract.py'
+      - 'tools/probe-*'
   pull_request:
     paths:
       - 'inventory.py'

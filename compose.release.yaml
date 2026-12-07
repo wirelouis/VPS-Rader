@@ -1,6 +1,6 @@
 services:
   radar:
-    image: ${RADAR_IMAGE:-ghcr.io/wirelouis/vps-rader:1.0.0}
+    image: ${RADAR_IMAGE:-ghcr.io/wirelouis/vps-rader:2.1.0}
     restart: unless-stopped
     init: true
     security_opt:
