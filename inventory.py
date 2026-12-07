@@ -805,7 +805,7 @@ class Engine:
         return {'source':r['source'],'status':r['status'],'upstream_at':r['upstream_at'],'received_at':r['received_at'],'changed_at':r['changed_at'],'recent':bool(recent),'conflict':len({x['status'] for x in recent})>1}
 
     def reference_stock(self,c,payload,source,state,upstream_at,now,verified=False):
-        if source not in policy.DMIT_SPECIAL_SOURCES or payload.get('merchant')!='dmit' or payload.get('kind')!='special' or str(payload.get('pid')) in ('209','220') or state not in ('in','out'):return False
+        if 'dmit' in self.config.get('disabled_merchants',[]) or source not in policy.DMIT_SPECIAL_SOURCES or payload.get('merchant')!='dmit' or payload.get('kind')!='special' or str(payload.get('pid')) in ('209','220') or state not in ('in','out'):return False
         key=contract.resolve_alias(c,payload['id'])
         prior=c.execute('SELECT * FROM dmit_reference_stock WHERE product=? AND source=?',(key,source)).fetchone()
         if prior and (now<prior['received_at'] or upstream_at is not None and prior['upstream_at'] is not None and (upstream_at<prior['upstream_at'] or upstream_at==prior['upstream_at'] and state!=prior['status'])):return False
@@ -1038,7 +1038,7 @@ class Engine:
             failed=bool(last_attempt and (not latest or last_attempt>=latest['received'])) or bool(latest and latest['status']=='unknown')
             inventory_state=('fresh' if w['status']!='unknown' else 'unavailable') if w else ('check_failed' if failed else 'stale' if latest or stock_reference else 'unverified')
             classification,verified=contract.classify(w,bool(archived))
-            reference=self.reference_choice(references[r['id']],now) if p.get('merchant')=='dmit' and p.get('kind')=='special' and str(p.get('pid')) not in ('209','220') else None
+            reference=self.reference_choice([x for x in references[r['id']] if env_bool(x['source'].upper()+'_ENABLED')],now) if 'dmit' not in self.config.get('disabled_merchants',[]) and p.get('merchant')=='dmit' and p.get('kind')=='special' and str(p.get('pid')) not in ('209','220') else None
             if reference and not verified:
                 classification=reference['status']
                 inventory_state='unverified'

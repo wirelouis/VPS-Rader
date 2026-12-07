@@ -31,7 +31,7 @@
 
 ## 独立特价 PID 与公开渲染
 
-DMIT 已知特价身份使用独立第三方观测任务（DMITea、VPS叮、大鸟库存）并保留 StockPing/KunAI 聚合数据；不直接请求 DMIT 官网。只接受严格身份匹配、明确库存、真实来源观测时间，过期、缺失或冲突不得伪造库存变化。VMRack 直接解析公开定价页的 Nuxt 商品 ID 和库存字段，不执行前端脚本、不访问认证后的购买接口；按 HTTP 缓存时间校验观测。
+DMIT 特价身份由 Qixi、VPS叮公开页面每 300 秒补充，PID 209 使用 StockPing/KunAI；不请求 DMIT 官网。严格匹配 PID 和型号，优先有效上游时间证据；无有效时间的明确状态写入独立的 dmit_reference_stock 表，初次建立基线，后续缺货→有货产生 reference_restock 事件，dmit_reference_alerts 跨来源及重启去重。参考同步时间不是上游观测时间。异常和缺行不修改已有参考状态。VMRack 直接解析公开定价页的 Nuxt 商品 ID 和库存字段，不执行前端脚本、不访问认证后的购买接口；按 HTTP 缓存时间校验观测。
 
 ### 账户与通知隔离
 
