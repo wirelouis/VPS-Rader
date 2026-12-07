@@ -15,9 +15,19 @@ def main():
    with sync_playwright() as pw:
     browser=pw.chromium.launch(headless=True,executable_path=a.executable,args=['--no-sandbox','--disable-dev-shm-usage'],timeout=10000)
     for width,height in [(1440,900),(390,844)]:
-     context=browser.new_context(viewport={'width':width,'height':height});page=context.new_page();errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
+     context=browser.new_context(viewport={'width':width,'height':height},timezone_id='America/Los_Angeles');page=context.new_page();errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
      page.goto(a.url,wait_until='domcontentloaded',timeout=15000);expect(page.locator('#total')).not_to_have_text('—',timeout=15000);expect(page.locator('#app-version')).to_have_text('v'+app.VERSION)
      assert page.locator('#rows tr').count()>0,'no product rows'
+     # Force a different viewer time zone and wall clock without changing
+     # server time. Absolute time and stock expiry use RadarTime only.
+     assert page.evaluate("RadarTime.absolute(1704067200)")== '2024-01-01 08:00:00'
+     assert page.evaluate("""()=>{const start=serverEstimate(),original=Date.now;
+       try{Date.now=()=>original()+86400000*7;const end=serverEstimate();
+       return start!==null&&Math.abs(end-start)<2&&RadarTime.absolute(1704067200)==='2024-01-01 08:00:00'}
+       finally{Date.now=original}}"""),'browser clock affected inventory time'
+     assert page.evaluate("lastCompleteDashboard.time_contract.timezone==='Asia/Shanghai'")
+     assert page.evaluate("lastCompleteDashboard.snapshot_at===lastCompleteDashboard.health.as_of")
+
      assert page.evaluate("all.every(p=>['in','out','archived'].includes(p.status)) && countStats(all).total===countStats(all).in+countStats(all).out+countStats(all).archived")
      assert page.locator('#stock option').evaluate_all("els=>els.map(x=>x.value)")==['','in','out','archived']
      mobile=width<=950
