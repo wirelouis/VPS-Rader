@@ -10,7 +10,7 @@ docker compose up -d --no-build
 docker compose logs --tail=100 radar
 ```
 
-升级前停止实例，使用 SQLite backup 命令或现有备份工具保存一致性数据库副本；不要在写入进行中只复制主数据库文件。首次升级旧 schema 时，新程序会在数据库同目录创建 radar.db.before-schema-1.bak（实际名称随数据库路径变化），并在单事务中迁移。该备份包含私有订阅和会话资料，禁止公开。保留额外的部署者备份，自动备份不能代替灾难恢复方案。
+升级前停止实例，使用 SQLite backup 命令或现有备份工具保存一致性数据库副本；不要在写入进行中只复制主数据库文件。首次升级旧 schema 时，新程序会在数据库同目录创建 radar.db.before-schema-2.bak（实际名称随数据库路径变化），并在单事务中迁移。该备份包含私有订阅和会话资料，禁止公开。保留额外的部署者备份，自动备份不能代替灾难恢复方案。
 
 ## 回滚
 
@@ -26,3 +26,5 @@ docker compose logs --tail=100 radar
 - 通知失败时检查 Telegram 配置、限流、事件与通知队列。API 成功不代表用户阅读。
 
 普通 PR 必须通过完整离线回归、性能基准、Docker 与浏览器测试。真实联网覆盖、生产迁移与实际 Telegram 投递需要部署者环境验证。检查失败则不发布正式镜像。
+
+2.1 起，VMRack 运行时依赖 Chromium；镜像体积和瞬时内存高于旧版。`VMRACK_RENDER_ENABLED=0` 只提供静态页有限读取，不能验收为完整覆盖。DMIT `DMITPID_ENABLED=1`、`DMIT_PID_INTERVAL=90` 为默认设置；遇访问拒绝按退避处理。上线前应核对实际 12 个 PID 的有效观测、VMRack 所有组合及现有数据卷迁移结果。

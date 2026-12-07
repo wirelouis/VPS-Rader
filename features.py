@@ -163,4 +163,5 @@ def add_rule(c,chat,rule):
 
 def history(c,key):
     return {'stock':[dict(r) for r in c.execute('SELECT kind,ts,source FROM events WHERE product=? ORDER BY id DESC LIMIT 100',(key,))],
-            'prices':[dict(r) for r in c.execute('SELECT source,price,seen FROM price_history WHERE product=? ORDER BY id DESC LIMIT 100',(key,))]}
+            'prices':[dict(r) for r in c.execute('SELECT source,price,seen FROM price_history WHERE product=? ORDER BY id DESC LIMIT 100',(key,))],
+            'sales_lifecycle':[dict(r) for r in c.execute('SELECT kind,ts,reason,evidence FROM sales_lifecycle_history WHERE product=? ORDER BY ts DESC,kind LIMIT 100',(key,))]}

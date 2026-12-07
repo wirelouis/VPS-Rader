@@ -1,4 +1,4 @@
-"""Small, self-hosted catalogue and Telegram notification MVP (stdlib only)."""
+"""Small, self-hosted catalogue and Telegram notification application."""
 import csv, io, json, os, re, sqlite3, threading, time, gzip, socket, urllib.request, urllib.parse, urllib.error, hashlib, pathlib, sys, logging
 from inventory import Engine, Aggregate
 import radar_time as rt
@@ -787,7 +787,7 @@ class Handler(BaseHTTPRequestHandler):
    def safe_check(h):
     return {k:h.get(k) for k in ('name','status','last_success','last_success_at','reported_at','last_transport_ok_at','interval_s','mode','schedule','schedule_scope','failures','detail')}
    checks=[safe_check(h) for h in health['sources'] if h['name'].split('.')[0] in prefixes]
-   return self.respond({'version':VERSION,'server_time':now,'time_contract':rt.contract(),'coverage':{k:v for k,v in cov.items() if k!='merchants'},'sources':checks,'inventory_states':health['inventory_states'],'product_gaps':product_gaps(rows,ENGINE,checks,now),'runtime':dict(ENGINE.diagnostics(),settings=policy.public_settings(),database=WRITE_GATE.stats(),clock=ENGINE.clock_status(now),dashboard=DASHBOARD_CACHE.stats()),'merchants':[{k:m[k] for k in ('id','name','products','fresh','fast_fresh','direct_fresh','monitor_state','sources','catalog_only','check_failed','stale','in_stock','out_of_stock','archived','fallback_out')} for m in cov['merchants']]})
+   return self.respond({'version':VERSION,'server_time':now,'time_contract':rt.contract(),'coverage':{k:v for k,v in cov.items() if k!='merchants'},'sources':checks,'inventory_states':health['inventory_states'],'product_gaps':product_gaps(rows,ENGINE,checks,now),'runtime':dict(ENGINE.diagnostics(),settings=policy.public_settings(),database=WRITE_GATE.stats(),clock=ENGINE.clock_status(now),dashboard=DASHBOARD_CACHE.stats()),'merchants':[{k:m[k] for k in ('id','name','products','fresh','fast_fresh','direct_fresh','monitor_state','sources','catalog_only','check_failed','stale','in_stock','out_of_stock','fallback_out','operation_state','inventory_coverage','last_stock_checked_at')} for m in cov['merchants']]})
   if path=='/api/status':return self.respond(dict(ENGINE.status(),delivery=delivery_status(),database=WRITE_GATE.stats(),clock=ENGINE.clock_status()))
   if path=='/api/merchants':
    now=rt.now_s();rows=products(now);return self.respond(registry.coverage(rows,ENGINE.status(rows,now=now)['sources'],ENGINE.config))

@@ -52,6 +52,8 @@ class V21(unittest.TestCase):
         counts=radar_contract.stock_counts(self.e.products(now=self.now+2))
         self.assertEqual(counts['total'],counts['in']+counts['out'])
         self.assertNotIn('archived',counts)
+        with app.db() as c:
+            self.assertEqual({r['kind'] for r in c.execute('SELECT kind FROM sales_lifecycle_history WHERE product=?',(p['id'],))},{'withdrawn','reopened'})
 
     def test_vmrack_stable_price_identity_and_strict_status(self):
         worker=inv.VMRack(self.e)

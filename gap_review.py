@@ -1,7 +1,8 @@
 """Conservative repair of orphaned product identities and targeted stock gaps.
 
-No catalogue expansion, synthetic inventory, or notifications from this
-low-frequency supplemental source. Products with fresh aggregate stock are never probed.
+No catalogue expansion or synthetic inventory from this bounded supplemental
+source. Products with fresh aggregate stock are never probed. Verified returns
+to sale can trigger the same deduplicated notification as other sources.
 """
 import json
 import logging
@@ -12,7 +13,7 @@ import time
 import urllib.parse
 from collections import defaultdict
 
-from inventory import Adapter, fresh, env_bool, whmcs_state, reviewed_unlisted_checkout, fetch_error_detail
+from inventory import Adapter, fresh, env_bool, env_int, whmcs_state, reviewed_unlisted_checkout, fetch_error_detail
 from registry import AGGREGATE_STOCK_ONLY, REGISTRY, hosts_for, RETIRED
 from catalog_display import product_specs
 from catalog_quality import region_value
@@ -234,18 +235,18 @@ class GapReview(Adapter):
         self.merchant=merchant
         self.health_name='gap.merchant.'+merchant
         self.hosts=hosts_for(merchant)
-        self.last={};self.detail_next=set()
+        self.last={};self.detail_next=set();self.backlog=False
     def loop(self):
         while not self.e.stop.is_set():
             self.begin_cycle(self.health_name)
             try:
                 count,detail=self.snapshot()
                 result='ok' if count else 'standby';self.e.health(self.health_name,result,detail)
-                delay=self.interval
+                delay=env_int('DISCOVERY_GAP') if self.backlog else self.interval
             except Exception as ex:
                 self.e.health(self.health_name,'error',fetch_error_detail(ex))
                 result='error';delay=max(self.interval,getattr(ex,'retry',0))
-            self.finish_cycle(result,delay if result=='error' else None,self.health_name)
+            self.finish_cycle(result,delay if result=='error' or self.backlog else None,self.health_name)
     def candidates(self):
         from discovery import product_link
         now=int(time.time())
@@ -253,9 +254,6 @@ class GapReview(Adapter):
             enabled=[s for s in ('stockping','kunai') if env_bool(s.upper()+'_ENABLED',True)]
             # A source outage must not fan out direct requests to all merchants.
             if not enabled:return []
-            def healthy(key):
-                h=c.execute('SELECT status,last_success FROM source_health WHERE name=?',(key,)).fetchone()
-                return h and h['status']=='ok' and now-h['last_success']<=max(180,self.e.ttl)
             # An unhealthy aggregate must not block bounded official fallback.
             bound={r[0] for r in c.execute("SELECT DISTINCT product FROM observations WHERE source IN ('stockping','kunai') AND status IN ('in','out') AND observed<=? AND observed+ttl>=?",(now+5,now))}
         result=[]
@@ -263,7 +261,11 @@ class GapReview(Adapter):
             if p['merchant']=='dmit' and p.get('kind')=='special' and p.get('pid') and env_bool('DMITPID_ENABLED',True) and env_bool('WHMCS_ENABLED',True):continue
             if p['id'] in bound or p.get('inventory_source') not in ('','gap'):continue
             link=product_link(p.get('url') or '',self.merchant,self.hosts)
-            if not link or link[0]!=p['id']:continue
+            if not link:continue
+            if link[0]!=p['id']:
+                from radar_contract import resolve_alias
+                with self.e.core.db() as c:
+                    if resolve_alias(c,link[0])!=p['id']:continue
             if link[1] and not env_bool('WHMCS_ENABLED',True):continue
             url=link[2]
             if self.merchant=='greencloud' and link[1]:
@@ -283,6 +285,7 @@ class GapReview(Adapter):
         for p,link,url,group in candidates:groups[group or url].append((p,link,url,group))
         now=int(time.time());mono=time.monotonic();valid=0;attempted=0
         due=sorted((url for url in groups if mono-self.last.get(url,-1e10)>=self.interval),key=lambda u:self.last.get(u,-1e10))
+        self.backlog=len(due)>BATCH
         for request in due[:BATCH]:
             if self.e.stop.is_set():break
             self.last[request]=time.monotonic();attempted+=1

@@ -1,13 +1,14 @@
 # VPS Radar · VPS 雷达
 
-轻量自托管 VPS 套餐目录、库存监测和 Telegram 订阅服务。Python + SQLite，无需 Redis、Node.js 或运行时浏览器。
+轻量自托管 VPS 套餐目录、库存监测和 Telegram 订阅服务。Python + SQLite，无需 Redis 或 Node.js。仅 VMRack 的公开定价页使用隔离的 Chromium 渲染。
 
 [版本发布](https://github.com/wirelouis/VPS-Rader/releases) · [构建验收](https://github.com/wirelouis/VPS-Rader/actions) · [容器镜像](https://github.com/wirelouis/VPS-Rader/pkgs/container/vps-rader)
 
 ## 当前功能
 
 - StockPing 主源、KunAI 备用源、官方 API 和有界官网补测；支持 SSE、快照及事件补偿。
-- 商品统一为有货、缺货、历史停售三类。当前无有效购买证据时归入缺货，但不计为真实售罄或有效库存观测。
+- 商品统一为有货、缺货两类。历史停售也归入缺货，继续监控已知的有效商品地址。当前无有效购买证据时归入缺货，但不计为真实售罄或有效库存观测。
+- DMIT 特价 PID 独立轮询，聚合源备用；目标 90 秒，实际周期受请求间隔和商家退避限制。VMRack 逐一核查公开定价页筛选组合，不使用需要登录的订购 API。
 - 重复商品按已核实身份合并，保留历史、关注和旧链接。停售档案可重新恢复。
 - 统一地区、线路、配置、币种、账期及关键词 AND/OR 查询，支持导出当前筛选结果。
 - 网页和 Telegram 单品关注、条件订阅、通知测试、库存和价格历史。

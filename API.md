@@ -16,8 +16,10 @@
 | /api/export.csv | 全部商品导出；网页导出当前筛选快照 |
 | /api/activity | 最近库存事件 |
 
-状态仅有 in/out/archived；stock_verified 表示是否存在有效库存证据。stock_checked_at、stock_received_at、stock_changed_at、stock_expires_at、price_checked_at、archived_at、snapshot_at 为 Unix 秒。无可验证的新增时间字段为 null；部分旧字段保留 0 以兼容旧客户端。响应头 X-Radar-Server-Time-Ms 为当前服务器毫秒时间，不是库存时间。
+状态仅有 in/out；停售记录保留在 archived_at/archive_reason 等生命周期字段和 /api/history 的 sales_lifecycle 中，并非第三类商品。stock_verified 表示是否存在有效库存证据。stock_checked_at、stock_received_at、stock_changed_at、stock_expires_at、price_checked_at、archived_at、snapshot_at 为 Unix 秒。无可验证的新增时间字段为 null；部分旧字段保留 0 以兼容旧客户端。响应头 X-Radar-Server-Time-Ms 为当前服务器毫秒时间，不是库存时间。
 
 标准化配置保留原始单位与旧数值。normalized 的新资源、网络方向及价格结构不根据不完整资料猜测。价格过滤使用币种、账期及当前有效报价；参考价不触发条件通知。
 
 订阅条件：merchant、region、route、kind、keyword、keyword_all、min_cpu、min_ram、min_disk、min_traffic、min_bandwidth、currency、cycle、max_price。价格上限须同时提供币种和账期。订阅修改必须通过已授权会话；公开契约不包含私人订阅。
+
+商家 inventory_coverage = fresh / products（无商品时为 null），products = in_stock + out_of_stock；fallback_out 为缺少有效证据的缺货子集。operation_state 描述采集任务运行情况，和覆盖率分开统计。last_stock_checked_at 表示最近有效库存观测。

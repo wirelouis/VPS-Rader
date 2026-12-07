@@ -435,6 +435,10 @@ class Engine:
               archived_at INTEGER NOT NULL);
             CREATE TABLE IF NOT EXISTS lifecycle_restored(
               product TEXT PRIMARY KEY, restored_at INTEGER NOT NULL);
+            CREATE TABLE IF NOT EXISTS sales_lifecycle_history(
+              product TEXT NOT NULL, kind TEXT NOT NULL, ts INTEGER NOT NULL,
+              reason TEXT NOT NULL, evidence TEXT NOT NULL,
+              PRIMARY KEY(product,kind,ts));
             CREATE TABLE IF NOT EXISTS seen_events(source TEXT NOT NULL, event TEXT NOT NULL,
               seen INTEGER NOT NULL, PRIMARY KEY(source,event));
             CREATE INDEX IF NOT EXISTS obs_product ON observations(product);
@@ -449,6 +453,8 @@ class Engine:
             if 'next_try' not in outcols:
                 c.execute('ALTER TABLE outbox ADD COLUMN next_try INTEGER DEFAULT 0')
             features.init(c)
+            c.execute("INSERT OR IGNORE INTO sales_lifecycle_history SELECT product,'withdrawn',archived_at,reason,evidence FROM product_lifecycle")
+            c.execute("INSERT OR IGNORE INTO sales_lifecycle_history SELECT product,'reopened',restored_at,'legacy_restoration','' FROM lifecycle_restored")
             # v0.1 cached states had no verified upstream timestamp; never migrate them as live.
             if not c.execute("SELECT 1 FROM meta WHERE key='inventory_v2'").fetchone():
                 c.execute("UPDATE products SET status='unknown', observed=0")
@@ -501,7 +507,8 @@ class Engine:
 
     def archive_product(self,c,key,reason,evidence,now):
         """A durable sales-lifecycle decision, not an inventory observation."""
-        c.execute('INSERT OR IGNORE INTO product_lifecycle VALUES(?,?,?,?)',(key,reason,evidence,now))
+        inserted=c.execute('INSERT OR IGNORE INTO product_lifecycle VALUES(?,?,?,?)',(key,reason,evidence,now))
+        if inserted.rowcount:c.execute('INSERT OR IGNORE INTO sales_lifecycle_history VALUES(?,?,?,?,?)',(key,'withdrawn',now,reason,evidence))
         c.execute('DELETE FROM pending WHERE product=?',(key,))
         c.execute("UPDATE outbox SET sent=1,delivery_state='cancelled',finished_at=? WHERE sent=0 AND event IN (SELECT id FROM events WHERE product=?)",(now,key))
 
@@ -706,6 +713,8 @@ class Engine:
 
     @staticmethod
     def move_stock_reference(c,origin,target):
+        c.execute('INSERT OR IGNORE INTO sales_lifecycle_history SELECT ?,kind,ts,reason,evidence FROM sales_lifecycle_history WHERE product=?',(target,origin))
+        c.execute('DELETE FROM sales_lifecycle_history WHERE product=?',(origin,))
         old=c.execute('SELECT * FROM last_confirmed_stock WHERE product=?',(origin,)).fetchone()
         Engine.remember_stock(c,target,old)
         c.execute('DELETE FROM last_confirmed_stock WHERE product=?',(origin,))
@@ -883,6 +892,7 @@ class Engine:
         # SKU. Mere expiry, first discovery, replay or source switch is not an event.
         reopened=bool(archived and winner and winner['source']==source and state=='in' and observed>=archived['archived_at'])
         if reopened:
+            c.execute('INSERT OR IGNORE INTO sales_lifecycle_history VALUES(?,?,?,?,?)',(key,'reopened',now,'verified_purchase',source))
             c.execute('DELETE FROM product_lifecycle WHERE product=?',(key,))
             c.execute('INSERT OR REPLACE INTO lifecycle_restored VALUES(?,?)',(key,now))
         direct_restock=bool(source in ('dmitpid','gap','whmcs') and state=='in' and previous_confirmed and previous_confirmed['status']=='out' and observed>previous_confirmed['observed'] and (not previous or previous['status']=='out'))
@@ -897,6 +907,7 @@ class Engine:
             if last_alert is not None and observed-last_alert < self.cooldown:
                 return True
             msg=self.alert_message(c,payload,now,source,observed)
+            if reopened:msg=msg.replace('补货提醒','恢复销售提醒',1)
             for chat in features.eligible_chats(c,payload,now,source):
                 c.execute('INSERT OR IGNORE INTO outbox(event,chat,message,url,queued_at_ms) VALUES(?,?,?,?,?)', (eid,chat,msg,payload.get('url',''),int(time.time()*1000)))
         return True
@@ -1090,7 +1101,7 @@ class Engine:
         # this low-frequency queue. No new full merchant discovery workers.
         if env_bool('DISCOVERY_ENABLED',True):
             for merchant in sorted(AGGREGATE_STOCK_ONLY-set(self.config.get('disabled_merchants',[]))):
-                if not hosts_for(merchant) or REGISTRY[merchant]['adapter'] not in ('whmcs','links'):continue
+                if not hosts_for(merchant) or (REGISTRY[merchant]['adapter'] not in ('whmcs','links') and merchant!='vps'):continue
                 gap=GapReview(self,merchant);self.adapters.append(gap)
                 threading.Thread(target=gap.loop,daemon=True,name=gap.health_name).start()
         for config in self.config.get('custom_json',[]):
@@ -1100,6 +1111,10 @@ class Engine:
                 if custom.merchant in self.config.get('disabled_merchants',[]) or custom.merchant in AGGREGATE_STOCK_ONLY:continue
                 self.adapters.append(custom);self.health(custom.health_name,'starting','等待自定义公开接口');threading.Thread(target=custom.loop,daemon=True,name=custom.health_name).start()
             except (ValueError,TypeError) as ex:self.health('custom.config','error',str(ex))
+
+
+class CoverageIncomplete(ValueError):
+    """Partial authoritative sweep: report degraded coverage, keep normal cadence."""
 
 
 class Adapter:
@@ -1123,7 +1138,7 @@ class Adapter:
             except Exception as ex:
                 self.e.health(self.name+'.snapshot','error',fetch_error_detail(ex))
                 locked=isinstance(ex,sqlite3.OperationalError) and ('locked' in str(ex).lower() or 'busy' in str(ex).lower())
-                delay=3 if locked else max(self.interval,min(delay*2,120 if isinstance(self,(Aggregate,PPFlight)) else 900),getattr(ex,'retry',0));result='error'
+                delay=3 if locked else self.interval if isinstance(ex,CoverageIncomplete) else max(self.interval,min(delay*2,120 if isinstance(self,(Aggregate,PPFlight)) else 900),getattr(ex,'retry',0));result='error'
             self.finish_cycle(result,delay if result=='error' else None)
 
 
@@ -1861,7 +1876,7 @@ class DmitPID(Adapter):
                 self.e._dmit_pid_gap=max(env_int('WHMCS_REQUEST_GAP'),self.e._dmit_pid_gap-2)
                 self.e._dmit_pid_clean_rounds=0
         else:self.e._dmit_pid_clean_rounds=0
-        if valid!=len(rows):raise ValueError(f'{valid}/{len(rows)} 明确库存；{attempted} 个已检查；请求间隔 {self.e._dmit_pid_gap} 秒')
+        if valid!=len(rows):raise (CoverageIncomplete if valid else ValueError)(f'{valid}/{len(rows)} 明确库存；{attempted} 个已检查；请求间隔 {self.e._dmit_pid_gap} 秒')
         elapsed=round(time.monotonic()-started)
         return f'{valid}/{len(rows)} 明确库存；{attempted} 个已检查；本轮 {elapsed} 秒；请求间隔 {self.e._dmit_pid_gap} 秒'
 
@@ -2035,5 +2050,5 @@ class VMRack(Adapter):
                     self.e.check_product(c,item['id'],self.name,'no_explicit_stock_signal',now,ts)
         detail=f'{valid}/{len(seen)} 个明确库存；{len(groups)} 个筛选组合；{len(errors)} 个组合异常'
         if errors or not valid or valid!=len(seen):
-            raise ValueError(detail+('; '+str(errors[0].get('error',''))[:120] if errors else ''))
+            raise (CoverageIncomplete if valid else ValueError)(detail+('; '+str(errors[0].get('error',''))[:120] if errors else ''))
         return detail
