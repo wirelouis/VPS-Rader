@@ -16,6 +16,7 @@ from collections import defaultdict
 from html.parser import HTMLParser
 from pathlib import Path
 import features
+import catalog_quality
 from registry import REGISTRY, hosts_for
 
 LOG = logging.getLogger('radar.inventory')
@@ -354,11 +355,27 @@ class Engine:
                 old=json.loads(linked['payload'])
                 if old['merchant']==row['merchant'] and (old.get('pid') and old.get('pid')==row.get('pid') or (not old.get('pid') and not row.get('pid') and old.get('name','').strip().casefold()==row.get('name','').strip().casefold())):
                     return linked['id']
+        # A unique exact official product URL may bind a newly discovered
+        # slug to a known canonical PID. Never merge by a similar name, a
+        # group link, or a historical archive; never rewrite prior mappings.
+        if source in ('catalog','official') and not row.get('pid') and ':official:' in row['id'] and row.get('url'):
+            from discovery import product_link
+            merchant=row['merchant'];hosts=hosts_for(merchant)
+            link=product_link(row['url'],merchant,hosts)
+            if link and link[0]==row['id'] and not c.execute('SELECT 1 FROM products WHERE id=?',(row['id'],)).fetchone():
+                matches=[]
+                for candidate in c.execute("SELECT id,payload FROM products WHERE json_extract(payload,'$.merchant')=?",(merchant,)):
+                    p=json.loads(candidate['payload']);pid=str(p.get('pid') or '')
+                    if not pid.isdigit() or candidate['id']!=merchant+':'+pid or p.get('kind')=='historical' or not p.get('url'):continue
+                    other=product_link(p['url'],merchant,hosts)
+                    if other and other[0]==link[0]:matches.append(candidate['id'])
+                if len(matches)==1:return matches[0]
         return row['id']
 
     def ingest(self, c, source, row, upstream, state, observed, now, ttl=None, notify=True, record_quote=False):
-        row = dict(row)
-        for k in ('status','observed','last_observed','inventory_source','inventory_source_label','inventory_state','sources','subscribe_url','quote','quotes','price_filter','reference_price_filter'):
+        row = catalog_quality.normalize(row)
+        if catalog_quality.non_vps(row):return False
+        for k in ('status','observed','last_observed','last_checked','inventory_reason','inventory_source','inventory_source_label','inventory_state','sources','subscribe_url','quote','quotes','price_filter','reference_price_filter'):
             row.pop(k,None)
         ttl = self.ttl if ttl is None else ttl
         key = self.identity(c, source, row, upstream)
@@ -379,6 +396,7 @@ class Engine:
                 payload['upstream_delay_s']=row['upstream_delay_s']
         else:
             payload = row
+        payload=catalog_quality.normalize(payload)
         payload.pop('status', None)
         c.execute('INSERT INTO products(id,payload) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload', (key, json.dumps(payload, ensure_ascii=False)))
         c.execute('INSERT INTO source_ids VALUES(?,?,?) ON CONFLICT(source,upstream) DO UPDATE SET product=excluded.product', (source, upstream, key))
@@ -389,7 +407,7 @@ class Engine:
         if (state not in ('in','out') and not (source=='ppflight' and state=='unknown')) or not fresh(observed, now, ttl):
             # An explicit unknown invalidates this source, not all others. Old/stale messages
             # cannot clobber a newer valid observation.
-            if source!='catalog' and state == 'unknown' and (last or observed is not None) and (not last or observed is None or observed >= last['observed']):
+            if source!='catalog' and state == 'unknown' and (not last or observed is None or observed >= last['observed']):
                 watermark=max(observed if observed is not None else 0,last['observed'] if last else 0)
                 c.execute("INSERT OR REPLACE INTO observations VALUES(?,?,?,?,?,?)", (key,source,'unknown',watermark,now,ttl))
                 c.execute('DELETE FROM pending WHERE product=? AND source=?', (key, source))
@@ -422,10 +440,11 @@ class Engine:
                 return True
             msg=self.alert_message(c,payload,now,source)
             for chat in features.eligible_chats(c,payload,now,source):
-                c.execute('INSERT OR IGNORE INTO outbox(event,chat,message,url) VALUES(?,?,?,?)', (eid,chat,msg,payload.get('url','')))
+                c.execute('INSERT OR IGNORE INTO outbox(event,chat,message,url,queued_at_ms) VALUES(?,?,?,?,?)', (eid,chat,msg,payload.get('url',''),int(time.time()*1000)))
         return True
 
     def alert_message(self,c,payload,now,source):
+        payload=catalog_quality.normalize(payload)
         quote=features.alert_quote(c,payload['id'],now,source)
         price_line=('报价：'+quote['price']+' · '+LABELS.get(quote['source'],quote['source'])) if quote else ('历史参考价：'+payload['price']) if payload.get('price') else '暂无近期报价'
         delay=payload.get('upstream_delay_s') if source in ('stockping','kunai') else None
@@ -447,14 +466,17 @@ class Engine:
                 observations[o['product']].append(o)
         result=[]
         for r in rows:
-            p=json.loads(r['payload']); obs=observations[r['id']]
+            p=catalog_quality.normalize(json.loads(r['payload'])); obs=observations[r['id']]
+            if catalog_quality.non_vps(p):continue
             valid=[o for o in obs if (o['status'] in ('in','out') or (o['source']=='ppflight' and o['status']=='unknown')) and fresh(o['observed'],now,o['ttl'])]
             w=max(valid,key=lambda o:(PRIORITY.get(o['source'],0),o['observed']),default=None)
-            latest=max(obs,key=lambda o:o['observed'],default=None)
+            latest=max(obs,key=lambda o:(o['received'],o['observed']),default=None)
+            last_observed=max((o['observed'] for o in obs),default=0)
+            inventory_state=('fresh' if w['status']!='unknown' else 'unavailable') if w else ('check_failed' if latest and latest['status']=='unknown' else 'stale' if latest else 'unverified')
             p.update(id=r['id'], status=w['status'] if w else 'unknown', observed=w['observed'] if w else 0,
-                     last_observed=latest['observed'] if latest else 0,
+                     last_observed=last_observed,last_checked=latest['received'] if latest else 0,
                      inventory_source=w['source'] if w else '', inventory_source_label=LABELS.get(w['source'],w['source']) if w else '',
-                     inventory_state=('fresh' if w['status']!='unknown' else 'unavailable') if w else ('stale' if latest else 'unverified'),
+                     inventory_state=inventory_state,inventory_reason={'fresh':'verified','unavailable':'source_unavailable','check_failed':'no_valid_signal','stale':'expired','unverified':'catalog_only'}[inventory_state],
                      sources=[{'source':o['source'],'status':o['status'],'observed':o['observed'],'fresh':o['status'] in ('in','out') and fresh(o['observed'],now,o['ttl'])} for o in obs])
             result.append(p)
         with self.core.db() as c:features.attach_quotes(c,result,now)
@@ -475,6 +497,7 @@ class Engine:
             mappings=[dict(r) for r in c.execute('SELECT source,upstream,product FROM source_ids ORDER BY source,upstream')]
         rows=self.products(now) if rows is None else rows
         return {'sources':health,'coverage':counts,'total':len(rows),'fresh':sum(r['status']!='unknown' for r in rows),
+                'inventory_states':{s:sum(r.get('inventory_state')==s for r in rows) for s in ('fresh','unavailable','check_failed','stale','unverified')},
                 'unverified_archives':sum(':archive:' in r['id'] and r['status']=='unknown' for r in rows),
                 'mapping_count':len(mappings), 'last_success':max((h['last_success'] for h in health),default=0),
                 'sync_status':'OK: 有有效观测' if any(r['status']!='unknown' for r in rows) else '尚无有效实时库存'}
@@ -495,7 +518,7 @@ class Engine:
             Aggregate(self,'kunai',os.getenv('KUNAI_API','https://ai.ikunl.net/v1'),env_int('KUNAI_INTERVAL',60,30)),
             PPFlight(self), WHMCS(self), VMRack(self), OVH(self), Buhuole(self), Akile(self), CubeCloud(self)]
         for adapter in self.adapters:
-            enabled = env_bool(adapter.name.upper()+'_ENABLED', adapter.name not in ('whmcs','vmrack','buhuole')) and (adapter.name not in ('akile','cubecloud','ppflight','ovh','vmrack') or adapter.name not in self.config.get('disabled_merchants',[]))
+            enabled = env_bool(adapter.name.upper()+'_ENABLED', adapter.name not in ('vmrack','buhuole')) and (adapter.name not in ('akile','cubecloud','ppflight','ovh','vmrack') or adapter.name not in self.config.get('disabled_merchants',[]))
             if not enabled:
                 self.health(adapter.name+'.snapshot','disabled','配置中未启用')
                 if isinstance(adapter,Aggregate):
@@ -598,7 +621,7 @@ class Aggregate(Adapter):
 
     def normalize(self, r):
         item=self.e.core.normalize(r)
-        if not item:
+        if not item or catalog_quality.non_vps(item):
             return None
         item['source']=self.base+'/products'
         with self.lock:item['upstream_delay_s']=self.merchant_delay.get(item['merchant'])
@@ -1003,7 +1026,7 @@ class WHMCS(Adapter):
     def __init__(self,e):
         super().__init__(e,'whmcs',env_int('WHMCS_INTERVAL',180,60))
         self.gap=env_int('WHMCS_REQUEST_GAP',6,6)
-        self.next_due={}
+        self.next_due={};self.last_attempt={}
     def snapshot(self):
         rows=self.e.products(); merchants=set(self.e.config.get('whmcs_merchants',['bwh','dmit']))
         candidates=[];seen=set()
@@ -1023,9 +1046,17 @@ class WHMCS(Adapter):
         if not candidates:
             return '没有需要补测的已知官方 PID'
         count=0;attempted=0;errors=[]
-        queues=defaultdict(list)
-        for row in candidates:
-            queues[row[0]].append(row)
+        queues=defaultdict(list);stats=defaultdict(lambda:defaultdict(int))
+        for row in candidates:queues[row[0]].append(row)
+        # Bound the work per sweep; rotate least-recently tried identities and
+        # reserve one slot for an explicitly watched product. No catalogue-wide burst.
+        with self.e.core.db() as c:watched={r[0] for r in c.execute('SELECT DISTINCT product FROM subs')}
+        limit=env_int('WHMCS_MAX_PER_MERCHANT',4,1)
+        for m,items in list(queues.items()):
+            items.sort(key=lambda x:(self.last_attempt.get(x[2]['id'],0),x[2]['id']))
+            stats[m]['candidates']=len(items)
+            priority=next((x for x in items if x[2]['id'] in watched),None)
+            queues[m]=([priority]+[x for x in items if x!=priority][:limit-1]) if priority else items[:limit]
         # Round robin across merchants; a 429/503 skips that merchant for this sweep.
         while queues and not self.e.stop.is_set():
             eligible=[m for m in queues if time.monotonic()>=self.next_due.get(m,0)]
@@ -1037,7 +1068,7 @@ class WHMCS(Adapter):
                 _,pid,r,u=queues[m].pop(0)
                 if not queues[m]:del queues[m]
                 self.next_due[m]=time.monotonic()+self.gap
-                attempted+=1
+                attempted+=1;stats[m]['attempted']+=1;self.last_attempt[r['id']]=time.monotonic()
                 url=urllib.parse.urlunsplit(('https',u.netloc,u.path,urllib.parse.urlencode({'a':'add','pid':pid}),''))
                 try:
                     code,h,body,final=self.e.merchant_get(m,url,{'Accept':'text/html','Cache-Control':'no-cache'},timeout=15,allowed_hosts=HOSTS[m])
@@ -1049,11 +1080,13 @@ class WHMCS(Adapter):
                     with self.e.core.db() as c:
                         c.execute('BEGIN IMMEDIATE')
                         self.e.ingest(c,self.name,r,m+':'+pid,st,ts,now,ttl=ttl)
-                    count+=st!='unknown'
+                    count+=st!='unknown';stats[m]['valid']+=int(st!='unknown')
                 except Exception as ex:
-                    errors.append(str(ex));self.next_due[m]=time.monotonic()+max(self.gap,getattr(ex,'retry',60))
+                    stats[m]['errors']+=1;errors.append(str(ex));self.next_due[m]=time.monotonic()+max(self.gap,getattr(ex,'retry',60))
                     queues.pop(m,None)
 
+        for m,s in stats.items():
+            self.e.health('whmcs.merchant.'+m,'ok' if s['valid'] else 'error' if s['attempted'] else 'standby',f"{s['valid']}/{s['attempted']} 明确库存，{s['candidates']} 候选，{s['errors']} 请求失败")
         if attempted and not count:
             raise ValueError(f'{attempted} 个商品页未取得明确库存；'+('; '.join(errors)[:100] if errors else '页面规则待真实样本验证'))
         return f'{count}/{attempted} 个本轮有效商品页观测；{len(candidates)} 个待补测 PID'

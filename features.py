@@ -1,5 +1,6 @@
 """P2/P3: source-scoped quotes, structured filters, private condition subscriptions."""
 import json,re,shlex,time
+import catalog_quality
 from decimal import Decimal,InvalidOperation
 from registry import REGISTRY
 
@@ -36,7 +37,7 @@ def init(c):
     CREATE INDEX IF NOT EXISTS outbox_ready ON outbox(sent,next_try,event);
     ''')
     cols={r['name'] for r in c.execute('PRAGMA table_info(outbox)')}
-    for name,definition in [('delivery_state',"TEXT DEFAULT 'pending'"),('finished_at','INTEGER DEFAULT 0'),('last_error',"TEXT DEFAULT ''")]:
+    for name,definition in [('delivery_state',"TEXT DEFAULT 'pending'"),('finished_at','INTEGER DEFAULT 0'),('last_error',"TEXT DEFAULT ''"),('queued_at_ms','INTEGER DEFAULT 0'),('delivered_at_ms','INTEGER DEFAULT 0')]:
         if name not in cols:c.execute('ALTER TABLE outbox ADD COLUMN '+name+' '+definition)
     c.execute("UPDATE outbox SET delivery_state='closed_legacy' WHERE sent=1 AND delivery_state='pending'")
     if not c.execute("SELECT 1 FROM meta WHERE key='quotes_v3'").fetchone():
@@ -106,10 +107,13 @@ def rule_text(rule):
     return ' · '.join(k+'='+('|'.join(v) if isinstance(v,list) else str(v)) for k,v in sorted(rule.items()))
 
 def match(rule,p):
+    p=catalog_quality.normalize(p)
+    if catalog_quality.non_vps(p):return False
+    if 'region' in rule and not any(catalog_quality.region_matches(term,p) for term in rule['region']):return False
     for k in ('merchant','kind'):
         if k in rule and p.get(k) not in rule[k]:return False
     searchable=' '.join(str(p.get(x,'') or '') for x in ('name','id','merchant','region','specs','traffic','route')).casefold()
-    for k,hay in (('keyword',searchable),('region',str(p.get('region') or '').casefold()),('route',str(p.get('route') or '').casefold())):
+    for k,hay in (('keyword',searchable),('route',str(p.get('route') or '').casefold())):
         if k in rule and not any(term in hay for term in rule[k]):return False
     if {'currency','cycle','max_price'} & rule.keys():
         price=p.get('price_filter') or {}
@@ -135,6 +139,7 @@ def alert_quote(c,key,now,source):
     return row if row and price_fields(row['price']) else None
 
 def eligible_chats(c,p,now,source=None):
+    if catalog_quality.non_vps(p):return set()
     chats={r['chat'] for r in c.execute('SELECT chat FROM subs WHERE product=?',(p['id'],))}
     # Conditions are only checked against actual recently observed quotes, not historic reference prices.
     p=dict(p);q=alert_quote(c,p['id'],now,source)

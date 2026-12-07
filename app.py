@@ -314,14 +314,20 @@ def outbox_once():
      if isinstance(e,TelegramError) and e.code==429:c.execute('UPDATE outbox SET next_try=MAX(next_try,?) WHERE sent=0',(now+delay,))
     if isinstance(e,TelegramError) and e.code==429:return
     continue
-  with db() as c:c.execute('UPDATE outbox SET sent=1,delivery_state=?,finished_at=? WHERE event=? AND chat=?',(outcome,now,r['event'],r['chat']))
+  finished_ms=int(time.time()*1000)
+  with db() as c:c.execute('UPDATE outbox SET sent=1,delivery_state=?,finished_at=?,delivered_at_ms=? WHERE event=? AND chat=?',(outcome,finished_ms//1000,finished_ms if outcome=='delivered' else 0,r['event'],r['chat']))
 
 def delivery_status():
  with db() as c:
   counts={r['delivery_state']:r['n'] for r in c.execute('SELECT delivery_state,count(*) n FROM outbox GROUP BY delivery_state')}
   oldest=c.execute('SELECT min(e.ts) FROM outbox o JOIN events e ON e.id=o.event WHERE sent=0').fetchone()[0]
   last=c.execute("SELECT value FROM meta WHERE key='tg_delivery_status'").fetchone()
- return {'enabled':bool(TOKEN),'counts':counts,'oldest_pending_age':max(0,int(time.time())-oldest) if oldest else 0,'last_status':last[0] if last else 'not_started'}
+  recent=c.execute("SELECT o.queued_at_ms,o.delivered_at_ms,e.ts FROM outbox o JOIN events e ON e.id=o.event WHERE o.delivery_state='delivered' AND o.queued_at_ms>0 AND o.delivered_at_ms>=o.queued_at_ms ORDER BY o.delivered_at_ms DESC LIMIT 200").fetchall()
+ def stats(values):
+  values=sorted(values)
+  return {'samples':len(values),'p50_ms':values[(len(values)-1)//2] if values else None,'p95_ms':values[(95*len(values)+99)//100-1] if values else None,'max_ms':values[-1] if values else None}
+ latency={'queue_to_delivery':stats([r['delivered_at_ms']-r['queued_at_ms'] for r in recent]),'observation_to_delivery':stats([max(0,r['delivered_at_ms']-1000*r['ts']) for r in recent]),'sample_limit':200}
+ return {'enabled':bool(TOKEN),'counts':counts,'oldest_pending_age':max(0,int(time.time())-oldest) if oldest else 0,'last_status':last[0] if last else 'not_started','latency':latency}
 
 def outbox_loop():
  while True:
