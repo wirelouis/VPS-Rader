@@ -75,5 +75,5 @@ class Tests(unittest.TestCase):
  def test_http_new_apis(self):
   server=app.ThreadingHTTPServer(('127.0.0.1',0),app.Handler);t=threading.Thread(target=server.serve_forever,daemon=True);t.start()
   try:
-   base='http://127.0.0.1:'+str(server.server_port);self.assertEqual(json.load(urllib.request.urlopen(base+'/api/merchants'))['target_merchants'],50);self.assertEqual(json.load(urllib.request.urlopen(base+'/api/history?id=dmit%3A186')),{'stock':[],'prices':[]});self.assertIn('delivery',json.load(urllib.request.urlopen(base+'/api/status')))
+   base='http://127.0.0.1:'+str(server.server_port);self.assertEqual(json.load(urllib.request.urlopen(base+'/api/merchants'))['target_merchants'],50);self.assertEqual(json.load(urllib.request.urlopen(base+'/api/history?id=dmit%3A186')),{'stock':[],'prices':[],'sales_lifecycle':[]});self.assertIn('delivery',json.load(urllib.request.urlopen(base+'/api/status')))
   finally:server.shutdown();server.server_close();t.join()

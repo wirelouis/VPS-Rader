@@ -74,7 +74,8 @@ class GapRecoveryTests(unittest.TestCase):
         self.assertEqual(len(rows),1)
         self.assertEqual(rows[0][2],'out')
         self.assertEqual(product_specs(rows[0][0])['disk_gb'],40)
-        self.assertEqual(worker.parse(html.replace('已售罄','立即购买'))[0][2],'in')
+        self.assertEqual(worker.parse(html.replace('已售罄','立即购买'))[0][2],'unknown')
+        self.assertEqual(worker.parse(html.replace('已售罄','库存紧张'))[0][2],'in')
 
     def test_retired_merchants_removed_from_active_scope(self):
         import registry
