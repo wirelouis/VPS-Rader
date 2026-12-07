@@ -27,7 +27,7 @@ docker compose logs --tail=100 radar
 
 普通 PR 必须通过完整离线回归、性能基准、Docker 与浏览器测试。真实联网覆盖、生产迁移与实际 Telegram 投递需要部署者环境验证。检查失败则不发布正式镜像。
 
-2.1 起，VMRack 运行时依赖 Chromium；镜像体积和瞬时内存高于旧版。`VMRACK_RENDER_ENABLED=0` 只提供静态页有限读取，不能验收为完整覆盖。DMIT 官方库存请求停用。`DMITEA_ENABLED`、`DMITQIXI_ENABLED`、`DMITDING_ENABLED` 分别控制第三方补充源，默认目标 120、120、180 秒；保留来源限制、退避及有效时间。上线前核对全部 15 个特价档案的可观测性和生产数据卷迁移，不得将过期或无时间记录当作实时库存。
+VMRack 直接读取公开 Nuxt 定价载荷，不安装运行时浏览器。常规 SKU 枚举 2/3 按专项诊断交叉核对映射为有货/缺货；其他值、闪购空页或缓存过期均不产生有效库存。DMIT 官方库存请求停用。`DMITEA_ENABLED`、`DMITQIXI_ENABLED`、`DMITDING_ENABLED` 分别控制第三方补充源，默认目标 120、120、180 秒；保留来源限制、退避及有效时间。上线前核对全部 15 个特价档案的可观测性和生产数据卷迁移，不得将过期或无时间记录当作实时库存。
 
 ### Telegram 会话与设备
 

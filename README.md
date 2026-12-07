@@ -1,6 +1,6 @@
 # VPS Radar · VPS 雷达
 
-轻量自托管 VPS 套餐目录、库存监测和 Telegram 订阅服务。Python + SQLite，无需 Redis 或 Node.js。仅 VMRack 的公开定价页使用隔离的 Chromium 渲染。
+轻量自托管 VPS 套餐目录、库存监测和 Telegram 订阅服务。Python + SQLite，无需 Redis、Node.js 或运行时浏览器。VMRack 直接解析公开 Nuxt 结构化商品数据。
 
 [版本发布](https://github.com/wirelouis/VPS-Rader/releases) · [构建验收](https://github.com/wirelouis/VPS-Rader/actions) · [容器镜像](https://github.com/wirelouis/VPS-Rader/pkgs/container/vps-rader)
 
@@ -8,7 +8,7 @@
 
 - StockPing 主源、KunAI 备用源、官方 API 和有界官网补测；支持 SSE、快照及事件补偿。
 - 商品统一为有货、缺货两类。历史停售也归入缺货，继续监控已知的有效商品地址。当前无有效购买证据时归入缺货，但不计为真实售罄或有效库存观测。
-- DMIT 保留 15 款特价档案：DMITea、VPS叮、大鸟库存提供第三方专项补充，聚合源继续工作。禁止请求 DMIT 官方库存页；PID 仅用于商品身份和购买链接。仅接受有明确库存及有效来源观测时间的数据。VMRack 读取商家公开库存信息，不使用需要登录的订购 API。
+- DMIT 保留 15 款特价档案：DMITea、VPS叮、大鸟库存提供第三方专项补充，聚合源继续工作。禁止请求 DMIT 官方库存页；PID 仅用于商品身份和购买链接。仅接受有明确库存及有效来源观测时间的数据。VMRack 读取商家公开 Nuxt SKU 库存信息，不使用需要登录的订购 API。
 - 重复商品按已核实身份合并，保留历史、关注和旧链接。停售档案可重新恢复。
 - 统一地区、线路、配置、币种、账期及关键词 AND/OR 查询，支持导出当前筛选结果。
 - 网页和 Telegram 单品关注、条件订阅、通知测试、库存和价格历史。
