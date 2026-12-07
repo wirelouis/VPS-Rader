@@ -422,7 +422,7 @@ class Handler(BaseHTTPRequestHandler):
    def safe_check(h):
     return {k:h[k] for k in ('name','status','last_success','failures','detail')}
    checks=[safe_check(h) for h in health['sources'] if h['name'].split('.')[0] in prefixes]
-   return self.respond({'version':VERSION,'server_time':int(time.time()),'coverage':{k:v for k,v in cov.items() if k!='merchants'},'sources':checks,'merchants':[{k:m[k] for k in ('id','name','products','fresh','fast_fresh','direct_fresh','monitor_state','sources')} for m in cov['merchants']]})
+   return self.respond({'version':VERSION,'server_time':int(time.time()),'coverage':{k:v for k,v in cov.items() if k!='merchants'},'sources':checks,'inventory_states':health['inventory_states'],'runtime':ENGINE.diagnostics(),'merchants':[{k:m[k] for k in ('id','name','products','fresh','fast_fresh','direct_fresh','monitor_state','sources','catalog_only','check_failed','stale')} for m in cov['merchants']]})
   if path=='/api/status':return self.respond(dict(ENGINE.status(),delivery=delivery_status()))
   if path=='/api/merchants':
    rows=products();return self.respond(registry.coverage(rows,ENGINE.status(rows)['sources'],ENGINE.config))

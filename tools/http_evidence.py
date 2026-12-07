@@ -109,6 +109,12 @@ class EvidenceClient(Client):
         try:
             code,h,body,final=super().get(url,headers,timeout,allowed_hosts)
             entry.update(http_status=code,content_type=h.get('Content-Type','').split(';')[0][:80],bytes=len(body),final_url=safe_url(final))
+            # Date/Age are public cache/clock hints, not stock observations.
+            try:
+                from email.utils import parsedate_to_datetime
+                if h.get('Date'):entry['http_date_delta_s']=int(time.time()-parsedate_to_datetime(h['Date']).timestamp())
+                if h.get('Age') is not None:entry['http_age_s']=int(h['Age'])
+            except (ValueError,TypeError,OverflowError):pass
             if body.lstrip()[:1] in (b'{',b'['):
                 try: entry['json_shape']=summarize(json.loads(body))
                 except (ValueError,RecursionError): entry['json_shape_error']='invalid JSON or excessive nesting'

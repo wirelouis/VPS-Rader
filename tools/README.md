@@ -35,3 +35,7 @@ Verify actual schema, pagination, merchant health, IDs, event cursor and observa
 ## v0.2 additions
 
 `python tools/check-sources.py ppflight stockping kunai vmrack` runs a single live snapshot per selected adapter in a temporary database. It does not send Telegram messages or write production state. `sh tools/probe-sources.sh` captures bounded public samples from all four sources plus two known WHMCS PID pages. A nonzero diagnostic exit or missing stock signal indicates a source must be investigated, not that stock is sold out. The older StockPing-only probe remains available.
+
+## rc.2 生产诊断
+
+`python tools/check-sources.py stockping kunai ppflight --http-evidence --events --report /tmp/radar-live.json` 运行隔离的联网诊断，包含结构化 `runtime.transport`、`runtime.contracts` 和商家失败原因。`/api/diagnostics` 提供正在运行的实例的相同维度，不含凭据、配置 URL 或用户订阅。

@@ -6,6 +6,7 @@ import hashlib
 import json
 import logging
 import os
+import socket
 import re
 import threading
 import time
@@ -224,6 +225,11 @@ class Engine:
               name TEXT PRIMARY KEY, status TEXT NOT NULL, updated INTEGER NOT NULL,
               last_success INTEGER DEFAULT 0, failures INTEGER DEFAULT 0, detail TEXT DEFAULT '');
             CREATE TABLE IF NOT EXISTS source_cursor(name TEXT PRIMARY KEY, value TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS source_transport(
+              name TEXT PRIMARY KEY, attempt_at INTEGER NOT NULL,
+              last_http_success INTEGER NOT NULL DEFAULT 0, payload TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS source_contract(
+              name TEXT PRIMARY KEY, updated INTEGER NOT NULL, payload TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS source_ids(source TEXT NOT NULL, upstream TEXT NOT NULL,
               product TEXT NOT NULL, PRIMARY KEY(source,upstream));
             CREATE TABLE IF NOT EXISTS product_aliases(old_id TEXT PRIMARY KEY, token TEXT UNIQUE NOT NULL, product TEXT NOT NULL);
@@ -316,6 +322,63 @@ class Engine:
                          detail=excluded.detail''', (name, status, now, now if status == 'ok' else 0, int(status == 'error'), detail))
         if status == 'error' and '.merchant.' not in name:
             LOG.warning('%s: %s', name, detail)
+
+    def record_contract(self, name, payload):
+        # Fixed adapter names, aggregate counts and epoch times only.
+        with self.core.db() as c:
+            c.execute('INSERT OR REPLACE INTO source_contract VALUES(?,?,?)',(name,int(time.time()),json.dumps(payload,ensure_ascii=False)))
+
+    def probe_json(self, name, url, headers=None, timeout=20):
+        """Capture bounded transport facts, not secrets, raw responses or URLs.
+        HTTP Date is only diagnostic evidence; it never replaces inventory time."""
+        start=time.monotonic();entry={'http_status':None,'http_date_delta_s':None,'http_age_s':None,'error_class':None}
+        try:
+            code,h,obj=self.client.json(url,headers,timeout)
+            entry['http_status']=code
+            try:
+                from email.utils import parsedate_to_datetime
+                if h.get('Date'):
+                    d=parsedate_to_datetime(h['Date'])
+                    if d.tzinfo:entry['http_date_delta_s']=int(time.time()-d.timestamp())
+            except (TypeError,ValueError,OverflowError):pass
+            try:
+                if h.get('Age') is not None:entry['http_age_s']=max(0,int(h['Age']))
+            except (TypeError,ValueError):pass
+            return code,h,obj
+        except Exception as ex:
+            if isinstance(ex,FetchError):
+                match=re.fullmatch(r'HTTP (\d{3})',str(ex))
+                entry['error_class']='http_error' if match else 'fetch_policy'
+                if match:entry['http_status']=int(match.group(1))
+                entry['retry_after_s']=ex.retry
+            elif isinstance(ex,urllib.error.URLError):
+                entry['error_class']='dns' if isinstance(ex.reason,socket.gaierror) else 'timeout' if isinstance(ex.reason,TimeoutError) else 'network_or_tls'
+            elif isinstance(ex,TimeoutError):entry['error_class']='timeout'
+            elif isinstance(ex,json.JSONDecodeError):entry['error_class']='json_decode'
+            elif isinstance(ex,ValueError):entry['error_class']='invalid_response'
+            else:entry['error_class']='unexpected_error'
+            raise
+        finally:
+            entry['elapsed_ms']=round((time.monotonic()-start)*1000)
+            now=int(time.time());success=now if entry['http_status'] in (200,304) and not entry['error_class'] else 0
+            try:
+                with self.core.db() as c:
+                    c.execute('''INSERT INTO source_transport VALUES(?,?,?,?)
+                        ON CONFLICT(name) DO UPDATE SET attempt_at=excluded.attempt_at,
+                        last_http_success=MAX(source_transport.last_http_success,excluded.last_http_success),
+                        payload=excluded.payload''',(name,now,success,json.dumps(entry)))
+            except Exception:
+                LOG.exception('Could not persist public source transport diagnostics')
+
+    def diagnostics(self):
+        with self.core.db() as c:
+            transport=[dict(json.loads(r['payload']),name=r['name'],attempt_at=r['attempt_at'],last_http_success=r['last_http_success']) for r in c.execute('SELECT * FROM source_transport ORDER BY name')]
+            contracts=[dict(json.loads(r['payload']),name=r['name'],updated=r['updated']) for r in c.execute('SELECT * FROM source_contract ORDER BY name')]
+        return {'transport':transport,'contracts':contracts,
+                'switches':{k:env_bool(k,default) for k,default in (
+                    ('STOCKPING_ENABLED',True),('KUNAI_ENABLED',True),('SSE_ENABLED',True),('PPFLIGHT_ENABLED',True),
+                    ('WHMCS_ENABLED',True),('VMRACK_ENABLED',False),('BUHUOLE_ENABLED',False),('DISCOVERY_ENABLED',True))},
+                'observation_ttl_s':self.ttl,'poll_interval_s':self.core.INTERVAL}
 
     def get_cursor(self, name):
         with self.core.db() as c:
@@ -585,6 +648,7 @@ class Aggregate(Adapter):
         self.merchant_poll={}
         self.lock=threading.Lock()
         self.ready=threading.Event()
+        self._standby_cached=(0,False)
         self.ttl=max(engine.ttl,interval*3)
 
     def read_merchants(self, raw, now):
@@ -674,9 +738,9 @@ class Aggregate(Adapter):
 
     def snapshot(self):
         requested=int(time.time())
-        _,_,merchants=self.e.client.json(self.base+'/merchants')
-        self.read_merchants(merchants,requested)
-        _,_,raw=self.e.client.json(self.base+'/products')
+        _,_,merchants=self.e.probe_json(self.name+'.merchants',self.base+'/merchants',{'Cache-Control':'no-cache'})
+        self.read_merchants(merchants,int(time.time()))
+        _,_,raw=self.e.probe_json(self.name+'.products',self.base+'/products',{'Cache-Control':'no-cache'})
         now=int(time.time())
         rows=payload_rows(raw,('products','data','items','results'))
         check_complete(raw,rows)
@@ -730,6 +794,19 @@ class Aggregate(Adapter):
             info=stats[m];valid=info.get('ok',0);total=info.get('total',0)
             reasons=','.join(f'{k}={v}' for k,v in sorted(info.items()) if k not in ('ok','total') and v)
             self.e.health(self.name+'.merchant.'+m,'ok' if valid else 'error' if total else 'standby',f'{valid}/{total}'+(' '+reasons if reasons else ''))
+        # Persist reason counts even when every upstream product is invalid.
+        from collections import Counter
+        reason_totals=Counter()
+        for info in stats.values():
+            reason_totals.update({k:v for k,v in info.items() if k!='total'})
+        with self.lock:health_times=[ts for _,_,ts in self.merchants.values() if ts is not None]
+        self.e.record_contract(self.name,{
+            'received_products':len(rows),'recognized_products':len(good),'fresh_products':count,
+            'unrecognized_products':unrecognized,'reason_counts':dict(reason_totals),
+            'merchant_health_time_min':min(health_times,default=None),'merchant_health_time_max':max(health_times,default=None),
+            'merchants_with_health_time':len(health_times),'merchants_reported':len(self.merchants),
+            'merchant_results':{m:dict(info) for m,info in sorted(stats.items())}
+        })
         if count==0:
             raise ValueError(f'{len(good)} catalog records; no valid inventory (see merchant checks)')
         self.ready.set()
@@ -776,6 +853,21 @@ class Aggregate(Adapter):
         self.e.ingest(c,self.name,item,upstream,state,ts,now,ttl=ttl,notify=notify,record_quote=event_has_quote)
         return True
 
+    def safe_event_record(self,c,event,now,notify,sse_id=None,event_name=None):
+        # A bad binding or malformed product must not wedge a shared cursor or
+        # roll back legitimate later merchant events. Roll back all writes for
+        # only the invalid event, including its deduplication marker.
+        c.execute('SAVEPOINT live_event')
+        try:
+            result=self.event_record(c,event,now,notify,sse_id,event_name)
+            c.execute('RELEASE live_event')
+            return result
+        except (ValueError,TypeError,KeyError,OverflowError):
+            c.execute('ROLLBACK TO live_event')
+            c.execute('RELEASE live_event')
+            LOG.warning('%s: skipped one invalid inventory event',self.name)
+            return False
+
     def poll_events(self, wait=0):
         cursor=self.e.get_cursor(self.name+'.poll')
         # Cold boot: drain history without alerting; live observation comes from snapshot.
@@ -783,7 +875,7 @@ class Aggregate(Adapter):
         params={'since':cursor or '0','limit':200}
         if wait:
             params['wait']=wait
-        _,_,raw=self.e.client.json(self.base+'/events?'+urllib.parse.urlencode(params),timeout=max(20,wait+15))
+        _,_,raw=self.e.probe_json(self.name+'.events',self.base+'/events?'+urllib.parse.urlencode(params),timeout=max(20,wait+15))
         if not isinstance(raw,dict):
             raise ValueError('events response missing cursor')
         wrapper=raw.get('data') if isinstance(raw.get('data'),dict) else raw
@@ -803,7 +895,7 @@ class Aggregate(Adapter):
             # Bootstrap only the cursor, never replay history into current state.
             if not initial:
                 for ev in rows:
-                    handled+=self.event_record(c,ev,now,True)
+                    handled+=self.safe_event_record(c,ev,now,True)
             self.e.cursor(c,self.name+'.poll',nxt)
             if initial and not rows:
                 self.e.cursor(c,self.name+'.bootstrapped','1')
@@ -838,7 +930,7 @@ class Aggregate(Adapter):
                     if isinstance(event,dict):
                         with self.e.core.db() as c:
                             c.execute('BEGIN IMMEDIATE')
-                            handled=self.event_record(c,event,int(time.time()),True,frame.get('id'),frame.get('event'))
+                            handled=self.safe_event_record(c,event,int(time.time()),True,frame.get('id'),frame.get('event'))
                             if frame.get('id'):
                                 self.e.cursor(c,self.name+'.sse',frame['id'])
                     self.e.health(self.name+'.stream','ok' if isinstance(event,dict) and handled else 'standby','SSE 收到有效事件' if isinstance(event,dict) and handled else 'SSE 帧不是有效库存事件；等待快照校验')
@@ -849,16 +941,34 @@ class Aggregate(Adapter):
     def _is_standby(self):
         if self.name != 'kunai':
             return False
+        # A globally green snapshot is insufficient: the primary can be healthy
+        # for one merchant while its stream or another merchant is broken.
+        # Cache the SQL result briefly for high-frequency SSE frames.
+        tick=time.monotonic()
+        if tick-self._standby_cached[0]<5:return self._standby_cached[1]
+        now=int(time.time());standby=False
         with self.e.core.db() as c:
             primary=c.execute("SELECT * FROM source_health WHERE name='stockping.snapshot'").fetchone()
-        return bool(primary and primary['status']=='ok' and time.time()-primary['last_success']<self.e.ttl)
+            transport=c.execute("SELECT 1 FROM source_health WHERE name IN ('stockping.stream','stockping.events') AND status='ok' AND updated>=?",(now-180,)).fetchone()
+            if primary and primary['status']=='ok' and now-primary['last_success']<self.e.ttl and transport:
+                # Any live backup product lacking a fresh primary observation
+                # keeps its event transport active. Source-priority dedup still applies.
+                gap=c.execute("""SELECT 1 FROM observations b
+                    WHERE b.source='kunai' AND b.status IN ('in','out')
+                    AND b.observed<=? AND b.observed+b.ttl>=?
+                    AND NOT EXISTS(SELECT 1 FROM observations p WHERE p.product=b.product
+                    AND p.source='stockping' AND p.status IN ('in','out')
+                    AND p.observed<=? AND p.observed+p.ttl>=?) LIMIT 1""",(now+5,now,now+5,now)).fetchone()
+                standby=not bool(gap)
+        self._standby_cached=(tick,standby)
+        return standby
 
     def stream_loop(self):
         """Independent SSE worker: history backfill must not block new events."""
         delay=3
         while not self.e.stop.is_set():
             if self._is_standby():
-                self.e.health(self.name+'.stream','standby','StockPing 主源正常；保留备用快照')
+                self.e.health(self.name+'.stream','standby','主源事件通道及备用商品覆盖正常；保留备用快照')
                 self.e.stop.wait(15);continue
             try:
                 self.stream()
@@ -879,7 +989,7 @@ class Aggregate(Adapter):
         delay=3
         while not self.e.stop.is_set():
             if self._is_standby():
-                self.e.health(self.name+'.events','standby','主源正常；备用快照仍运行')
+                self.e.health(self.name+'.events','standby','主源事件通道及备用商品覆盖正常；保留备用快照')
                 self.e.stop.wait(15);continue
             try:
                 n,h,initial=self.poll_events(0 if self.e.get_cursor(self.name+'.bootstrapped')!='1' else 30)
@@ -932,7 +1042,7 @@ class PPFlight(Adapter):
     def snapshot(self):
         now=int(time.time())
         headers={'If-None-Match':self.etag} if self.etag and fresh(self.updated,now,self.e.ttl) else {}
-        code,h,raw=self.e.client.json(self.URL,headers)
+        code,h,raw=self.e.probe_json('ppflight.stock',self.URL,headers)
         now=int(time.time())
         if code==304:
             if not fresh(self.updated,now,self.e.ttl):
@@ -942,6 +1052,7 @@ class PPFlight(Adapter):
             raise ValueError('PPFlight schema mismatch')
         ts=unix(raw.get('updated_at'))
         if not fresh(ts,now,self.e.ttl):
+            self.e.record_contract('ppflight',{'updated_at':ts,'fresh_products':0,'reason_counts':{'missing_time' if ts is None else 'future' if ts>now+5 else 'stale':1}})
             raise ValueError('PPFlight snapshot timestamp missing or stale')
         rows=raw['data']; good=[]
         for r in rows:
@@ -965,7 +1076,9 @@ class PPFlight(Adapter):
                 self.e.ingest(c,self.name,item,pid,state,ts,now,record_quote=True)
             self.e.reconcile_snapshot(c,self.name,{self.e.identity(c,self.name,item,pid) for item,pid,_ in good},ts)
         self.etag=h.get('ETag');self.updated=ts
-        return f'{len(good)} 个公开 PID；{sum(s in ("in","out") for _,_,s in good)} 个明确库存状态'
+        count=sum(s in ('in','out') for _,_,s in good)
+        self.e.record_contract('ppflight',{'updated_at':ts,'received_products':len(good),'fresh_products':count,'sales_open':raw['sales_open'],'reason_counts':{'ok':count,'unknown_stock':len(good)-count}})
+        return f'{len(good)} 个公开 PID；{count} 个明确库存状态'
 
 
 class PageParser(HTMLParser):

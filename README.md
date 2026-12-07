@@ -84,3 +84,18 @@ python tools/verify-running.py --require-merchants 58 --wait 600 --report verifi
 - `/api/status` 的 `delivery.latency` 提供最近最多 200 条真实 Telegram 成功投递的队列到投递、观测到投递 p50/p95/max，旧记录不补造延迟。
 
 生产 CSV 基线：2,628 条、53 家；明确库存 651 条、9 家。新增候选不算实时覆盖。另见 `docs/PRODUCTION-P0-P2.md`。
+
+
+### 生产环境排查与恢复（1.0.1-rc.2）
+
+2026-12-07 14:20 CST GitHub 联网检查：StockPing 与 KunAI 各 1783/1784 条明确库存，覆盖 39 家；PPFlight 14/14 条。14:25 CST 生产 CSV 的 1776 条 StockPing 档案无来源观测。两者不能互相替代。
+
+- 数据源 → 导出诊断：新增核心接口 HTTP 状态、DNS/超时/TLS 等错误类型、响应 Date/Age、请求延迟、上游商品时间与逐商家失败原因。无 Token、账户、查询参数或原始响应体。
+- KunAI 备用事件通道仅在 StockPing 的快照、事件通道和备用商品覆盖均正常时待机；部分商家故障不再导致整个备用通道停用。
+- 单个坏事件的身份冲突不再阻塞其他事件或游标。没有放宽明确库存、观测时间、去重或补货规则。
+- 若生产仍无库存，运行下列只读诊断（临时数据库，不发送 TG，也不修改生产库），将终端报告或网页导出的诊断 JSON 用于定位原因。
+
+```sh
+docker compose exec -T radar python tools/check-sources.py stockping kunai ppflight --http-evidence --events --report /tmp/radar-live.json
+docker compose exec -T radar cat /tmp/radar-live.json > radar-live.json
+```

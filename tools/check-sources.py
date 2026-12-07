@@ -69,7 +69,9 @@ def main():
             # Keep completed source results even if a later source or CI job is interrupted.
             if a.report:
                 report['passed']=False;report['complete']=False;write_report(a.report,report)
-        rows=e.products();cov=coverage(rows,[],e.config);report['coverage']={k:v for k,v in cov.items() if k!='merchants'}
+        rows=e.products();health=e.status(rows);cov=coverage(rows,health['sources'],e.config);report['coverage']={k:v for k,v in cov.items() if k!='merchants'}
+        report['inventory_states']=health['inventory_states'];report['runtime']=e.diagnostics()
+        report['source_health']=[{k:h[k] for k in ('name','status','last_success','failures','detail')} for h in health['sources'] if h['name'].split('.')[0] in ('stockping','kunai','ppflight','whmcs','official','details','akile','cubecloud','ovh','vmrack','buhuole')]
         report['merchants']=[{k:r[k] for k in ('id','name','products','fresh','fast_fresh','slow_fresh','direct_fresh','state','sources')} for r in cov['merchants']]
         report['missing_live_merchants']=[r['id'] for r in cov['merchants'] if r['target'] and not r['fast_fresh']]
         report['source_failures']=[r['name'] for r in report['sources'] if r['status']!='passed']
