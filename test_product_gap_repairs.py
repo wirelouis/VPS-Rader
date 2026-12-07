@@ -11,10 +11,10 @@ class GapRepairs(unittest.TestCase):
                 e.ingest(c,'stockping',row,'sample','unknown',None,now,check_reason='offline')
             p=next(p for p in app.products() if p['id']==row['id'])
             gap=app.product_gaps([p],e)
-            self.assertEqual(gap['pending_total'],1)
-            self.assertEqual(gap['pending_by_reason'],{'upstream_merchant_offline':1})
-            self.assertEqual(p['status'],'unknown')
-            self.assertEqual(gap['pending_products'][0]['source_bindings'][0]['upstream_id'],'sample')
+            self.assertEqual(gap['fallback_out_total'],1)
+            self.assertEqual(gap['fallback_out_by_reason'],{'upstream_merchant_offline':1})
+            self.assertEqual(p['status'],'out');self.assertFalse(p['stock_verified'])
+            self.assertEqual(gap['fallback_out_products'][0]['source_bindings'][0]['upstream_id'],'sample')
             self.assertEqual(gap['missing_specs'][0]['raw_configuration']['specs'],'1 vCPU')
             with app.db(write=True) as c:e.ingest(c,'stockping',row,'sample','in',now,now+1)
             self.assertEqual(next(p for p in app.products() if p['id']==row['id'])['status'],'in')
@@ -37,14 +37,14 @@ class GapRepairs(unittest.TestCase):
         self.assertNotIn('traffic_unlimited',discovery.ovh_plan_specs(plan,products,'ap-southeast-sgp'))
         self.assertEqual(discovery.ovh_plan_specs({'product':'unknown'},products,'gra'),{})
     def test_archive_separate_but_not_deleted(self):
-        row={'id':'ppflight:archive:lift-s3','merchant':'ppflight','name':'LIFT S3','kind':'regular','status':'unknown'}
-        d=app.product_gaps([row]);self.assertEqual((d['pending_total'],d['pending_active'],d['pending_historical']),(1,0,1))
+        row={'id':'ppflight:archive:lift-s3','merchant':'ppflight','name':'LIFT S3','kind':'historical','status':'archived','stock_verified':False}
+        d=app.product_gaps([row]);self.assertEqual((d['classified_total'],d['fallback_out_total'],d['archived_total']),(1,0,1))
 
     def test_digitalvirt_single_pid_card(self):
         html='<div><div>JP-L1-1C1G</div><div>核心 1核（EPYC） 内存 1GB 系统盘 20G NVMe 峰值 1Gbps 流量包 1000G/月</div><a href="/cart.php?a=add&pid=42">立即订购</a></div>'
         rows,_=discovery.parse_catalog(html,'https://www.digitalvirt.com/store/jp-vps-lite','digitalvirt',{'www.digitalvirt.com'})
         item,state=rows[0]
-        self.assertEqual(item['name'],'JP-L1-1C1G');self.assertEqual(state,'unknown')
+        self.assertEqual(item['name'],'JP-L1-1C1G');self.assertEqual(state,'in')
         self.assertEqual(item['spec_structured']['disk_gb'],20)
         self.assertEqual(item['spec_structured']['port_mbps'],1000)
         self.assertEqual(item['spec_structured']['traffic_gb'],1000)
@@ -146,11 +146,11 @@ class GapRepairs(unittest.TestCase):
                 e.ingest(c,'catalog',direct,direct['id'],'unknown',None,now)
             products={p['id']:p for p in e.products()}
             a,b=products[row['id']],products[direct['id']]
-            self.assertEqual(a['availability_policy'],'assumed_out')
-            self.assertEqual(a['status'],'unknown')
-            self.assertEqual(b['availability_policy'],'')
+            self.assertEqual(a['status'],'archived')
+            self.assertFalse(a['stock_verified'])
+            self.assertEqual(b['status'],'out');self.assertFalse(b['stock_verified'])
             gaps=app.product_gaps([a,b],e)
-            self.assertEqual((gaps['pending_total'],gaps['pending_actionable'],gaps['assumed_out_total']),(2,1,1))
+            self.assertEqual((gaps['classified_total'],gaps['fallback_out_total'],gaps['archived_total']),(2,1,1))
             with app.db(write=True) as c:
                 self.assertEqual(c.execute('SELECT COUNT(*) FROM observations WHERE product=?',(row['id'],)).fetchone()[0],0)
     def test_access_denial_shared_cooldown(self):
