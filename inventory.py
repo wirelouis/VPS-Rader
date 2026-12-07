@@ -469,6 +469,10 @@ class Engine:
         if old:
             payload = json.loads(old[0])
             # Preserve curated price/specification/name/source; only fill missing fields.
+            if source=='official' and state in ('in','out') and row.get('name'):
+                fallback='PID '+str(payload['pid']) if payload.get('pid') else '商品 '+key.rsplit(':',1)[-1][:8]
+                if payload.get('name')==fallback:
+                    payload['name']=row['name']
             for k, v in row.items():
                 if v and not payload.get(k):
                     payload[k] = v

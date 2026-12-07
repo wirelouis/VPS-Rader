@@ -283,24 +283,6 @@ a:focus-visible, summary:focus-visible, [tabindex]:focus-visible {
 .filter-sidebar .budget-fields { grid-column: span 2; grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .filter-sidebar .price-limit { grid-column: auto; }
 .filter-sidebar .filter-note, .filter-sidebar .budget-presets { grid-column: 1/-1; }
-.catalog-facets {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 10px 24px;
-  margin-bottom: 12px;
-}
-.catalog-facets .preset-panel { display: contents; }
-.facet-label, .catalog-facets .preset-label { color: var(--ink-muted); font-size: 12px; }
-.catalog-facets .brand-strip { margin: 2px 0 0; padding: 2px; gap: 8px; }
-.catalog-facets .brand-strip .provider-mark { width: 16px; height: 16px; flex-basis: 16px; }
-.catalog-facets .preset-row:not(:empty) {
-  padding: 2px;
-  gap: 8px;
-}
-
-.catalog-facets .city-row { order: 1; grid-column: 2/-1; border-top: 0; }
-.catalog-facets .preset-row .preset-label { flex-basis: 32px; }
-.catalog-facets .brand-strip button, .catalog-facets .preset-row button,
 .quick-filters button, .results-summary button, .results-summary a.button {
   min-height: 28px;
   padding: 0 10px;
@@ -375,22 +357,6 @@ a:focus-visible, summary:focus-visible, [tabindex]:focus-visible {
 .empty-reset { display: block; margin: 8px auto 0; }
 .history-dialog#history-dialog { border-radius: var(--radius-md); box-shadow: none; }
 
-@media (min-width: 1001px) {
-  .catalog-facets #region-presets,
-  .catalog-facets #route-presets {
-    flex-wrap: nowrap;
-    overflow: auto;
-    align-self: end;
-  }
-  .catalog-facets .preset-row button { flex: none; }
-  .catalog-facets .preset-row .preset-label {
-    position: sticky;
-    left: 0;
-    background: var(--bg-canvas);
-    z-index: 1;
-  }
-}
-
 @media (min-width: 1150px) {
   .catalog-main[data-view=table] .spec-grid {
     grid-template-columns: repeat(var(--metric-cols, 5), minmax(0, 1fr));
@@ -403,8 +369,6 @@ a:focus-visible, summary:focus-visible, [tabindex]:focus-visible {
 @media (max-width: 1000px) {
   .topbar .status-actions #auto-status { display: none; }
   .overview-controls { grid-template-columns: minmax(0, 1fr); gap: 8px; }
-  .catalog-facets { grid-template-columns: minmax(0, 1fr); gap: 6px; }
-  .catalog-facets .city-row { grid-column: auto; order: 0; }
   .filter-sidebar .filter-fields { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 

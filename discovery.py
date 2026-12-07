@@ -82,6 +82,8 @@ def product_link(url, m, hosts):
         path=route.rstrip('/')
         if EXCLUDE_GROUP.search(path):return None
         u=urllib.parse.urlunsplit(('https',p.netloc,p.path,urllib.parse.urlencode({'rp':path}),'') ) if q.get('rp') else urllib.parse.urlunsplit(('https',p.netloc,path,'',''))
+        known=REGISTRY[m].get('product_aliases',{}).get(path)
+        if known and p.hostname=='billing.spartanhost.net':return m+':'+known,known,u
         return m+':official:'+digest(path),'',u
     if m=='digitalvirt' and re.fullmatch(r'/store/[a-zA-Z0-9_-]+/[a-zA-Z0-9_-]+/?',p.path):
         # Official product slug, not a PID or group URL. Keep it distinct from historical PID archives.
@@ -202,6 +204,8 @@ class OfficialStore(Adapter):
         for _ in range(min(len(self.category_queue),max(0,self.limit-len(seeds)))):
             p=self.category_queue.popleft();pages.append(p);self.category_queue.append(p)
         seen=set();total=0;valid=0;errors=[];last_error=None;last_request=False;success=0
+        observed_keys=set()
+        pending_unknown={}
         while pages and len(seen)<self.limit and not self.e.stop.is_set():
             url=pages.popleft()
             if url in seen or not allowed_url(url,self.hosts):continue
@@ -227,9 +231,13 @@ class OfficialStore(Adapter):
                         if state=='unknown' or ts is None:
                             self.e.ingest(c,'catalog',item,item['id'],'unknown',None,now,notify=False,record_quote=True)
                             if ts is not None and self.entry['adapter'] in ('whmcs','table'):
-                                self.e.ingest(c,self.name,item,item['id'],'unknown',ts,now,ttl=ttl,notify=False)
+                                key=item['id']
+                                if key not in pending_unknown or ts>=pending_unknown[key][1]:
+                                    pending_unknown[key]=(item,ts)
                         else:
-                            valid+=1;self.e.ingest(c,self.name,item,item['id'],state,ts,now,ttl=ttl,record_quote=True)
+                            valid+=1
+                            self.e.ingest(c,self.name,item,item['id'],state,ts,now,ttl=ttl,record_quote=True)
+                            observed_keys.add(item['id'])
                 success+=1
             except Exception as ex:
                 errors.append(f'{type(ex).__name__}: {ex}');last_error=ex
@@ -238,6 +246,15 @@ class OfficialStore(Adapter):
             if last_error is not None:raise last_error
             raise ValueError('no successful official pages')
         if not total:raise ValueError(f'{success} pages read, no stable product identity recognized; needs API or sample')
+        # A generic listing can repeat a product without its stock label.
+        # Keep the product-specific observation from the same sweep.
+        missing=pending_unknown.keys()-observed_keys
+        if missing and not self.e.stop.is_set():
+            now=int(time.time())
+            with self.e.core.db(write=True) as c:
+                for key in sorted(missing):
+                    item,ts=pending_unknown[key]
+                    self.e.ingest(c,self.name,item,key,'unknown',ts,now,ttl=ttl,notify=False)
         self.last_valid=valid
         return f'{success}/{len(seen)} 页，{total} 条商品记录，{valid} 条明确库存观测；{len(errors)} 页失败'
 
