@@ -4,7 +4,7 @@ import sqlite3
 from pathlib import Path
 from contextlib import closing
 
-SCHEMA_VERSION=1
+SCHEMA_VERSION=4
 
 def statements(c,sql):
     # sqlite3.executescript implicitly commits an open transaction. Execute

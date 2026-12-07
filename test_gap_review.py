@@ -99,7 +99,7 @@ class GapMigration(unittest.TestCase):
         with app.db(write=True) as c:
             self.e.ingest(c,'catalog',p,p['id'],'unknown',None,self.now)
         rows=self.e.products(now=self.now)
-        self.assertEqual(len(rows),sum(sum(r['status']==state for r in rows) for state in ('in','out','archived')))
+        self.assertEqual(len(rows),sum(sum(r['status']==state for r in rows) for state in ('in','out')))
         row=next(r for r in rows if r['id']==p['id'])
         self.assertEqual(row['status'],'out')
         self.assertFalse(row['stock_verified'])
@@ -115,20 +115,20 @@ class GapMigration(unittest.TestCase):
             self.e.ingest(c,'stockping',p,p['id'],'in',self.now+32,self.now+32,ttl=30)
             self.assertEqual(c.execute("SELECT COUNT(*) FROM events WHERE product=?",(p['id'],)).fetchone()[0],0)
 
-    def test_archive_survives_expiry_and_reopens_without_false_restock(self):
+    def test_withdrawal_remains_out_and_reopens_with_restock(self):
         p=self.item('99887')
         with app.db(write=True) as c:
             self.e.ingest(c,'catalog',p,p['id'],'unknown',None,self.now)
             self.e.archive_product(c,p['id'],'reviewed_unlisted',p['url'],self.now)
             self.e.ingest(c,'stockping',p,p['id'],'out',self.now+1,self.now+1,ttl=30)
-        self.assertEqual(next(r for r in self.e.products(now=self.now+2) if r['id']==p['id'])['status'],'archived')
-        self.assertEqual(next(r for r in self.e.products(now=self.now+86401) if r['id']==p['id'])['status'],'archived')
+        self.assertEqual(next(r for r in self.e.products(now=self.now+2) if r['id']==p['id'])['status'],'out')
+        self.assertEqual(next(r for r in self.e.products(now=self.now+86401) if r['id']==p['id'])['status'],'out')
         with app.db(write=True) as c:
             self.e.migrate_lifecycle(c,self.now+86401)
             self.assertTrue(c.execute("SELECT 1 FROM product_lifecycle WHERE product=?",(p['id'],)).fetchone())
             self.e.ingest(c,'stockping',p,p['id'],'in',self.now+86402,self.now+86402,ttl=30)
             self.assertFalse(c.execute("SELECT 1 FROM product_lifecycle WHERE product=?",(p['id'],)).fetchone())
-            self.assertEqual(c.execute("SELECT COUNT(*) FROM events WHERE product=?",(p['id'],)).fetchone()[0],0)
+            self.assertEqual(c.execute("SELECT COUNT(*) FROM events WHERE product=?",(p['id'],)).fetchone()[0],1)
         row=next(r for r in self.e.products(now=self.now+86402) if r['id']==p['id'])
         self.assertEqual(row['status'],'in')
         self.assertTrue(row['stock_verified'])

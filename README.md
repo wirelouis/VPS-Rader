@@ -1,16 +1,18 @@
 # VPS Radar · VPS 雷达
 
-轻量自托管 VPS 套餐目录、库存监测和 Telegram 订阅服务。Python + SQLite，无需 Redis、Node.js 或运行时浏览器。
+轻量自托管 VPS 套餐目录、库存监测和 Telegram 订阅服务。Python + SQLite，无需 Redis、Node.js 或运行时浏览器。VMRack 直接解析公开 Nuxt 结构化商品数据。
 
 [版本发布](https://github.com/wirelouis/VPS-Rader/releases) · [构建验收](https://github.com/wirelouis/VPS-Rader/actions) · [容器镜像](https://github.com/wirelouis/VPS-Rader/pkgs/container/vps-rader)
 
 ## 当前功能
 
 - StockPing 主源、KunAI 备用源、官方 API 和有界官网补测；支持 SSE、快照及事件补偿。
-- 商品统一为有货、缺货、历史停售三类。当前无有效购买证据时归入缺货，但不计为真实售罄或有效库存观测。
+- 商品统一为有货、缺货两类。历史停售也归入缺货，继续监控已知的有效商品地址。当前无有效购买证据时归入缺货，但不计为真实售罄或有效库存观测。
+- DMIT 保留 15 款特价档案：PID 209 使用 StockPing/KunAI；其他特价款由大鸟库存（Qixi）、VPS叮每 300 秒同步公开页。禁止请求 DMIT 官方库存页；PID 仅用于身份和购买链接。精确匹配且有有效上游观测时间的数据优先；缺少可靠时间的明确库存作为第三方参考，首次仅建立基线，缺货转有货发送标明参考性质的提醒，不能计入有效观测覆盖率。PID 220 暂无可靠来源，保留历史。VMRack 读取商家公开 Nuxt SKU 库存信息，不使用需要登录的订购 API。
 - 重复商品按已核实身份合并，保留历史、关注和旧链接。停售档案可重新恢复。
 - 统一地区、线路、配置、币种、账期及关键词 AND/OR 查询，支持导出当前筛选结果。
 - 网页和 Telegram 单品关注、条件订阅、通知测试、库存和价格历史。
+- Telegram 一次性配对码、Bot 确认与本地二维码连接共用 HttpOnly 会话；默认记住设备（90 天不活动过期），可选 24 小时临时会话，最多 10 台网页设备。账号收藏跨设备同步，访客收藏仅存在当前浏览器，可主动导入。退出网页设备不取消补货订阅。
 - 全站北京时间、库存证据时间、页面同步、真实调度时间分别展示。
 
 当前商家范围由 `data/merchants.json` 生成，见 [SUPPORT.md](SUPPORT.md) 和运行时 `/api/contract`。注册范围不等于有效实时库存覆盖；商家或上游服务可能随时变化。
@@ -42,3 +44,9 @@ docker compose logs -f radar
 普通 PR 执行离线单元测试、编译、性能基准、Docker、桌面及移动端浏览器回归。真实外部库存采集与生产长稳单独验收；不能以 CI 成功代替生产库存证明。
 
 [架构规范](ARCHITECTURE.md) · [API 契约](API.md) · [支持范围](SUPPORT.md) · [运行维护](OPERATIONS.md) · [变更记录](CHANGELOG.md)
+
+### 账户连接与升级
+
+新版本 schema 4 自动备份旧数据库，保留未过期网页会话、订阅与商品档案。旧浏览器 sessionStorage 中仍有效的凭据会在首次成功验证后迁移到 Cookie，旧凭据随后清除；已过期或丢失的连接需要重新配对。长期会话仅在实际前台使用或授权操作时滚动续期。Bot 健康、投递结果和网页会话分别展示。更换为另一个已验证 Bot ID 时，旧会话撤销，历史订阅保留，但需要用户与新 Bot 建立授权后才重新投递。公网配对请使用可信 HTTPS，设置 `RADAR_PUBLIC_URL`；`RADAR_ALLOW_INSECURE_HTTP=1` 仅供可信局域网明确选择，不能用于公开部署。
+
+第三方库存可用性以实时验收为准；站点仅返回目录、无时间戳、请求失败或已过期时不会提升有效库存覆盖率。

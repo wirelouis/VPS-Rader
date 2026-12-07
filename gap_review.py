@@ -1,7 +1,8 @@
 """Conservative repair of orphaned product identities and targeted stock gaps.
 
-No catalogue expansion, synthetic inventory, or notifications from this
-low-frequency supplemental source. Products with fresh aggregate stock are never probed.
+No catalogue expansion or synthetic inventory from this bounded supplemental
+source. Products with fresh aggregate stock are never probed. Verified returns
+to sale can trigger the same deduplicated notification as other sources.
 """
 import json
 import logging
@@ -12,7 +13,7 @@ import time
 import urllib.parse
 from collections import defaultdict
 
-from inventory import Adapter, fresh, env_bool, whmcs_state, reviewed_unlisted_checkout, fetch_error_detail
+from inventory import Adapter, fresh, env_bool, env_int, whmcs_state, reviewed_unlisted_checkout, fetch_error_detail
 from registry import AGGREGATE_STOCK_ONLY, REGISTRY, hosts_for, RETIRED
 from catalog_display import product_specs
 from catalog_quality import region_value
@@ -62,7 +63,7 @@ def compatible(a, b, require_resources=False):
     return True
 
 
-def merge_existing(e, c, origin, target, now, allowed_sources):
+def merge_existing(e, c, origin, target, now, allowed_sources, reviewed_pid=False, reviewed_offer=False):
     """Retain canonical live identity and timestamps; refuse disputed migrations."""
     if origin == target:
         return False
@@ -74,26 +75,29 @@ def merge_existing(e, c, origin, target, now, allowed_sources):
     if not a or not b:
         return False
     a, b = json.loads(a[0]), json.loads(b[0])
-    if not compatible(a, b):
+    if reviewed_offer:
+        from inventory import VMRack
+        reviewed_offer=bool(a.get('merchant')==b.get('merchant')=='vmrack' and VMRack.identity_key(a)==VMRack.identity_key(b))
+    if not compatible(a, b) and not reviewed_offer and not (reviewed_pid and a.get('merchant')==b.get('merchant')=='dmit' and a.get('pid') and a.get('pid')==b.get('pid')):
         return False
     mappings = c.execute('SELECT source,upstream FROM source_ids WHERE product=?', (origin,)).fetchall()
     if any(m['source'] not in allowed_sources or m['source']+':'+m['upstream'] in bindings for m in mappings):
         return False
     # A second live identity in the same upstream must never silently collapse.
     for m in mappings:
-        if m['source'] not in ('catalog', 'official', 'detail', 'whmcs', 'gap') and c.execute(
+        if m['source'] not in ('catalog', 'official', 'detail', 'whmcs', 'gap') and not (reviewed_offer and m['source']=='vmrack') and c.execute(
                 'SELECT 1 FROM source_ids WHERE product=? AND source=? AND upstream<>?',
                 (target, m['source'], m['upstream'])).fetchone():
             return False
     oldobs = c.execute('SELECT * FROM observations WHERE product=?', (origin,)).fetchall()
     for o in oldobs:
         dest = c.execute('SELECT * FROM observations WHERE product=? AND source=?', (target,o['source'])).fetchone()
-        if dest and dest['status'] != o['status']:
+        if dest and dest['status'] != o['status'] and (not reviewed_offer or dest['observed']==o['observed']):
             return False
     quotes = c.execute('SELECT * FROM quotes WHERE product=?', (origin,)).fetchall()
     for q in quotes:
         dest = c.execute('SELECT * FROM quotes WHERE product=? AND source=?', (target,q['source'])).fetchone()
-        if dest and dest['price'] != q['price']:
+        if dest and dest['price'] != q['price'] and (not reviewed_offer or dest['last_seen']==q['last_seen']):
             return False
     for k,v in a.items():
         if k not in ('id','pid','url','name','source','kind','field_evidence') and v and not b.get(k):
@@ -107,12 +111,15 @@ def merge_existing(e, c, origin, target, now, allowed_sources):
     c.execute('UPDATE products SET payload=? WHERE id=?', (json.dumps(b,ensure_ascii=False),target))
     c.execute('INSERT OR IGNORE INTO subs SELECT chat,? FROM subs WHERE product=?',(target,origin))
     c.execute('DELETE FROM subs WHERE product=?',(origin,))
+    if c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='account_favorites'").fetchone():
+        c.execute('INSERT OR IGNORE INTO account_favorites SELECT chat,? FROM account_favorites WHERE product=?',(target,origin))
+        c.execute('DELETE FROM account_favorites WHERE product=?',(origin,))
     c.execute("UPDATE outbox SET sent=1,delivery_state='cancelled',finished_at=? WHERE sent=0 AND event IN (SELECT id FROM events WHERE product=?)",(now,origin))
     c.execute('UPDATE events SET product=? WHERE product=?',(target,origin))
     c.execute('UPDATE price_history SET product=? WHERE product=?',(target,origin))
     for q in quotes:
         dest=c.execute('SELECT * FROM quotes WHERE product=? AND source=?',(target,q['source'])).fetchone()
-        c.execute('INSERT OR REPLACE INTO quotes VALUES(?,?,?,?,?)',(target,q['source'],q['price'],min(q['first_seen'],dest['first_seen']) if dest else q['first_seen'],max(q['last_seen'],dest['last_seen']) if dest else q['last_seen']))
+        c.execute('INSERT OR REPLACE INTO quotes VALUES(?,?,?,?,?)',(target,q['source'],dest['price'] if dest and dest['last_seen']>q['last_seen'] else q['price'],min(q['first_seen'],dest['first_seen']) if dest else q['first_seen'],max(q['last_seen'],dest['last_seen']) if dest else q['last_seen']))
     c.execute('DELETE FROM quotes WHERE product=?',(origin,))
     for o in oldobs:
         dest=c.execute('SELECT * FROM observations WHERE product=? AND source=?',(target,o['source'])).fetchone()
@@ -159,9 +166,10 @@ def reconcile_exact_catalogue(e,c,now):
         rows.sort(key=lambda p:(p['id']!=identity,not bool(bound[p['id']]&{'stockping','kunai'}),p['id']))
         target=rows[0]
         for old in rows[1:]:
-            if name_key(old)!=name_key(target) or not compatible(old,target):continue
+            reviewed_pid=bool(old.get('merchant')==target.get('merchant')=='dmit' and str(old.get('pid'))==str(target.get('pid'))=='209' and {name_key(old),name_key(target)}<={'hkgebweev2','hkgas3ebwee','hkg.eb.weev2','hkg.as3.eb.wee'})
+            if not reviewed_pid and (name_key(old)!=name_key(target) or not compatible(old,target)):continue
             # Two independent upstream SKU IDs from the same source remain distinct.
-            if merge_existing(e,c,old['id'],target['id'],now,set(bound[old['id']])):
+            if merge_existing(e,c,old['id'],target['id'],now,set(bound[old['id']]),reviewed_pid=reviewed_pid):
                 merged+=1
     return merged
 
@@ -231,18 +239,18 @@ class GapReview(Adapter):
         self.merchant=merchant
         self.health_name='gap.merchant.'+merchant
         self.hosts=hosts_for(merchant)
-        self.last={};self.detail_next=set()
+        self.last={};self.detail_next=set();self.backlog=False
     def loop(self):
         while not self.e.stop.is_set():
             self.begin_cycle(self.health_name)
             try:
                 count,detail=self.snapshot()
                 result='ok' if count else 'standby';self.e.health(self.health_name,result,detail)
-                delay=self.interval
+                delay=env_int('DISCOVERY_GAP') if self.backlog else self.interval
             except Exception as ex:
                 self.e.health(self.health_name,'error',fetch_error_detail(ex))
                 result='error';delay=max(self.interval,getattr(ex,'retry',0))
-            self.finish_cycle(result,delay if result=='error' else None,self.health_name)
+            self.finish_cycle(result,delay if result=='error' or self.backlog else None,self.health_name)
     def candidates(self):
         from discovery import product_link
         now=int(time.time())
@@ -250,16 +258,18 @@ class GapReview(Adapter):
             enabled=[s for s in ('stockping','kunai') if env_bool(s.upper()+'_ENABLED',True)]
             # A source outage must not fan out direct requests to all merchants.
             if not enabled:return []
-            def healthy(key):
-                h=c.execute('SELECT status,last_success FROM source_health WHERE name=?',(key,)).fetchone()
-                return h and h['status']=='ok' and now-h['last_success']<=max(180,self.e.ttl)
             # An unhealthy aggregate must not block bounded official fallback.
             bound={r[0] for r in c.execute("SELECT DISTINCT product FROM observations WHERE source IN ('stockping','kunai') AND status IN ('in','out') AND observed<=? AND observed+ttl>=?",(now+5,now))}
         result=[]
         for p in self.e.products(merchant=self.merchant):
-            if p.get('status')!='archived' and (p['id'] in bound or p.get('inventory_source') not in ('','gap')):continue
+            if p['merchant']=='dmit':continue
+            if p['id'] in bound or p.get('inventory_source') not in ('','gap'):continue
             link=product_link(p.get('url') or '',self.merchant,self.hosts)
-            if not link or link[0]!=p['id']:continue
+            if not link:continue
+            if link[0]!=p['id']:
+                from radar_contract import resolve_alias
+                with self.e.core.db() as c:
+                    if resolve_alias(c,link[0])!=p['id']:continue
             if link[1] and not env_bool('WHMCS_ENABLED',True):continue
             url=link[2]
             if self.merchant=='greencloud' and link[1]:
@@ -268,7 +278,7 @@ class GapReview(Adapter):
             path=urllib.parse.urlsplit(url).path
             if self.merchant=='greencloud' and not link[1] and re.fullmatch(r'/billing/store/[a-zA-Z0-9_-]+/[a-zA-Z0-9_-]+',path):
                 group=urllib.parse.urlunsplit(('https',urllib.parse.urlsplit(url).netloc,path.rsplit('/',1)[0],'',''))
-            if p.get('status')=='archived' or p['id'] in self.detail_next:group=''
+            if p.get('archived_at') or p['id'] in self.detail_next:group=''
             result.append((p,link,url,group))
         return result
     def snapshot(self):
@@ -278,7 +288,8 @@ class GapReview(Adapter):
         groups=defaultdict(list)
         for p,link,url,group in candidates:groups[group or url].append((p,link,url,group))
         now=int(time.time());mono=time.monotonic();valid=0;attempted=0
-        due=sorted((url for url in groups if mono-self.last.get(url,-1e10)>=(rt.ARCHIVE_INTERVAL_S if all(x[0].get('status')=='archived' for x in groups[url]) else self.interval)),key=lambda u:self.last.get(u,-1e10))
+        due=sorted((url for url in groups if mono-self.last.get(url,-1e10)>=self.interval),key=lambda u:self.last.get(u,-1e10))
+        self.backlog=len(due)>BATCH
         for request in due[:BATCH]:
             if self.e.stop.is_set():break
             self.last[request]=time.monotonic();attempted+=1
@@ -308,7 +319,7 @@ class GapReview(Adapter):
                         state=detail_state(html,final,self.merchant,link[0],self.hosts,url,p.get('name'))
                     unlisted=self.merchant=='bwh' and state=='unknown' and reviewed_unlisted_checkout(p,html,final,url)
                     with self.e.core.db(write=True) as c:
-                        if not c.execute('SELECT 1 FROM products WHERE id=?',(p['id'],)).fetchone() or (p.get('status')!='archived' and c.execute("SELECT 1 FROM observations WHERE product=? AND source IN ('stockping','kunai') AND status IN ('in','out') AND observed<=? AND observed+ttl>=?",(p['id'],now+5,now)).fetchone()):continue
+                        if not c.execute('SELECT 1 FROM products WHERE id=?',(p['id'],)).fetchone() or (c.execute("SELECT 1 FROM observations WHERE product=? AND source IN ('stockping','kunai') AND status IN ('in','out') AND observed<=? AND observed+ttl>=?",(p['id'],now+5,now)).fetchone()):continue
                         if unlisted:
                             from inventory import alternate_model,matching_review
                             peers=[json.loads(r[0]) for r in c.execute("SELECT payload FROM products WHERE json_extract(payload,'$.merchant')=? AND id<>?",(self.merchant,p['id']))]
@@ -317,7 +328,7 @@ class GapReview(Adapter):
                                 self.e.archive_product(c,p['id'],'reviewed_unlisted',url,now)
                         elif state in ('in','out'):
                             self.detail_next.discard(p['id'])
-                            self.e.ingest(c,self.name,p,p['id'],state,ts,now,ttl=TTL,notify=False)
+                            self.e.ingest(c,self.name,p,p['id'],state,ts,now,ttl=TTL,notify=True)
                             valid+=1
                         else:self.e.check_product(c,p['id'],self.name,'no_explicit_stock_signal',now,ts)
             except Exception as ex:
@@ -330,4 +341,4 @@ class GapReview(Adapter):
                 if getattr(ex,'retry',0):raise
                 LOG.warning('gap %s: %s',self.merchant,type(ex).__name__)
         active=sum(p.get('inventory_source')=='gap' for p,_,_,_ in candidates)
-        return valid or active,f'{valid} 本轮明确库存；{len(candidates)} 个聚合源未绑定商品；{attempted}/{len(groups)} 个页面；低频补测，不发送即时通知'
+        return valid or active,f'{valid} 本轮明确库存；{len(candidates)} 个聚合源未绑定商品；{attempted}/{len(groups)} 个页面；定向补测'

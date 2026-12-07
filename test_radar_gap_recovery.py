@@ -66,15 +66,10 @@ class GapRecoveryTests(unittest.TestCase):
         self.assertEqual(category_url(u,'SINGAPORE',{'account.lightlayer.net'}),u)
         self.assertEqual(category_url('https://account.lightlayer.net/index.php?%2Fcart%2Fgpu%2F=','GPU SERVER',{'account.lightlayer.net'}),'')
 
-    def test_vmrack_public_card(self):
+    def test_vmrack_html_labels_without_sku_graph_are_not_evidence(self):
         from inventory import VMRack
-        html='<article><h3>L3.VPS.2C2G.Base</h3><p>$13.99/月</p><p>洛杉矶</p><p>2 vCPU</p><p>2GB 内存</p><p>40GB 系统盘</p><p>500Mbps</p><p>1500GB/月</p><button>已售罄</button></article>'
         worker=VMRack.__new__(VMRack)
-        rows=worker.parse(html)
-        self.assertEqual(len(rows),1)
-        self.assertEqual(rows[0][2],'out')
-        self.assertEqual(product_specs(rows[0][0])['disk_gb'],40)
-        self.assertEqual(worker.parse(html.replace('已售罄','立即购买'))[0][2],'in')
+        with self.assertRaises(ValueError):worker.parse('<article><h3>L3.VPS.2C2G.Base</h3><button>已售罄</button></article>')
 
     def test_retired_merchants_removed_from_active_scope(self):
         import registry
@@ -105,8 +100,8 @@ class GapRecoveryTests(unittest.TestCase):
         # A backward wall-clock jump cannot make a future snapshot valid.
         with patch('dashboard_cache.time.time',return_value=now-rt.FUTURE_TOLERANCE_S-1), patch('dashboard_cache.time.monotonic',return_value=101):
             self.assertIsNone(cache.get())
-        rows=[{'id':'old','status':'archived','kind':'historical'},{'id':'new','status':'out','kind':'regular'}]
+        rows=[{'id':'old','status':'out','kind':'historical','archived_at':100},{'id':'new','status':'out','kind':'regular'}]
         gaps=product_gaps(rows)
-        self.assertEqual((gaps['classified_total'],gaps['fallback_out_total'],gaps['archived_total'],gaps['missing_specs_total']),(2,1,1,2))
+        self.assertEqual((gaps['classified_total'],gaps['fallback_out_total'],gaps['archived_total'],gaps['missing_specs_total']),(2,2,1,2))
 
 if __name__=='__main__':unittest.main()

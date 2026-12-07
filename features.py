@@ -135,7 +135,7 @@ def current_quote(c,key,now,source=None):
 
 def alert_quote(c,key,now,source):
     # Match alerts against the same quote displayed in the sent message.
-    if source in ('ppflight','ovh','vmrack','official','detail','whmcs','custom'):
+    if source in ('ppflight','ovh','vmrack','official','detail','whmcs','gap','custom'):
         return current_quote(c,key,now,source)
     if not source:return None
     row=c.execute('SELECT * FROM quotes WHERE product=? AND source=? AND last_seen>=? AND last_seen<=?',(key,source,now-rt.PRICE_TTL_S,now+rt.FUTURE_TOLERANCE_S)).fetchone()
@@ -162,5 +162,6 @@ def add_rule(c,chat,rule):
     return c.execute('INSERT INTO rules(chat,filters,created) VALUES(?,?,?)',(chat,encoded,int(time.time()))).lastrowid
 
 def history(c,key):
-    return {'stock':[dict(r) for r in c.execute('SELECT kind,ts,source FROM events WHERE product=? ORDER BY id DESC LIMIT 100',(key,))],
-            'prices':[dict(r) for r in c.execute('SELECT source,price,seen FROM price_history WHERE product=? ORDER BY id DESC LIMIT 100',(key,))]}
+    return {'stock':[dict(r) for r in c.execute("SELECT kind,ts,source FROM events WHERE product=? AND kind IN ('restock','soldout','reference_restock') ORDER BY id DESC LIMIT 100",(key,))],
+            'prices':[dict(r) for r in c.execute('SELECT source,price,seen FROM price_history WHERE product=? ORDER BY id DESC LIMIT 100',(key,))],
+            'sales_lifecycle':[dict(r) for r in c.execute('SELECT kind,ts,reason,evidence FROM sales_lifecycle_history WHERE product=? ORDER BY ts DESC,kind LIMIT 100',(key,))]}

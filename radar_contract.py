@@ -11,8 +11,8 @@ import radar_config as policy
 import radar_time as rt
 import registry
 
-VERSION=1
-STOCK_LABELS={'in':'有货','out':'缺货','archived':'历史停售'}
+VERSION=2
+STOCK_LABELS={'in':'有货','out':'缺货'}
 KIND_LABELS={'special':'特价','historical':'历史款','regular':'常规','unclassified':'未分类'}
 CYCLE_MONTHS={'month':1,'quarter':3,'halfyear':6,'year':12}
 CYCLE_LABELS={'month':'月付','quarter':'季付','halfyear':'半年付','year':'年付'}
@@ -23,6 +23,7 @@ RULE_LABELS={'merchant':'商家','region':'地区','route':'线路','kind':'套�
              'min_disk':'硬盘至少（兼容 GB）','min_traffic':'流量至少（兼容 GB）','min_bandwidth':'带宽至少（Mbps）'}
 HEALTH_LABELS={'ok':'正常','error':'异常','disabled':'停用','starting':'连接中','standby':'待机','stale':'过期'}
 MODULE_LABELS={'snapshot':'库存快照','stream':'实时事件流','events':'事件补偿','details':'商品详情'}
+OPERATION_LABELS={'ok':'正常','degraded':'部分异常','error':'异常','starting':'连接中','idle':'未运行','disabled':'停用'}
 COVERAGE_LABELS={'live':'有效观测','low_frequency':'低频','catalogued':'仅目录','pending':'未接入','error':'异常','starting':'连接中','disabled':'停用'}
 REASON_LABELS={'identity_conflict':'商品身份冲突','offline':'上游离线','health_stale':'上游过期',
     'stale':'库存过期','future':'时间偏差','missing_time':'缺少时间','health_unknown':'上游状态未知',
@@ -32,7 +33,7 @@ REASON_LABELS={'identity_conflict':'商品身份冲突','offline':'上游离线'
     'missing_observation_time':'缺少观测时间','future_observation':'观测时间异常',
     'conflicting_same_timestamp':'同时间戳库存冲突','missing_from_complete_snapshot':'完整快照未收录',
     'awaiting_confirmation':'防误报二次观测','merchant_disabled':'商家停用',
-    'confirmed_unlisted':'已核实下架','sales_unavailable':'暂停销售','check_failed':'采集失败'}
+    'confirmed_unlisted':'已核实下架','sales_unavailable':'暂停销售','check_failed':'采集失败','reference_stock':'第三方参考库存'}
 TIME_BASIS_LABELS={'product_observation':'商品级观测','merchant_observation':'商家级观测',
     'direct_check':'直连检查','source_snapshot':'上游快照','upstream_event':'上游事件',
     'legacy_unspecified':'旧记录（未注明依据）'}
@@ -53,20 +54,32 @@ def resolve_alias(c,key):
 def observation_rank(o):
     return policy.PRIORITY.get(o['source'],0),o['observed'],o['source']
 
-def valid_observations(rows,now):
-    return sorted((o for o in rows if (o['status'] in ('in','out') or
-        o['source']=='ppflight' and o['status']=='unknown') and rt.fresh(o['observed'],now,o['ttl'])),
-        key=observation_rank,reverse=True)
+def valid_observations(rows,now,newest=False):
+    fresh_rows=[o for o in rows if (o['status'] in ('in','out') or
+        o['source']=='ppflight' and o['status']=='unknown') and rt.fresh(o['observed'],now,o['ttl'])]
+    # Specialized DMIT evidence can compete on observation time; the normal
+    # primary/backup aggregate priority remains unchanged when it is absent.
+    newest=bool(newest and any(o['source'] in policy.DMIT_SPECIAL_SOURCES for o in fresh_rows))
+    valid=sorted(fresh_rows,key=(lambda o:(o['observed'],*observation_rank(o))) if newest else observation_rank,reverse=True)
+    if newest and valid:
+        # Conflicting evidence at the newest identical observation time is not
+        # proof of availability. Never fall through to an older positive.
+        latest=valid[0]['observed']
+        if len({o['status'] for o in valid if o['observed']==latest})>1:return []
+        # Older observations are not allowed to resurrect a newer known out.
+        return [o for o in valid if o['status']==valid[0]['status']]
+    return valid
 
 def classify(winner,archived=False):
-    verified=bool(not archived and winner and winner['status'] in ('in','out'))
-    return ('archived' if archived else 'in' if verified and winner['status']=='in' else 'out',verified)
+    # Lifecycle is evidence provenance, not a third stock classification.
+    verified=bool(winner and winner['status'] in ('in','out'))
+    return ('in' if verified and winner['status']=='in' else 'out',verified)
 
 def verified(p):
     return p.get('status') in ('in','out') and bool(p.get('stock_verified',p.get('inventory_state')=='fresh'))
 
 def stock_counts(rows):
-    counts={'total':0,'in':0,'out':0,'archived':0,'verified':0,'fast':0,'slow':0,'fallback_out':0}
+    counts={'total':0,'in':0,'out':0,'verified':0,'fast':0,'slow':0,'fallback_out':0}
     for p in rows:
         state=p.get('status')
         if state not in STOCK_LABELS:
@@ -91,7 +104,7 @@ def query_projection(p,display):
     region=' '.join(str(v) for v in (p.get('region'),p.get('region_raw'),country,
              display.get('location'),code,*loc) if v)
     route=' '.join(display.get('route_labels',[]))
-    raw=[p.get(k) for k in ('id','merchant','name','specs','traffic','route','route_raw','category')]
+    raw=[p.get(k) for k in ('id','merchant','name','specs','traffic','route','route_raw','category')]+list(p.get('name_aliases') or [])
     return {'search_text':fold(' '.join(str(v) for v in (*raw,merchant.get('name'),merchant.get('display_name'),
                  *aliases,display.get('name'),region,route,*display.get('route_keys',[])) if v)),
             'region_search':fold(region),'route_search':fold(route)}
@@ -165,7 +178,7 @@ def public_contract():
     return {'version':VERSION,'stock_labels':STOCK_LABELS,'kind_labels':KIND_LABELS,
             'cycle_months':CYCLE_MONTHS,'cycle_labels':CYCLE_LABELS,'resource_fields':RESOURCE_FIELDS,
             'rule_labels':RULE_LABELS,'health_labels':HEALTH_LABELS,'module_labels':MODULE_LABELS,
-            'coverage_labels':COVERAGE_LABELS,'reason_labels':REASON_LABELS,
+            'coverage_labels':COVERAGE_LABELS,'operation_labels':OPERATION_LABELS,'reason_labels':REASON_LABELS,
             'time_basis_labels':TIME_BASIS_LABELS,'sources':policy.public_sources(),
             'merchants':registry.public_merchants(),'countries':countries,'europe':sorted(cd.EUROPE),
             'region_aliases':region_dictionary(),'route_aliases':cd.ROUTE_ALIASES,

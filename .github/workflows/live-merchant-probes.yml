@@ -36,7 +36,7 @@ jobs:
           python-version: '3.12'
       - name: Read documented hourly API and report coverage counts
         run: python tools/probe-supplement-coverage.py
-  rendered-vmrack:
+  nuxt-vmrack:
     runs-on: ubuntu-latest
     timeout-minutes: 4
     steps:
@@ -44,10 +44,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: pip install playwright
-      - run: python -m playwright install --with-deps chromium
-      - name: Read only the visible public VMRack product page
-        run: python tools/probe-vmrack-rendered.py
+      - name: Read public VMRack Nuxt SKU catalogue
+        run: python tools/probe-vmrack-nuxt.py
 
   spacevps:
     runs-on: ubuntu-latest

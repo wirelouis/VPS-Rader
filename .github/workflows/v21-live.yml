@@ -1,0 +1,56 @@
+name: V2.1 live inventory acceptance
+on:
+  pull_request:
+    paths:
+      - 'inventory.py'
+      - 'dmit_special.py'
+      - 'vmrack_nuxt.py'
+      - 'data/seed.json'
+      - 'data/official-seed.json'
+      - 'data/archive-extra.json'
+      - 'radar_config.py'
+      - 'radar_contract.py'
+      - 'tools/probe-*'
+      - '.github/workflows/v21-live.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  dmit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Probe third-party DMIT special sources
+        run: |
+          mkdir -p verification
+          set -o pipefail
+          python tools/probe-dmit-pids.py | tee verification/dmit-pids.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dmit-live-evidence
+          path: verification/dmit-pids.json
+          if-no-files-found: ignore
+  vmrack:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Probe public Nuxt SKU catalogue
+        run: |
+          mkdir -p verification
+          set -o pipefail
+          python tools/probe-vmrack-nuxt.py | tee verification/vmrack-nuxt.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: vmrack-live-evidence
+          path: verification/vmrack-nuxt.json
+          if-no-files-found: ignore

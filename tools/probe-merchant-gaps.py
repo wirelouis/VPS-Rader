@@ -21,9 +21,9 @@ def main():
             try:details.append({'source':worker.name,'result':worker.snapshot()})
             except Exception as ex:errors.append({'source':worker.name,'error':f'{type(ex).__name__}: {ex}'})
             rows=[x for x in e.products() if x['merchant']==a.merchant]
-            if any(x['status'] in ('in','out') for x in rows):break
+            if any(x.get('stock_verified') for x in rows):break
         rows=[x for x in e.products() if x['merchant']==a.merchant]
-        observed=[{'id':r['id'],'name':r.get('name'),'state':r['status'],'source':r['inventory_source']} for r in rows if r['status'] in ('in','out')]
+        observed=[{'id':r['id'],'name':r.get('name'),'state':r['status'],'source':r['inventory_source']} for r in rows if r.get('stock_verified')]
         result={'merchant':a.merchant,'products':len(rows),'verified_stock':len(observed),'observations':observed,'details':details,'errors':errors,'product_gaps':app.product_gaps(rows)}
     if a.report:a.report.parent.mkdir(parents=True,exist_ok=True);a.report.write_text(json.dumps(result,ensure_ascii=False,indent=2)+'\n')
     print(json.dumps({k:v for k,v in result.items() if k not in ('product_gaps','observations')},ensure_ascii=False),flush=True)

@@ -399,3 +399,36 @@ a:focus-visible, summary:focus-visible, [tabindex]:focus-visible {
   .filter-sidebar .budget-fields { grid-column: 1/-1; }
   .catalog-main[data-view=table] tr { min-height: 58px; }
 }
+
+/* Merchant inventory counts and source health use distinct layout blocks. */
+.merchant-summary{font-weight:400;color:var(--muted);font-size:12px}
+.merchant-overview,.merchant-detail-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:12px 0}
+.merchant-detail-stats{grid-template-columns:repeat(4,minmax(0,1fr))}
+.merchant-overview>div,.merchant-detail-stats>div{display:flex;flex-direction:column;gap:5px;border:1px solid var(--border);border-radius:9px;padding:11px;min-width:0}
+.merchant-overview small,.merchant-detail-stats small,.cell-secondary{display:block;color:var(--muted);font-size:11px;line-height:1.5}
+.merchant-overview strong,.merchant-detail-stats strong,.merchant-num,.merchant-coverage-value{font-variant-numeric:tabular-nums}
+.merchant-overview strong{font-size:20px}
+.coverage-table td,.coverage-table th{vertical-align:middle}
+.coverage-table td.merchant-num{text-align:right;font-weight:600;white-space:nowrap}
+.coverage-table td.merchant-in{color:var(--green)}
+.merchant-coverage-value{display:flex;align-items:baseline;gap:8px;white-space:nowrap;justify-content:space-between}
+.merchant-coverage-value small,.merchant-sources small,.merchant-sources time{display:block;line-height:1.45;color:var(--muted);font-size:11px}
+.merchant-coverage-value small{font-weight:400}
+.coverage-progress{height:4px;background:var(--border);border-radius:9px;margin-top:6px;overflow:hidden}
+.coverage-progress>span{display:block;height:100%;background:var(--green);border-radius:9px}
+.merchant-sources{max-width:210px;line-height:1.6;overflow-wrap:anywhere}
+.merchant-actions{white-space:nowrap}
+@media(max-width:760px){
+.coverage-table{overflow:visible}
+.coverage-table table{display:block;width:100%;min-width:0}
+.coverage-table thead{display:none}
+.coverage-table tbody{display:grid;gap:10px}
+.coverage-table tbody tr{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;border:1px solid var(--border);border-radius:10px;padding:12px;min-width:0}
+.coverage-table tbody td{display:block;min-width:0;padding:0;border:0;font-size:12px}
+.coverage-table td.merchant-brand{grid-column:1/3}
+.coverage-table td.merchant-operation{text-align:right;align-self:center}
+.coverage-table td.merchant-num{text-align:left;font-size:18px;line-height:1.3}
+.coverage-table td.merchant-num::before,.coverage-table td.merchant-cover::before{content:attr(data-label);display:block;color:var(--muted);font-size:11px;font-weight:400;margin-bottom:3px}
+.coverage-table td.merchant-cover,.coverage-table td.merchant-sources{grid-column:1/-1;max-width:none}
+.coverage-table td.merchant-actions{grid-column:1/-1;display:flex;justify-content:flex-end;gap:8px}
+}

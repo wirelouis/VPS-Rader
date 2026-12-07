@@ -243,7 +243,7 @@
     "adapter": "whmcs",
     "evidence": "official_page_reference",
     "live_verified": false,
-    "note": "Current official product and pricing pages; reference prices and ambiguous model names are not live PID stock.",
+    "note": "StockPing/KunAI for regular plans and PID 209; Qixi and VPSding public HTML for the 13 reviewed special PIDs (minimum 300 seconds). Untimed stock references are labeled separately and only a subsequent explicit restock transition may notify. PID 220 remains historical; no official inventory requests.",
     "retired": false,
     "aliases": [],
     "link_hosts": [
@@ -752,8 +752,8 @@
     "name": "VMRack",
     "aggregate": false,
     "pages": [
-      "https://www.vmrack.net/zh-CN/pricing",
-      "https://www.vmrack.net/zh-CN/vps"
+      "https://www.vmrack.net/pricing",
+      "https://www.vmrack.net/zh-CN/pricing"
     ],
     "hosts": [
       "vmrack.net",
@@ -762,7 +762,7 @@
     "adapter": "vmrack",
     "evidence": "official_page_reference",
     "live_verified": false,
-    "note": "Public table or VPS product card, explicit stock badges only. Browser-rendered content may require optional local renderer.",
+    "note": "Public Nuxt pricing SKU data; exact IDs and HTTP cache-aware stock. No runtime browser.",
     "retired": false,
     "aliases": [],
     "link_hosts": [

@@ -29,8 +29,8 @@ function matches(rule,p){
   return true;
 }
 function state(p){return Object.hasOwn(C.stock_labels,p.status)?p.status:'out'}
-function count(rows){const x={total:0,in:0,out:0,archived:0,verified:0,fast:0,slow:0,fallback_out:0};
-for(const p of rows){const s=state(p);x.total++;x[s]++;if(p.stock_verified&&s!=='archived'){x.verified++;x[C.sources[p.inventory_source]?.cadence==='slow'?'slow':'fast']++}else if(s==='out')x.fallback_out++}
+function count(rows){const x={total:0,in:0,out:0,verified:0,fast:0,slow:0,fallback_out:0};
+for(const p of rows){const s=state(p);x.total++;x[s]++;if(p.stock_verified){x.verified++;x[C.sources[p.inventory_source]?.cadence==='slow'?'slow':'fast']++}else if(s==='out')x.fallback_out++}
 x.active=x.in+x.out;x.coverage=x.active?x.verified/x.active:null;return x}
 root.RadarQuery=Object.freeze({fold,region,route,matches,state,count});
 })(globalThis);

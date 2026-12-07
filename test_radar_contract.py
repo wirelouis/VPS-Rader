@@ -34,7 +34,7 @@ class ContractTests(unittest.TestCase):
         with patch.dict(os.environ,{'STOCKPING_ENABLED':'bad'}):
             with self.assertRaises(ValueError):policy.env_bool('STOCKPING_ENABLED')
         public=contract.public_contract()
-        self.assertEqual(public['stock_labels'],{'in':'有货','out':'缺货','archived':'历史停售'})
+        self.assertEqual(public['stock_labels'],{'in':'有货','out':'缺货'})
         self.assertNotIn('TG_BOT_TOKEN',json.dumps(public))
         self.assertEqual(public['sources']['gap']['cadence'],'slow')
 
@@ -62,10 +62,10 @@ class ContractTests(unittest.TestCase):
     def test_stock_partition(self):
         rows=[dict(status='in',stock_verified=True,inventory_source='stockping'),
               dict(status='out',stock_verified=True,inventory_source='gap'),
-              dict(status='out',stock_verified=False),dict(status='archived',stock_verified=False)]
+              dict(status='out',stock_verified=False),dict(status='out',stock_verified=False,archived_at=100)]
         s=contract.stock_counts(rows)
-        self.assertEqual((s['total'],s['in'],s['out'],s['archived'],s['verified'],s['fast'],s['slow'],s['fallback_out']),(4,1,2,1,2,1,1,1))
-        self.assertAlmostEqual(s['coverage'],2/3)
+        self.assertEqual((s['total'],s['in'],s['out'],s['verified'],s['fast'],s['slow'],s['fallback_out']),(4,1,3,2,1,1,2))
+        self.assertAlmostEqual(s['coverage'],2/4)
 
     def test_metadata_replay_does_not_change_provenance(self):
         payload={'name':'A','spec_structured':{'cpu':2}}
@@ -86,7 +86,7 @@ class MigrationTests(unittest.TestCase):
                 self.assertEqual(c.execute('PRAGMA user_version').fetchone()[0],0)
                 self.assertEqual(c.execute('SELECT count(*) FROM products').fetchone()[0],1)
                 self.assertFalse(c.execute("SELECT 1 FROM sqlite_master WHERE name='observations'").fetchone())
-            self.assertTrue(Path(app.DB+'.before-schema-1.bak').is_file())
+            self.assertTrue(Path(app.DB+'.before-schema-4.bak').is_file())
             app.init()
             with app.db() as c:
                 self.assertEqual(c.execute('PRAGMA user_version').fetchone()[0],radar_db.SCHEMA_VERSION)

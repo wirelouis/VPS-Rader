@@ -37,7 +37,7 @@ class PublicBotTests(unittest.TestCase):
             app.handle(self.callback(cid,'link:'+d['request']))
         status,result,h=self.status(c,d);self.assertEqual(status,200);self.assertEqual(result['state'],'connected')
         self.assertNotIn('token',result);self.assertIn('HttpOnly',h['Set-Cookie']);self.assertIn('SameSite=Lax',h['Set-Cookie'])
-        self.assertEqual(self.status(c,d)[1]['state'],'expired')
+        self.assertEqual(self.status(c,d)[1]['state'],'connected') # safe retry of same approved request
         return d
     def test_two_users_and_replay(self):
         a,b=self.client(),self.client()
@@ -74,3 +74,33 @@ class PublicBotTests(unittest.TestCase):
         self.assertFalse(features.match(rule,dict(p,specs='1C1G20GB')))
         self.assertFalse(features.match(rule,dict(p,name='LIFT S3')))
         self.assertFalse(features.match(rule,dict(p,specs='')))
+
+    def test_remember_devices_and_favorites(self):
+        a,b,other=self.client(),self.client(),self.client()
+        self.connect(a,42);self.connect(b,42);self.connect(other,43)
+        status,d,_=self.post(a,'/api/subscriptions',{'action':'session'})
+        self.assertEqual((status,d['state'],d['remember']),(200,'connected',True))
+        self.assertGreater(d['expires_at'],int(time.time())+89*86400)
+        self.assertEqual(self.post(a,'/api/subscriptions',{'action':'favorite','product':'dmit:186'})[1]['favorites'],['dmit:186'])
+        self.assertEqual(self.post(b,'/api/subscriptions',{'action':'list'})[1]['favorites'],['dmit:186'])
+        self.assertEqual(self.post(other,'/api/subscriptions',{'action':'list'})[1]['favorites'],[])
+        devices=self.post(a,'/api/subscriptions',{'action':'devices'})[1]['devices']
+        self.assertEqual(len(devices),2)
+        target=next(x for x in devices if not x['current'])['id']
+        self.assertEqual(self.post(other,'/api/subscriptions',{'action':'revoke_device','id':target})[0],400)
+        self.assertEqual(self.post(a,'/api/subscriptions',{'action':'revoke_device','id':target})[0],200)
+        self.assertEqual(self.post(b,'/api/subscriptions',{'action':'list'})[0],401)
+        self.assertEqual(self.post(a,'/api/subscriptions',{'action':'logout_all'})[0],200)
+        self.assertEqual(self.post(a,'/api/subscriptions',{'action':'list'})[0],401)
+        self.assertEqual(self.post(other,'/api/subscriptions',{'action':'list'})[0],200)
+    def test_temporary_cookie_and_retry_revocation(self):
+        a=self.client()
+        status,d,_=self.post(a,'/api/connect',{'action':'create','remember':False})
+        self.assertEqual(status,200)
+        with app.db(write=True) as c:self.assertTrue(bot_link.approve(c,d['request'],42))
+        status,result,h=self.status(a,d)
+        self.assertEqual(result['expires_in'],86400)
+        self.assertNotIn('Max-Age',h['Set-Cookie'])
+        self.assertEqual(self.status(a,d)[1]['state'],'connected')
+        self.post(a,'/api/subscriptions',{'action':'logout'})
+        self.assertEqual(self.status(a,d)[1]['state'],'expired')

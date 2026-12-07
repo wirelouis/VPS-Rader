@@ -1,5 +1,6 @@
 """Private Telegram-linked web sessions. Tokens are never put in a URL or persisted in plaintext."""
 import hashlib
+import hmac
 import json
 import re
 import secrets
@@ -10,7 +11,10 @@ import features
 from registry import RETIRED
 
 PAIR_TTL = 300
-SESSION_TTL = 86400
+SESSION_TTL = 90*86400
+TEMP_TTL = 86400
+DEVICE_LIMIT = 10
+TOUCH_INTERVAL = 3600
 TOKEN_RE = re.compile(r'[A-Za-z0-9_-]{32,64}\Z')
 
 
@@ -21,7 +25,16 @@ def init(c):
     CREATE TABLE IF NOT EXISTS web_sessions(hash TEXT PRIMARY KEY, chat INTEGER NOT NULL, expires INTEGER NOT NULL);
     CREATE INDEX IF NOT EXISTS web_sessions_chat ON web_sessions(chat);
     CREATE TABLE IF NOT EXISTS web_test_cooldown(chat INTEGER PRIMARY KEY, last_sent INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS web_session_meta(hash TEXT PRIMARY KEY REFERENCES web_sessions(hash), device TEXT NOT NULL UNIQUE, label TEXT NOT NULL, created INTEGER NOT NULL, used INTEGER NOT NULL, remember INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS web_pair_claims(hash TEXT PRIMARY KEY, proof_hash TEXT NOT NULL, session_hash TEXT NOT NULL, expires INTEGER NOT NULL, chat INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS account_favorites(chat INTEGER NOT NULL, product TEXT NOT NULL, PRIMARY KEY(chat,product));
+    CREATE TABLE IF NOT EXISTS telegram_reauth(chat INTEGER PRIMARY KEY);
+    CREATE TABLE IF NOT EXISTS telegram_delivery(chat INTEGER PRIMARY KEY, state TEXT NOT NULL, checked INTEGER NOT NULL);
     ''')
+    now=int(time.time())
+    for row in c.execute('SELECT hash,expires FROM web_sessions WHERE expires>? AND hash NOT IN (SELECT hash FROM web_session_meta)',(now,)).fetchall():
+        c.execute('INSERT INTO web_session_meta VALUES(?,?,?,?,?,?)',(row['hash'],secrets.token_hex(12),'旧版浏览器',now,now-TOUCH_INTERVAL,1))
+    cleanup(c,now)
     cols = {r['name'] for r in c.execute('PRAGMA table_info(rules)')}
     if 'enabled' not in cols:
         c.execute('ALTER TABLE rules ADD COLUMN enabled INTEGER NOT NULL DEFAULT 1')
@@ -44,33 +57,135 @@ def create_pair(c, chat, now=None):
     return code
 
 
-def exchange(c, code, now=None):
-    now = int(time.time()) if now is None else now
-    if not valid(code):
-        return None
+def cleanup(c,now):
+    c.execute('DELETE FROM web_sessions WHERE expires<=?',(now,))
+    c.execute('DELETE FROM web_session_meta WHERE hash NOT IN (SELECT hash FROM web_sessions)')
+    c.execute('DELETE FROM web_pair_claims WHERE expires<=? OR session_hash NOT IN (SELECT hash FROM web_sessions)',(now,))
+
+def device_label(ua):
+    text=str(ua or '')[:500]
+    osname=next((n for needle,n in [('Android','Android'),('iPhone','iOS'),('iPad','iPadOS'),('Windows','Windows'),('Macintosh','macOS'),('Linux','Linux')] if needle in text),'未知设备')
+    browser=next((n for needle,n in [('Edg/','Edge'),('EdgiOS','Edge'),('OPR/','Opera'),('Firefox','Firefox'),('FxiOS','Firefox'),('CriOS','Chrome'),('Chrome','Chrome'),('Safari','Safari')] if needle in text),'浏览器')
+    return osname+' · '+browser
+
+def recovery_token(proof,kind,key):
+    return hmac.new(proof.encode('ascii'),('radar-session-v2:'+kind+':'+key).encode('ascii'),hashlib.sha256).hexdigest()
+
+def session_info(c,token,now=None):
+    if not valid(token):return None
+    now=int(time.time()) if now is None else now
+    row=c.execute('SELECT s.*,m.device,m.label,m.created,m.used,m.remember FROM web_sessions s LEFT JOIN web_session_meta m ON m.hash=s.hash WHERE s.hash=? AND s.expires>?',(digest(token),now)).fetchone()
+    return dict(row) if row else None
+
+def issue_session(c,chat,remember=True,label='浏览器',now=None,token=None,replace_hash=None):
+    now=int(time.time()) if now is None else now
+    cleanup(c,now)
+    current=c.execute('SELECT chat FROM web_sessions WHERE hash=?',(replace_hash,)).fetchone() if replace_hash else None
+    count=c.execute('SELECT COUNT(*) FROM web_sessions WHERE chat=?',(chat,)).fetchone()[0]
+    if count-int(bool(current and current['chat']==chat))>=DEVICE_LIMIT:return {'state':'limit'}
+    token=token or secrets.token_urlsafe(32)
+    if current:
+        c.execute('DELETE FROM web_sessions WHERE hash=?',(replace_hash,))
+        c.execute('DELETE FROM web_session_meta WHERE hash=?',(replace_hash,))
+    expires=now+(SESSION_TTL if remember else TEMP_TTL)
+    key=digest(token)
+    c.execute('INSERT INTO web_sessions VALUES(?,?,?)',(key,chat,expires))
+    c.execute('INSERT INTO web_session_meta VALUES(?,?,?,?,?,?)',(key,secrets.token_hex(12),label,now,now,int(remember)))
+    return {'state':'connected','token':token,'expires_in':expires-now,'remember':bool(remember)}
+
+def renew(c,token,now=None,force_cookie=False):
+    now=int(time.time()) if now is None else now
+    row=session_info(c,token,now)
+    if not row:return None
+    remember=bool(row['remember'] if row['remember'] is not None else 1)
+    if row['used'] is None:
+        c.execute('INSERT OR IGNORE INTO web_session_meta VALUES(?,?,?,?,?,?)',(row['hash'],secrets.token_hex(12),'旧版浏览器',now,now-TOUCH_INTERVAL,1))
+    if now-(row['used'] or 0)>=TOUCH_INTERVAL:
+        expires=now+SESSION_TTL if remember else row['expires']
+        c.execute('UPDATE web_sessions SET expires=? WHERE hash=?',(expires,row['hash']))
+        c.execute('UPDATE web_session_meta SET used=? WHERE hash=?',(now,row['hash']))
+        return {'token':token,'remember':remember,'expires_in':expires-now}
+    if force_cookie:return {'token':token,'remember':remember,'expires_in':row['expires']-now}
+    return None
+
+def exchange(c,code,now=None,remember=True,label='浏览器',proof=None,replace_hash=None,allowed=lambda chat:True):
+    now=int(time.time()) if now is None else now
+    if not valid(code) or proof is not None and not valid(proof):return None
     if not c.in_transaction:c.execute('BEGIN IMMEDIATE')
-    row = c.execute('SELECT chat FROM web_pairs WHERE hash=? AND expires>?', (digest(code), now)).fetchone()
-    if not row:
-        return None
-    c.execute('DELETE FROM web_pairs WHERE hash=?', (digest(code),))
-    c.execute('DELETE FROM web_sessions WHERE chat=? OR expires<=?', (row['chat'], now))
-    token = secrets.token_urlsafe(32)
-    c.execute('INSERT INTO web_sessions VALUES(?,?,?)', (digest(token), row['chat'], now+SESSION_TTL))
-    return {'token': token, 'expires_in': SESSION_TTL}
+    key=digest(code)
+    if proof:
+        old=c.execute('SELECT * FROM web_pair_claims WHERE hash=? AND expires>?',(key,now)).fetchone()
+        if old:
+            if not hmac.compare_digest(old['proof_hash'],digest(proof)) or not allowed(old['chat']):return None
+            token=recovery_token(proof,'code',code);info=session_info(c,token,now)
+            if not info or info['hash']!=old['session_hash']:return None
+            return {'state':'connected','token':token,'expires_in':info['expires']-now,'remember':bool(info['remember'])}
+    row=c.execute('SELECT chat,expires FROM web_pairs WHERE hash=? AND expires>?',(key,now)).fetchone()
+    if not row or not allowed(row['chat']):return None
+    result=issue_session(c,row['chat'],remember,label,now,recovery_token(proof,'code',code) if proof else None,replace_hash)
+    if result['state']!='connected':return result
+    c.execute('DELETE FROM web_pairs WHERE hash=?',(key,))
+    if proof:c.execute('INSERT INTO web_pair_claims VALUES(?,?,?,?,?)',(key,digest(proof),digest(result['token']),row['expires'],row['chat']))
+    return result
 
-
-def session_chat(c, token, now=None):
-    if not valid(token):
-        return None
-    now = int(time.time()) if now is None else now
-    row = c.execute('SELECT chat FROM web_sessions WHERE hash=? AND expires>?', (digest(token), now)).fetchone()
+def session_chat(c,token,now=None):
+    row=session_info(c,token,now)
     return row['chat'] if row else None
 
+def devices(c,chat,current_hash='',now=None):
+    now=int(time.time()) if now is None else now
+    return [dict(id=r['device'],label=r['label'],created_at=r['created'],last_used_at=r['used'],expires_at=r['expires'],remember=bool(r['remember']),current=r['hash']==current_hash)
+            for r in c.execute('SELECT s.hash,s.expires,m.* FROM web_sessions s JOIN web_session_meta m ON m.hash=s.hash WHERE s.chat=? AND s.expires>? ORDER BY (s.hash=?) DESC,m.used DESC,m.device',(chat,now,current_hash))]
 
-def revoke(c, chat):
-    c.execute('DELETE FROM web_pairs WHERE chat=?', (chat,))
-    c.execute('DELETE FROM web_sessions WHERE chat=?', (chat,))
+def revoke_device(c,chat,device):
+    if not isinstance(device,str) or not re.fullmatch(r'[0-9a-f]{24}',device):return False
+    row=c.execute('SELECT s.hash FROM web_sessions s JOIN web_session_meta m ON m.hash=s.hash WHERE s.chat=? AND m.device=?',(chat,device)).fetchone()
+    if not row:return False
+    c.execute('DELETE FROM web_sessions WHERE hash=?',(row[0],))
+    c.execute('DELETE FROM web_session_meta WHERE hash=?',(row[0],))
+    return True
 
+def revoke(c,chat):
+    c.execute('DELETE FROM web_pairs WHERE chat=?',(chat,))
+    c.execute('DELETE FROM web_pair_claims WHERE chat=?',(chat,))
+    c.execute('DELETE FROM web_sessions WHERE chat=?',(chat,))
+    c.execute('DELETE FROM web_session_meta WHERE hash NOT IN (SELECT hash FROM web_sessions)')
+    if c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='bot_links'").fetchone():
+        c.execute('DELETE FROM bot_links WHERE chat=?',(chat,))
+        c.execute('DELETE FROM bot_link_options WHERE hash NOT IN (SELECT hash FROM bot_links)')
+
+def favorites(c,chat):
+    from radar_contract import resolve_alias
+    return sorted({resolve_alias(c,r[0]) for r in c.execute('SELECT product FROM account_favorites WHERE chat=?',(chat,))})
+
+def set_favorites(c,chat,items,remove=False):
+    from radar_contract import resolve_alias
+    if not isinstance(items,list) or len(items)>1000 or not all(isinstance(x,str) and 0<len(x)<=500 for x in items):raise ValueError('收藏格式无效。')
+    keys={resolve_alias(c,x) for x in items}
+    if remove:
+        c.executemany('DELETE FROM account_favorites WHERE chat=? AND product=?',((chat,x) for x in keys));return
+    if len(set(favorites(c,chat))|keys)>1000:raise ValueError('收藏最多 1000 条。')
+    for key in keys:
+        if c.execute('SELECT 1 FROM products WHERE id=?',(key,)).fetchone():c.execute('INSERT OR IGNORE INTO account_favorites VALUES(?,?)',(chat,key))
+
+def verified_bot(c,bot_id):
+    row=c.execute("SELECT value FROM meta WHERE key='telegram_bot_id'").fetchone()
+    if row and row[0]!=str(bot_id):
+        c.execute('INSERT OR IGNORE INTO telegram_reauth SELECT chat FROM subs UNION SELECT chat FROM rules UNION SELECT chat FROM web_sessions')
+        for table in ('web_sessions','web_session_meta','web_pairs','web_pair_claims','bot_links','bot_link_options','telegram_delivery'):
+            c.execute('DELETE FROM '+table)
+        c.execute("UPDATE outbox SET sent=1,delivery_state='cancelled',finished_at=? WHERE sent=0",(int(time.time()),))
+        c.execute("DELETE FROM meta WHERE key='tg_offset'")
+    c.execute("INSERT INTO meta VALUES('telegram_bot_id',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",(str(bot_id),))
+    return bool(row and row[0]!=str(bot_id))
+
+def delivery(c,chat,state,now=None):
+    c.execute('INSERT INTO telegram_delivery VALUES(?,?,?) ON CONFLICT(chat) DO UPDATE SET state=excluded.state,checked=excluded.checked',(chat,state,int(time.time()) if now is None else now))
+
+def notification_state(c,chat):
+    if c.execute('SELECT 1 FROM telegram_reauth WHERE chat=?',(chat,)).fetchone():return 'reauthorize'
+    row=c.execute('SELECT state FROM telegram_delivery WHERE chat=?',(chat,)).fetchone()
+    return row[0] if row else 'unknown'
 
 def list_for(c, chat):
     rules = [dict(id=r['id'], filters=json.loads(r['filters']), enabled=bool(r['enabled']))
@@ -79,7 +194,7 @@ def list_for(c, chat):
     for r in c.execute('SELECT p.id,p.payload FROM subs s JOIN products p ON p.id=s.product WHERE s.chat=? ORDER BY p.id', (chat,)):
         p = json.loads(r['payload'])
         items.append({'id': r['id'], 'name': p.get('name', r['id']), 'merchant': p.get('merchant', ''), 'retired':p.get('merchant') in RETIRED})
-    return {'rules': rules, 'items': items}
+    return {'rules': rules, 'items': items, 'favorites':favorites(c,chat)}
 
 
 def parse_fields(values, canonical):

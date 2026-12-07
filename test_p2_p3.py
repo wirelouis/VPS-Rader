@@ -19,7 +19,9 @@ class Tests(unittest.TestCase):
   self.assertEqual(len(registry.REGISTRY),50);self.assertNotIn('hostmaid',registry.REGISTRY);self.assertEqual(sum(r['aggregate'] for r in registry.REGISTRY.values()),39)
   x=registry.coverage(self.e.products(),[],{});self.assertEqual(x['catalogued_merchants'],8);self.assertEqual(x['live_merchants'],0);self.assertEqual(len(x['merchants']),50)
  def test_coverage_after_observation(self):
-  self.observe('official','in');x=registry.coverage(self.e.products(),[],{});self.assertEqual(x['direct_live_merchants'],1);self.assertEqual(x['live_merchants'],1)
+  p=app.normalize({'id':'buyvm:99999','merchant':'buyvm','name':'Fixture VPS','pid':'99999'})
+  with app.db() as c:self.e.ingest(c,'official',p,p['id'],'in',self.now,self.now)
+  x=registry.coverage(self.e.products(),[],{});self.assertEqual(x['direct_live_merchants'],1);self.assertEqual(x['live_merchants'],1)
  def test_public_product_card(self):
   html='<div><h3>Plan 1</h3><span>3 Available</span><span>$49/year</span><a href="/cart.php?a=add&amp;pid=8">Order Now</a></div><div><h3>Plan 2</h3><span>Sold Out</span><a href="/cart.php?a=add&amp;pid=9">Order Now</a></div><div><h3>Plan 3</h3><a href="/cart.php?a=add&amp;pid=10">Buy Now</a></div>'
   rows,_=discovery.parse_catalog(html,'https://www.dmit.io/store/specials','dmit',registry.hosts_for('dmit'));self.assertEqual({p['pid']:s for p,s in rows},{'8':'in','9':'out','10':'in'})
@@ -71,9 +73,9 @@ class Tests(unittest.TestCase):
   with patch.object(app,'send') as send:app.outbox_once();send.assert_called_once()
   self.assertEqual(app.delivery_status()['counts'].get('delivered'),1)
  def test_upgrade_idempotent(self):
-  app.add_sub(11,'dmit:186');self.add_rule('merchant=dmit',11);app.init();self.assertEqual(self.count('subs'),1);self.assertEqual(self.count('rules'),1);self.assertEqual(self.count('products'),87)
+  app.add_sub(11,'dmit:186');self.add_rule('merchant=dmit',11);app.init();self.assertEqual(self.count('subs'),1);self.assertEqual(self.count('rules'),1);self.assertEqual(self.count('products'),90)
  def test_http_new_apis(self):
   server=app.ThreadingHTTPServer(('127.0.0.1',0),app.Handler);t=threading.Thread(target=server.serve_forever,daemon=True);t.start()
   try:
-   base='http://127.0.0.1:'+str(server.server_port);self.assertEqual(json.load(urllib.request.urlopen(base+'/api/merchants'))['target_merchants'],50);self.assertEqual(json.load(urllib.request.urlopen(base+'/api/history?id=dmit%3A186')),{'stock':[],'prices':[]});self.assertIn('delivery',json.load(urllib.request.urlopen(base+'/api/status')))
+   base='http://127.0.0.1:'+str(server.server_port);self.assertEqual(json.load(urllib.request.urlopen(base+'/api/merchants'))['target_merchants'],50);self.assertEqual(json.load(urllib.request.urlopen(base+'/api/history?id=dmit%3A186')),{'stock':[],'prices':[],'sales_lifecycle':[]});self.assertIn('delivery',json.load(urllib.request.urlopen(base+'/api/status')))
   finally:server.shutdown();server.server_close();t.join()

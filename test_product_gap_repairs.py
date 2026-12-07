@@ -37,8 +37,8 @@ class GapRepairs(unittest.TestCase):
         self.assertNotIn('traffic_unlimited',discovery.ovh_plan_specs(plan,products,'ap-southeast-sgp'))
         self.assertEqual(discovery.ovh_plan_specs({'product':'unknown'},products,'gra'),{})
     def test_archive_separate_but_not_deleted(self):
-        row={'id':'ppflight:archive:lift-s3','merchant':'ppflight','name':'LIFT S3','kind':'historical','status':'archived','stock_verified':False}
-        d=app.product_gaps([row]);self.assertEqual((d['classified_total'],d['fallback_out_total'],d['archived_total']),(1,0,1))
+        row={'id':'ppflight:archive:lift-s3','merchant':'ppflight','name':'LIFT S3','kind':'historical','status':'out','stock_verified':False,'archived_at':100}
+        d=app.product_gaps([row]);self.assertEqual((d['classified_total'],d['fallback_out_total'],d['archived_total']),(1,1,1))
 
     def test_digitalvirt_single_pid_card(self):
         html='<div><div>JP-L1-1C1G</div><div>核心 1核（EPYC） 内存 1GB 系统盘 20G NVMe 峰值 1Gbps 流量包 1000G/月</div><a href="/cart.php?a=add&pid=42">立即订购</a></div>'
@@ -146,11 +146,11 @@ class GapRepairs(unittest.TestCase):
                 e.ingest(c,'catalog',direct,direct['id'],'unknown',None,now)
             products={p['id']:p for p in e.products()}
             a,b=products[row['id']],products[direct['id']]
-            self.assertEqual(a['status'],'archived')
+            self.assertEqual(a['status'],'out')
             self.assertFalse(a['stock_verified'])
             self.assertEqual(b['status'],'out');self.assertFalse(b['stock_verified'])
             gaps=app.product_gaps([a,b],e)
-            self.assertEqual((gaps['classified_total'],gaps['fallback_out_total'],gaps['archived_total']),(2,1,1))
+            self.assertEqual((gaps['classified_total'],gaps['fallback_out_total'],gaps['archived_total']),(2,2,1))
             with app.db(write=True) as c:
                 self.assertEqual(c.execute('SELECT COUNT(*) FROM observations WHERE product=?',(row['id'],)).fetchone()[0],0)
     def test_access_denial_shared_cooldown(self):
@@ -158,12 +158,12 @@ class GapRepairs(unittest.TestCase):
             def __init__(self):self.calls=[]
             def get(self,url,*a,**kw):
                 self.calls.append(url)
-                if 'dmit.io' in url:raise inventory.FetchError('HTTP 403')
+                if 'my.frantech.ca' in url:raise inventory.FetchError('HTTP 403')
                 return (200,{},b'OK',url)
         client=Client();e=inventory.Engine(app,client)
-        for url in ('https://www.dmit.io/','https://www.dmit.io/cart.php?a=add&pid=179'):
+        for url in ('https://my.frantech.ca/','https://my.frantech.ca/cart.php?a=add&pid=179'):
             with self.assertRaisesRegex(inventory.FetchError,'HTTP 403'):
-                e.merchant_get('dmit',url)
+                e.merchant_get('buyvm',url)
         self.assertEqual(e.merchant_get('bwh','https://bandwagonhost.com/')[0],200)
         self.assertEqual(len(client.calls),2)
 
