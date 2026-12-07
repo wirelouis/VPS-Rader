@@ -20,6 +20,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - run: python -m pip install qrcode==8.2
       - run: python -m unittest discover -v
       - run: python -m py_compile *.py tools/*.py
       - name: Synthetic stock-to-outbox latency and duplicate gate

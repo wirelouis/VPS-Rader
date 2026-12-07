@@ -111,6 +111,9 @@ def merge_existing(e, c, origin, target, now, allowed_sources, reviewed_pid=Fals
     c.execute('UPDATE products SET payload=? WHERE id=?', (json.dumps(b,ensure_ascii=False),target))
     c.execute('INSERT OR IGNORE INTO subs SELECT chat,? FROM subs WHERE product=?',(target,origin))
     c.execute('DELETE FROM subs WHERE product=?',(origin,))
+    if c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='account_favorites'").fetchone():
+        c.execute('INSERT OR IGNORE INTO account_favorites SELECT chat,? FROM account_favorites WHERE product=?',(target,origin))
+        c.execute('DELETE FROM account_favorites WHERE product=?',(origin,))
     c.execute("UPDATE outbox SET sent=1,delivery_state='cancelled',finished_at=? WHERE sent=0 AND event IN (SELECT id FROM events WHERE product=?)",(now,origin))
     c.execute('UPDATE events SET product=? WHERE product=?',(target,origin))
     c.execute('UPDATE price_history SET product=? WHERE product=?',(target,origin))

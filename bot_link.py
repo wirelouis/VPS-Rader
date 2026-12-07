@@ -3,10 +3,11 @@ The link token authorizes a Telegram confirmation, not a browser session.
 The independent browser proof is never included in Telegram URLs or messages.
 """
 import hashlib,hmac,re,secrets,time
+import subscriptions
 from subscriptions import digest,valid
 
 TTL=300
-WEB_TTL=7*86400
+WEB_TTL=subscriptions.SESSION_TTL
 LIMIT=1000
 LINK_RE=re.compile(r'[A-Za-z0-9_-]{32}\Z')
 
@@ -17,6 +18,7 @@ def init(c):
       hash TEXT PRIMARY KEY, proof_hash TEXT NOT NULL, created INTEGER NOT NULL,
       expires INTEGER NOT NULL, chat INTEGER, approved INTEGER NOT NULL DEFAULT 0);
     CREATE INDEX IF NOT EXISTS bot_links_expiry ON bot_links(expires);
+    CREATE TABLE IF NOT EXISTS bot_link_options(hash TEXT PRIMARY KEY, remember INTEGER NOT NULL, label TEXT NOT NULL, replace_hash TEXT, claimed_hash TEXT);
     CREATE TABLE IF NOT EXISTS bot_link_limits(peer TEXT PRIMARY KEY, window INTEGER NOT NULL, count INTEGER NOT NULL);
     ''')
 
@@ -25,9 +27,10 @@ def key_valid(key):
 def challenge(key):
     return str(int(hashlib.sha256(key.encode('ascii')).hexdigest()[:10],16)%1000000).zfill(6)
 
-def create(c,peer,now=None):
+def create(c,peer,now=None,remember=True,label='浏览器',replace_hash=None):
     now=int(time.time()) if now is None else now
     c.execute('DELETE FROM bot_links WHERE expires<=?',(now,))
+    c.execute('DELETE FROM bot_link_options WHERE hash NOT IN (SELECT hash FROM bot_links)')
     c.execute('DELETE FROM bot_link_limits WHERE window<?',(now//60-1,))
     window=now//60
     row=c.execute('SELECT window,count FROM bot_link_limits WHERE peer=?',(peer,)).fetchone()
@@ -36,6 +39,7 @@ def create(c,peer,now=None):
     c.execute('INSERT INTO bot_link_limits VALUES(?,?,1) ON CONFLICT(peer) DO UPDATE SET count=CASE WHEN window=excluded.window THEN count+1 ELSE 1 END,window=excluded.window',(peer,window))
     key=secrets.token_urlsafe(24);proof=secrets.token_urlsafe(32)
     c.execute('INSERT INTO bot_links(hash,proof_hash,created,expires) VALUES(?,?,?,?)',(digest(key),digest(proof),now,now+TTL))
+    c.execute('INSERT INTO bot_link_options VALUES(?,?,?,?,NULL)',(digest(key),int(remember),label,replace_hash))
     return {'request':key,'proof':proof,'code':challenge(key),'expires_in':TTL}
 
 def pending(c,key,now=None):
@@ -56,14 +60,20 @@ def claim(c,key,proof,allowed,now=None):
     if not row['approved']:return {'state':'pending'}
     if not allowed(row['chat']):
         c.execute('DELETE FROM bot_links WHERE hash=?',(digest(key),));return {'state':'expired'}
-    c.execute('DELETE FROM bot_links WHERE hash=?',(digest(key),))
-    c.execute('DELETE FROM web_sessions WHERE expires<=?',(now,))
-    # Bound new browser sessions without revoking unrelated signed-in devices.
-    c.execute('DELETE FROM web_sessions WHERE chat=? AND hash NOT IN (SELECT hash FROM web_sessions WHERE chat=? ORDER BY expires DESC LIMIT 9)',(row['chat'],row['chat']))
-    token=secrets.token_urlsafe(32)
-    c.execute('INSERT INTO web_sessions VALUES(?,?,?)',(digest(token),row['chat'],now+WEB_TTL))
-    return {'state':'connected','token':token,'expires_in':WEB_TTL}
+    opts=c.execute('SELECT * FROM bot_link_options WHERE hash=?',(digest(key),)).fetchone()
+    token=subscriptions.recovery_token(proof,'link',key)
+    if opts and opts['claimed_hash']:
+        info=subscriptions.session_info(c,token,now)
+        if not info or info['hash']!=opts['claimed_hash']:return {'state':'expired'}
+        return {'state':'connected','token':token,'expires_in':info['expires']-now,'remember':bool(info['remember'])}
+    result=subscriptions.issue_session(c,row['chat'],bool(opts['remember']) if opts else True,opts['label'] if opts else '旧版浏览器',now,token,opts['replace_hash'] if opts else None)
+    if result['state']=='connected':
+        c.execute('INSERT OR IGNORE INTO bot_link_options VALUES(?,?,?,NULL,NULL)',(digest(key),1,'旧版浏览器'))
+        c.execute('UPDATE bot_link_options SET claimed_hash=? WHERE hash=?',(digest(token),digest(key)))
+    return result
+
 
 def cancel(c,key,proof):
     if not key_valid(key) or not valid(proof):return
-    c.execute('DELETE FROM bot_links WHERE hash=? AND proof_hash=?',(digest(key),digest(proof)))
+    c.execute('DELETE FROM bot_links WHERE hash=? AND proof_hash=? AND NOT EXISTS (SELECT 1 FROM bot_link_options o WHERE o.hash=bot_links.hash AND o.claimed_hash IS NOT NULL)',(digest(key),digest(proof)))
+    c.execute('DELETE FROM bot_link_options WHERE hash NOT IN (SELECT hash FROM bot_links)')

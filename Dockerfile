@@ -1,6 +1,6 @@
 FROM python:3.12-slim-bookworm
 RUN apt-get update && apt-get install -y --no-install-recommends chromium ca-certificates fonts-liberation fonts-wqy-zenhei && rm -rf /var/lib/apt/lists/* \
-    && pip install --no-cache-dir playwright==1.56.0
+    && pip install --no-cache-dir playwright==1.56.0 qrcode==8.2
 WORKDIR /app
 LABEL org.opencontainers.image.title="VPS Radar"
 COPY dmit_special.py vmrack_render.py app.py radar_db.py radar_contract.py radar_config.py radar_time.py scheduler.py dashboard_cache.py db_gate.py inventory.py gap_review.py registry.py discovery.py catalog_quality.py catalog_display.py network_profiles.py brand_assets.py features.py subscriptions.py bot_link.py supplement.py spacevps.py akile.py cubecloud.py version.py /app/
