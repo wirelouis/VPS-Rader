@@ -185,3 +185,6 @@ RackNerd、RFCHOST、PQS 与此前停止监控的 SHLII 不再参与活跃商家
 `/api/diagnostics` 导出逐商品 PID、官方链接、来源身份绑定、观测时间/接收时间/TTL、逐来源失败原因、原始配置与解析配置，并按商家、原因、缺失字段汇总。历史档案单独统计（保留总待确认数，不假报库存），旧版数据库没有记录的逐项原因明确标为未知。导出不包含 Telegram 数据、原始网页、账户凭据、自定义接口地址。关闭的已支持来源会显示 `source_disabled`，上游明确离线显示 `offline`。已有 .env 中 WHMCS_ENABLED、VMRACK_ENABLED 或 BUHUOLE_ENABLED 为 0 的部署不会因更新镜像被静默启用；私用部署可按补货了 API 使用说明开启现有开关，不增加实验性开关。新配置来自同一官方 SKU 的 CubeCloud 配置数组、OVH 目录技术字段及 HostDare 商品卡，不把 APAC 流量限制误当不限流量。
 
 DediOne 详情页：仅精确商品 slug 跳转到同一商家、完整套餐名与配置表单相符才判断可订购；不把通用 CTA 认作库存。NoSLA 小时快照使用同一公开组、精确名称、同样 CPU/内存/硬盘和唯一匹配进行绑定，避免重复商品；未验证的补充目录不新增待确认行。现有补充来源的启用许可与真实低频标识不变。
+
+#### 配置参考补全（2026-12-07）
+仅对 HostDare 官方商品路径/PID 与名称精确匹配的 22 款套餐，以及 OVH 2027 VPS-1 至 VPS-4 在 SG/AU/YNM 的全速月流量使用官方目录参考；参考值不代表库存，不覆盖已有冲突配置。OVH 旧款及历史套餐未作推断。解析结果附 `reference_url`。SpartanHost 的明确位置式配置和速率单位、DediOne 的 Unmetered Monthly Transfer 通过解析修复。

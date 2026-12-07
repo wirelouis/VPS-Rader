@@ -240,7 +240,7 @@ def parse_catalog(html,base,merchant,hosts,allow_stock=True):
                 # Actual HostDare theme places specs in a product description
                 # with nested markup. Match the bounded card, not the whole page.
                 desc=card.text()
-                resource_patterns=(r'\d+\s+vCPU\s+Cores?',r'\d+(?:\.\d+)?\s*(?:GB|TB)\s+(?:NVMe\s+)?(?:SSD|HDD)(?:\s+Storage)?',r'\d+(?:\.\d+)?\s*(?:GB|MB)\s+RAM',r'\d+(?:\.\d+)?\s*(?:GB|TB)\s+Bandwidth\s*/\s*month',r'\d+(?:\.\d+)?\s*(?:Mbps|Gbps)(?:\s+[^ ]+\s+Network)?')
+                resource_patterns=(r'\d+\s+v?CPU\s+Cores?',r'\d+(?:\.\d+)?\s*(?:GB|TB)\s+(?:NVMe\s+)?(?:SSD|HDD)(?:\s+Storage)?',r'\d+(?:\.\d+)?\s*(?:GB|TB)\s+RAID[- ]?\d+\s*(?:HDD\s+)?Storage',r'\d+(?:\.\d+)?\s*(?:GB|MB)\s+RAM',r'\d+(?:\.\d+)?\s*(?:GB|TB)\s+Bandwidth\s*/\s*month',r'\d+(?:\.\d+)?\s*(?:Mbps|Gbps)(?:\s+[^ ]+\s+Network)?')
                 for pat in resource_patterns:
                     spec.extend(m.group(0) for m in re.finditer(pat,desc,re.I))
             specs=' / '.join(dict.fromkeys(spec))[:1600]

@@ -71,3 +71,29 @@ class GapRepairs(unittest.TestCase):
         self.assertIsNone(catalog_display.product_specs(old)['disk_gb'])
         old.update(id='other:official:legacy',merchant='other',name='Sample',specs='2 vCPU · 2 GB · 20 GB',spec_structured={})
         self.assertIsNone(catalog_display.product_specs(old)['disk_gb'])
+
+
+    def test_spartanhost_positional_spec_and_slash_speed(self):
+        from catalog_display import product_specs
+        s=product_specs({'merchant':'spartanhost','id':'spartanhost:317','specs':'1 vCPU · 1024MB · 25GB Raid NVMe SSD Storage','traffic':'10Gb/s / 2TB'})
+        self.assertEqual(tuple(s[k] for k in ('cpu','ram_mb','disk_gb','bandwidth_mbps','traffic_gb')),(1,1024,25,10000,2048))
+
+    def test_unmetered_monthly_transfer(self):
+        from catalog_display import product_specs
+        self.assertTrue(product_specs({'merchant':'dedione','specs':'Unmetered Monthly Transfer'})['traffic_unlimited'])
+
+    def test_hostdare_reference_exact_identity_and_conflict(self):
+        from catalog_display import product_specs
+        p={'merchant':'hostdare','id':'hostdare:official:camd1','name':'CAMD1','url':'https://bill.hostdare.com/store/premium-china-optimized-amd-kvm-vps-usa/camd1'}
+        s=product_specs(p)
+        self.assertEqual(tuple(s[k] for k in ('cpu','ram_mb','disk_gb','bandwidth_mbps','traffic_gb')),(1,1024,25,50,500))
+        self.assertIsNone(product_specs(dict(p,url='https://bill.hostdare.com/store/unrelated/camd1'))['cpu'])
+        self.assertIsNone(product_specs(dict(p,specs='2 vCPU'))['ram_mb'])
+        self.assertIsNone(product_specs(dict(p,pid='178'))['cpu'])
+
+    def test_ovh_2027_regional_quota_only(self):
+        from catalog_display import product_specs
+        p={'merchant':'ovh','id':'ovh:official:example','region':'SG','specs':'vps-2027-model3'}
+        self.assertEqual(product_specs(p)['traffic_gb'],1024)
+        self.assertIsNone(product_specs(dict(p,specs='vps-2025-model3'))['traffic_gb'])
+        self.assertIsNone(product_specs(dict(p,region='FR'))['traffic_gb'])
