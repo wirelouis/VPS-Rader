@@ -1,26 +1,275 @@
 <!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>订阅管理 · VPS Radar</title><style>
-:root{color-scheme:light;--bg:#f6f7f9;--panel:#fff;--subtle:#f0f2f5;--ink:#18222e;--muted:#687686;--border:#e1e6ec;--accent:#087b64;--accent-ink:#fff;--soft:#e7f4ee;--out:#aa573c;--out-soft:#fcf0ea;--warn:#966514;--warn-soft:#fff5dc;--shadow:0 10px 35px #12233807;--radius:12px}
-@media(prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#11151c;--panel:#191f29;--subtle:#222b37;--ink:#e7edf5;--muted:#a0adbb;--border:#303b4a;--accent:#74d4b3;--accent-ink:#132a24;--soft:#203a33;--out:#e9a58a;--out-soft:#382820;--warn:#eac278;--warn-soft:#403721;--shadow:none}}
-:root[data-theme=dark]{color-scheme:dark;--bg:#11151c;--panel:#191f29;--subtle:#222b37;--ink:#e7edf5;--muted:#a0adbb;--border:#303b4a;--accent:#74d4b3;--accent-ink:#132a24;--soft:#203a33;--out:#e9a58a;--out-soft:#382820;--warn:#eac278;--warn-soft:#403721;--shadow:none}
-*{box-sizing:border-box}html{scroll-behavior:auto}body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.55 system-ui,-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif}button,input,select{font:inherit;color:var(--ink)}a{color:var(--accent);text-decoration:none}a:hover{text-decoration:underline}button,input,select,a.button{border:1px solid var(--border);border-radius:8px;background:var(--panel);min-height:36px;padding:7px 11px;min-width:0}button,a.button{cursor:pointer;white-space:nowrap}button:hover,a.button:hover{border-color:var(--accent);background:var(--soft);text-decoration:none}button:disabled{opacity:.48;cursor:default}button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible,summary:focus-visible{outline:2px solid var(--accent);outline-offset:3px}button[aria-pressed=true],button[aria-selected=true]{color:var(--accent);background:var(--soft);border-color:var(--accent);font-weight:650}.primary{background:var(--accent)!important;color:var(--accent-ink)!important;border-color:var(--accent)!important;font-weight:650}.primary:hover{filter:brightness(.95)}[hidden]{display:none!important}p{margin:0;color:var(--muted)}h1,h2,h3{line-height:1.3;letter-spacing:-.025em;margin:0}h2{font-size:18px}h3{font-size:14px}.version,.hint,small{font-size:12px;color:var(--muted)}.actions{display:flex;align-items:center;gap:7px;flex-wrap:wrap}.actions a,.actions button{display:inline-flex;align-items:center;justify-content:center;padding:6px 9px;border:1px solid var(--border);border-radius:7px;min-height:32px;font-size:12px;background:var(--panel);white-space:nowrap}.actions a:hover,.actions button:hover{background:var(--soft);border-color:var(--accent);text-decoration:none}.brand{display:flex;align-items:center;gap:11px;min-width:0}.brand-mark{width:34px;height:34px;flex:0 0 34px;border:1px solid var(--accent);border-radius:10px;background:var(--soft);display:grid;place-items:center;color:var(--accent);font-weight:800;font-size:22px;line-height:1}.brand h1{font-size:21px;letter-spacing:-.04em}.brand small{display:block;font-size:11px}.header-tools{display:flex;align-items:center;gap:7px;flex-wrap:wrap}.header-tools a.button{display:inline-flex;align-items:center;font-size:13px}.theme-toggle{font-size:12px}.in{color:var(--accent)}.out{color:var(--out)}.unknown{color:var(--muted)}.badge{display:inline-flex;gap:5px;align-items:center;border-radius:6px;background:var(--subtle);color:var(--muted);padding:3px 7px;font-size:12px;font-weight:650;white-space:nowrap}.badge::before{content:"";width:6px;height:6px;background:currentColor;border-radius:50%}.badge.in{color:var(--accent);background:var(--soft)}.badge.out{color:var(--out);background:var(--out-soft)}.tag{display:inline-block;max-width:100%;overflow-wrap:anywhere;border-radius:5px;background:var(--subtle);color:var(--muted);padding:2px 6px;font-size:11px}.tag.net{color:var(--accent);background:var(--soft)}.empty{padding:24px;text-align:center;color:var(--muted)}.mono{font-variant-numeric:tabular-nums}.notice{color:var(--warn);background:var(--warn-soft);border:1px solid var(--border);border-radius:9px;padding:9px 12px;margin:10px 0}.section-head{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}.section-head h2{font-size:17px}@media(max-width:650px){button,input,select,a.button{min-height:38px}.brand h1{font-size:19px}.brand-mark{width:30px;height:30px;flex-basis:30px}.header-tools{gap:5px}.header-tools a.button,.header-tools button{font-size:12px;padding:6px 8px}.version{font-size:11px}}@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;transition:none!important}}
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>订阅管理 · VPS Radar</title>
+  <link rel="stylesheet" href="/assets/ui.css">
+  <link rel="stylesheet" href="/assets/workspace.css">
+  <script src="/assets/theme.js"></script>
+</head>
+<body class="subscriptions-page">
+<header class="topbar">
+  <div class="topbar-left">
+    <a href="/" class="brand"><svg aria-hidden="true" width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 3.5v4m0 9v4M3.5 12h4m9 0h4"/><circle cx="12" cy="12" r="1.8" fill="currentColor" stroke="none"/></svg><span>VPS Radar</span></a>
+    <nav class="nav-tabs" aria-label="主导航"><a class="nav-tab" href="/">库存总览</a><a class="nav-tab" href="/subscriptions" aria-current="page">订阅管理</a></nav>
+  </div>
+  <div class="topbar-right">
+    <button class="theme-toggle" id="theme-toggle" type="button" aria-label="切换主题"><svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="4"></circle>
+          <line x1="12" y1="2" x2="12" y2="4"></line>
+          <line x1="12" y1="20" x2="12" y2="22"></line>
+          <line x1="4.93" y1="4.93" x2="6.34" y2="6.34"></line>
+          <line x1="17.66" y1="17.66" x2="19.07" y2="19.07"></line>
+          <line x1="2" y1="12" x2="4" y2="12"></line>
+          <line x1="20" y1="12" x2="22" y2="12"></line>
+          <line x1="6.34" y1="17.66" x2="4.93" y2="19.07"></line>
+          <line x1="19.07" y1="4.93" x2="17.66" y2="6.34"></line>
+        </svg><svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+        </svg></button>
+  </div>
+</header>
 
-main{max-width:1120px;padding:0 24px 44px;margin:auto}header{display:flex;align-items:center;justify-content:space-between;gap:10px;border-bottom:1px solid var(--border);padding:20px 0 15px;margin-bottom:15px}header nav{display:flex;gap:8px;align-items:center;flex-wrap:wrap}header nav a{padding:8px 12px;border:1px solid var(--border);border-radius:8px;background:var(--panel);font-size:13px;white-space:nowrap}.intro{margin:17px 0 13px}.intro h2{font-size:22px;margin-bottom:5px}.intro p{font-size:13px}#notice:not(:empty){padding:11px 13px;border:1px solid var(--border);background:var(--panel);border-radius:9px;margin:10px 0;font-size:13px}.good{color:var(--accent)}.error{color:var(--out)}section{background:var(--panel);border:1px solid var(--border);border-radius:var(--radius);padding:18px;box-shadow:var(--shadow);min-width:0}section h2{font-size:17px;margin-bottom:8px}.line{display:flex;gap:8px;align-items:center;margin-top:13px;flex-wrap:wrap}.line input{flex:1;min-width:150px}.line button{min-height:37px}#pair{max-width:640px;margin:18px 0}#manage{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px;align-items:start}#follow-section{grid-column:1/-1}#follow-section p{margin:5px 0 10px;overflow-wrap:anywhere}.editor{grid-column:1/-1}.section-head h2{margin:0}.fields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:14px 0}.fields label{display:grid;gap:4px;font-size:12px;color:var(--muted);font-weight:650;min-width:0}.fields input,.fields select{width:100%;font-weight:400}.fields .wide{grid-column:span 2}.hint{font-size:12px;line-height:1.6;margin-top:9px}.preview{margin:12px 0 0;background:var(--subtle);padding:12px;border-radius:8px;overflow-wrap:anywhere}.preview ul{padding-left:20px;margin:8px 0}.preview li{font-size:12px;padding:2px 0}.list{display:grid;gap:8px;margin-top:12px}.list>p{font-size:13px}.entry{padding:12px;border:1px solid var(--border);border-radius:8px;display:grid;gap:6px;min-width:0;overflow-wrap:anywhere}.entry strong{font-size:13px}.entry small{display:block}.entry .actions{margin-top:3px}.entry>button{justify-self:start}.danger{color:var(--out)}.danger:hover{background:var(--out-soft);border-color:var(--out)}@media(max-width:650px){main{padding:0 12px 30px}header{padding:13px 0 10px;gap:8px}header nav{gap:5px}header nav a,header nav button{font-size:12px;padding:6px 8px}.intro{margin:12px 0}.intro h2{font-size:20px}#manage{grid-template-columns:1fr;gap:9px}section{padding:14px}.fields{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.fields .wide{grid-column:1/-1}}
-#pair{max-width:600px;margin:36px auto;padding:25px}#pair h2{font-size:21px}#pair .primary{min-height:44px}#connect-start,#open-bot{background:#229ED9!important;color:white!important;border-color:#229ED9!important;display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:10px 18px}#connect-code{margin-top:14px;padding:13px;border-radius:9px;background:var(--subtle)}.link-number{display:block;font-size:27px;letter-spacing:.22em;font-variant-numeric:tabular-nums;margin:5px 0}#legacy-pair{margin-top:18px;border-top:1px solid var(--border);padding-top:12px}#legacy-pair summary{cursor:pointer;color:var(--muted);font-size:12px}.entry .rule-title{font-size:14px}.advanced-sub{margin:10px 0}.advanced-sub summary{cursor:pointer;font-size:13px;color:var(--muted)}@media(max-width:650px){#pair{padding:18px;margin:18px 0}}[hidden]{display:none!important}.fields input[readonly]{position:absolute;opacity:0;width:1px;height:1px;padding:0;border:0;pointer-events:none}.chosen{display:flex;flex-wrap:wrap;gap:5px}.chosen button{font-size:12px;min-height:27px;padding:3px 8px;background:var(--soft);border-color:var(--border);color:var(--accent)}.chosen:empty{display:none}</style></head><body><main><header><div class="brand"><span class="brand-mark" aria-hidden="true">◎</span><div><h1>VPS Radar</h1><small>订阅管理</small></div></div><nav><a href="/">返回库存</a><button id="logout" hidden>退出绑定</button></nav></header><div class="intro"><h2>补货提醒</h2><p>关注单个套餐，或建立一组筛选条件。只在确认补货时通知。</p></div><p id="notice" role="status" aria-live="polite"></p>
-<section id="pair"><h2>连接 Telegram</h2><p>连接后即可接收补货提醒，不需要创建机器人或注册账号。</p><div class="line"><button id="connect-start" class="primary" disabled>连接 Telegram</button><a id="open-bot" class="button primary" hidden target="_blank" rel="noopener noreferrer">打开 Telegram ↗</a><button id="connect-cancel" hidden>取消</button></div><p id="connect-status" class="hint" role="status">正在检查连接…</p><div id="connect-code" hidden><small>连接码</small><strong id="connect-number" class="link-number"></strong><p class="hint">在 Bot 中点击 Start，然后核对连接码并确认。网页会自动完成连接。</p></div><details id="legacy-pair"><summary>使用配对码</summary><p class="hint">在机器人私聊发送 /web 获取一次性配对码。</p><form id="pair-form" class="line"><input id="pair-code" aria-label="一次性配对码" placeholder="粘贴一次性配对码" autocomplete="off" spellcheck="false" required maxlength="64"><button type="submit">连接</button></form></details></section>
-<div id="manage" hidden><section id="follow-section" hidden><h2>关注套餐</h2><p id="follow-name"></p><button id="follow" class="primary">订阅补货提醒</button></section>
-<section class="editor"><div class="section-head"><h2 id="editor-title">新建订阅</h2><button id="reset" type="button">清空</button></div><p class="hint">选择你想关注的套餐条件。有货时自动通知；同一条件可用 | 分隔多个选项。</p><form id="rule-form"><div class="fields"><label>商家<select id="pick-merchant"><option value="">选择商家（可多选）</option></select><input data-field="merchant" type="hidden"><span id="chosen-merchant" class="chosen"></span></label><label class="wide">关键词（任一匹配）<input data-field="keyword" placeholder="MALIBU | CORONA"></label><label class="wide">同时包含<input data-field="keyword_all" placeholder="例如 LIFT | S2"></label><label>地区<select id="pick-region"><option value="">选择地区（可多选）</option></select><input data-field="region" type="hidden"><span id="chosen-region" class="chosen"></span></label><label>线路<select id="pick-route"><option value="">选择线路（可多选）</option></select><input data-field="route" type="hidden"><span id="chosen-route" class="chosen"></span></label><label>类型<input data-field="kind" list="kind-list" placeholder="special | historical"><datalist id="kind-list"><option value="special">特价</option><option value="historical">历史</option><option value="regular">常规</option><option value="unclassified">未分类</option></datalist></label><label>币种<select data-field="currency"><option value="">不限</option><option>USD</option><option>CNY</option><option>EUR</option><option>GBP</option><option>HKD</option><option>JPY</option><option>TWD</option><option>CAD</option><option>AUD</option><option>SGD</option></select></label><label>账期<select data-field="cycle"><option value="">不限</option><option value="month">月付</option><option value="quarter">季付</option><option value="halfyear">半年付</option><option value="year">年付</option></select></label><label>最高价<input data-field="max_price" type="number" min="0" step="any" placeholder="50"></label></div><details class="advanced-sub" id="resource-fields"><summary>配置要求</summary><div class="fields"><label>CPU（至少，核）<input data-field="min_cpu" type="number" min="1" step="1"></label><label>内存（至少，MB）<input data-field="min_ram" type="number" min="1" step="1"></label><label>硬盘（至少，GB）<input data-field="min_disk" type="number" min="1" step="any"></label><label>流量（至少，GB）<input data-field="min_traffic" type="number" min="1" step="any"></label><label>带宽（至少，Mbps）<input data-field="min_bandwidth" type="number" min="1" step="any"></label></div></details><div class="actions"><button type="submit" class="primary" id="save-rule">保存订阅</button><button type="button" id="preview">预览匹配</button></div></form><div id="preview-result" class="preview" hidden></div></section>
-<section><div class="section-head"><h2>条件订阅</h2><button id="test-notification">测试通知</button></div><div id="rule-list" class="list"></div></section><section><h2>已关注套餐</h2><div id="item-list" class="list"></div></section></div></main><script>
-const $=id=>document.getElementById(id),fields=[...document.querySelectorAll('[data-field]')];let token='',editId=null,busy=false,connected=false,linkRequest=null,linkTimer=0,linkGeneration=0,pollInFlight=false;try{document.documentElement.dataset.theme=localStorage.getItem('radar.theme')||'system'}catch{};try{token=sessionStorage.getItem('radar-session')||''}catch{}const initial=new URLSearchParams(location.search),product=initial.get('product')||'';for(let f of fields){let v=initial.get(f.dataset.field);if(v&&v.length<=150)f.value=v}if(initial.get('review'))document.getElementById('notice').textContent='请确认订阅条件。当前库存、收藏和数据来源不作为补货条件。';if([...fields].some(f=>f.dataset.field.startsWith('min_')&&f.value))$('resource-fields').open=true;const labels={merchant:'商家',keyword:'关键词',keyword_all:'同时包含',min_cpu:'CPU 至少',min_ram:'内存至少（MB）',min_disk:'硬盘至少（GB）',min_traffic:'流量至少（GB）',min_bandwidth:'带宽至少（Mbps）',region:'地区',route:'线路',kind:'类型',currency:'币种',cycle:'账期',max_price:'最高价'};const valueNames={special:'特价',historical:'历史',regular:'常规',unclassified:'未分类',month:'月付',quarter:'季付',halfyear:'半年付',year:'年付'};
-function msg(text,error=false){$('notice').textContent=text;$('notice').className=error?'error':'good'}function setToken(v,session=!!v){token=v;connected=session;try{v?sessionStorage.setItem('radar-session',v):sessionStorage.removeItem('radar-session')}catch{}$('pair').hidden=connected;$('manage').hidden=!connected;$('logout').hidden=!connected}
+<main class="alerts-main">
+  <section class="radar-instrument-bar subscription-instrument" aria-labelledby="subscription-title">
+    <div class="instrument-meta"><span class="radar-disc" aria-hidden="true"><i></i><b></b></span><div class="instrument-text">
+      <h1 id="subscription-title">订阅管理</h1>
+      <p>按套餐或条件监听补货，通过 Telegram 接收提醒。</p>
+    </div></div>
+    <nav class="subscription-summary" id="subscription-summary" hidden aria-label="订阅概览">
+      <a href="#saved-rules"><strong id="rule-count">0</strong> 条条件</a>
+      <a href="#saved-rules"><strong id="enabled-count">0</strong> 条启用</a>
+      <a href="#saved-items"><strong id="item-count">0</strong> 个关注套餐</a>
+    </nav>
+  </section>
+  <p id="notice" role="status" aria-live="polite"></p>
+
+  <section class="alert-card connect-card" id="pair" aria-labelledby="pair-title">
+    <div class="alert-heading">
+      <span class="alert-icon telegram-icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 2 9 15"/><path d="m22 2-7 20-4-9-9-4 20-7"/></svg></span>
+      <div><h2 id="pair-title">连接 Telegram</h2><p id="connect-status" role="status">正在检查连接…</p></div>
+    </div>
+    <p>在机器人私聊中核对网页显示的连接码并确认，网页会自动完成绑定。</p>
+    <div class="pairing-box" id="connect-code" hidden>
+      <span class="alert-icon code-icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m8 6-6 6 6 6"/><path d="m16 6 6 6-6 6"/></svg></span>
+      <div><span class="pairing-label">本次连接码</span><strong id="connect-number" class="pairing-code"></strong></div>
+      <span class="state-tag state-pending">等待确认</span>
+    </div>
+    <div class="alert-actions connect-actions">
+      <button id="connect-start" class="alert-primary" type="button" disabled>连接 Telegram <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></button>
+      <a id="open-bot" class="alert-primary" hidden target="_blank" rel="noopener noreferrer">打开 Telegram <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></a>
+      <button id="connect-cancel" type="button" hidden>取消</button>
+    </div>
+    <details id="legacy-pair">
+      <summary>使用一次性配对码</summary>
+      <p>在机器人私聊发送 <code>/web</code> 获取一次性配对码。</p>
+      <form id="pair-form" class="alert-actions">
+        <input id="pair-code" aria-label="一次性配对码" placeholder="粘贴一次性配对码" autocomplete="off" spellcheck="false" required maxlength="64">
+        <button type="submit">连接</button>
+      </form>
+    </details>
+  </section>
+
+  <div id="manage" hidden>
+
+    <div class="alerts-workspace">
+      <aside class="alerts-saved" aria-label="补货通知与订阅">
+        <section class="alert-card channel-card" aria-labelledby="channel-title">
+          <div class="alert-heading">
+            <span class="alert-icon telegram-icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 2 9 15"/><path d="m22 2-7 20-4-9-9-4 20-7"/></svg></span>
+            <div><h2 id="channel-title">Telegram 通知</h2><p id="channel-handle">通过已绑定的机器人接收补货提醒</p></div>
+          </div>
+          <div class="alert-actions">
+            <span class="state-tag state-enabled"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg> 已连接</span>
+            <button id="test-notification" type="button">测试通知</button>
+            <button id="logout" type="button" hidden>退出绑定</button>
+          </div>
+        </section>
+        <section id="follow-section" class="alert-card follow-card" hidden>
+          <div class="alert-heading"><span class="alert-icon code-icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h16v7H4zm0 9h16v7H4zM8 7.5h.01M8 16.5h.01"/></svg></span><div><h2>关注所选套餐</h2><p id="follow-name"></p></div></div>
+          <button id="follow" type="button" class="alert-primary">订阅补货提醒</button>
+        </section>
+        <section id="saved-rules" class="alert-card saved-card">
+          <div class="alert-heading"><span class="alert-icon code-icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M7 12h10m-7 6h4"/></svg></span><div><h2>条件订阅</h2><p id="rule-summary"></p></div><button id="new-rule" type="button">新建规则 <span aria-hidden="true">↗</span></button></div>
+          <div id="rule-list" class="alert-list"></div>
+        </section>
+        <section id="saved-items" class="alert-card saved-card">
+          <div class="alert-heading"><span class="alert-icon blue-icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h16v7H4zm0 9h16v7H4zM8 7.5h.01M8 16.5h.01"/></svg></span><div><h2>已关注套餐</h2><p id="item-summary"></p></div></div>
+          <div id="item-list" class="alert-list"></div>
+          <a href="/" class="browse-link"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h7v7H4zm9 0h7v7h-7zM4 13h7v7H4zm9 0h7v7h-7z"/></svg> 浏览库存 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></a>
+        </section>
+      </aside>
+      <section class="alert-card editor" id="rule-editor" aria-labelledby="editor-title">
+        <div class="alert-section-head">
+          <div class="alert-heading"><span class="alert-icon code-icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M7 12h10m-7 6h4"/></svg></span><div><h2 id="editor-title" tabindex="-1">新建订阅</h2><p>确认补货且符合所有已填写条件时通知。</p></div></div>
+          <button id="reset" type="button">清空</button>
+        </div>
+        <form id="rule-form">
+          <fieldset class="alert-fieldset">
+            <legend>商家与网络</legend>
+            <div class="alert-fields fields-three">
+              <label><span>商家</span><select id="pick-merchant"><option value="">添加商家</option></select><input data-field="merchant" type="hidden"><span id="chosen-merchant" class="chosen"></span></label>
+              <label><span>地区</span><select id="pick-region"><option value="">添加地区</option></select><input data-field="region" type="hidden"><span id="chosen-region" class="chosen"></span></label>
+              <label><span>线路</span><select id="pick-route"><option value="">添加线路</option></select><input data-field="route" type="hidden"><span id="chosen-route" class="chosen"></span></label>
+            </div>
+          </fieldset>
+          <fieldset class="alert-fieldset keywords-fieldset">
+            <legend>关键词</legend>
+            <div class="alert-fields fields-two">
+              <label><span><b class="logic or">OR</b> 任一匹配</span><input data-field="keyword" placeholder="MALIBU | CORONA"></label>
+              <label><span><b class="logic and">AND</b> 全部包含</span><input data-field="keyword_all" placeholder="例如 LIFT | S2"></label>
+            </div>
+            <p>多个词用 <code>|</code> 分隔。比如「MALIBU | CORONA」匹配其中任一词。</p>
+          </fieldset>
+          <fieldset class="alert-fieldset">
+            <legend>预算与账期</legend>
+            <div class="alert-fields fields-two">
+              <label><span>套餐类型</span><input data-field="kind" list="kind-list" placeholder="special | historical"><datalist id="kind-list"><option value="special">特价</option><option value="historical">历史</option><option value="regular">常规</option><option value="unclassified">未分类</option></datalist></label>
+              <label><span>付款上限</span><input data-field="max_price" type="number" min="0" step="any" placeholder="50"></label>
+              <label><span>币种</span><select data-field="currency"><option value="">不限</option><option>USD</option><option>CNY</option><option>EUR</option><option>GBP</option><option>HKD</option><option>JPY</option><option>TWD</option><option>CAD</option><option>AUD</option><option>SGD</option></select></label>
+              <label><span>账期</span><select data-field="cycle"><option value="">不限</option><option value="month">月付</option><option value="quarter">季付</option><option value="halfyear">半年付</option><option value="year">年付</option></select></label>
+            </div>
+          </fieldset>
+          <details id="resource-fields" class="resource-fields">
+            <summary>配置要求 <small>CPU、内存、硬盘、流量、带宽</small></summary>
+            <div class="alert-fields fields-two">
+              <label><span>CPU 至少（核）</span><input data-field="min_cpu" type="number" min="1" step="1"></label>
+              <label><span>内存至少（MB）</span><input data-field="min_ram" type="number" min="1" step="1"></label>
+              <label><span>硬盘至少（GB）</span><input data-field="min_disk" type="number" min="1" step="any"></label>
+              <label><span>流量至少（GB）</span><input data-field="min_traffic" type="number" min="1" step="any"></label>
+              <label><span>带宽至少（Mbps）</span><input data-field="min_bandwidth" type="number" min="1" step="any"></label>
+            </div>
+          </details>
+          <div class="alert-actions editor-actions">
+            <button id="preview" type="button">预览匹配</button>
+            <button id="save-rule" class="alert-primary" type="submit">保存订阅</button>
+          </div>
+        </form>
+        <div id="preview-result" class="preview" aria-live="polite" hidden></div>
+      </section>
+
+    </div>
+  </div>
+</main>
+<footer class="footer">VPS Radar <span aria-hidden="true">·</span> 补货提醒</footer>
+
+<script>
+const $=id=>document.getElementById(id),fields=[...document.querySelectorAll('[data-field]')];let token='',editId=null,busy=false,connected=false,linkRequest=null,linkTimer=0,linkGeneration=0,pollInFlight=false;try{token=sessionStorage.getItem('radar-session')||''}catch{}const initial=new URLSearchParams(location.search),product=initial.get('product')||'';for(let f of fields){let v=initial.get(f.dataset.field);if(v&&v.length<=150)f.value=v}if(initial.get('review'))document.getElementById('notice').textContent='请确认订阅条件。当前库存、收藏和数据来源不作为补货条件。';if([...fields].some(f=>f.dataset.field.startsWith('min_')&&f.value))$('resource-fields').open=true;const labels={merchant:'商家',keyword:'关键词 OR',keyword_all:'关键词 AND',min_cpu:'CPU 至少',min_ram:'内存至少（MB）',min_disk:'硬盘至少（GB）',min_traffic:'流量至少（GB）',min_bandwidth:'带宽至少（Mbps）',region:'地区',route:'线路',kind:'类型',currency:'币种',cycle:'账期',max_price:'最高价'};const valueNames={special:'特价',historical:'历史',regular:'常规',unclassified:'未分类',month:'月付',quarter:'季付',halfyear:'半年付',year:'年付'};
+function msg(text,error=false){$('notice').textContent=text;$('notice').className=error?'error':'good'}function setToken(v,session=!!v){token=v;connected=session;try{v?sessionStorage.setItem('radar-session',v):sessionStorage.removeItem('radar-session')}catch{}$('pair').hidden=connected;$('manage').hidden=!connected;$('logout').hidden=!connected;$('subscription-summary').hidden=!connected}
 function timeoutSignal(ms){if(typeof AbortSignal.timeout==='function')return AbortSignal.timeout(ms);let c=new AbortController();setTimeout(()=>c.abort(),ms);return c.signal}
 async function api(action,extra={}){let res=await fetch('/api/subscriptions',{method:'POST',headers:{'Content-Type':'application/json',...(token?{'Authorization':'Bearer '+token}:{})},body:JSON.stringify({action,...extra}),signal:timeoutSignal(60000)});let data=await res.json();if(res.status===401)setToken('',false);if(!res.ok)throw Error(data.error||'操作失败');return data}
-function text(tag,v){let el=document.createElement(tag);el.textContent=v;return el}function button(v,fn,cls=''){let b=text('button',v);b.className=cls;b.onclick=()=>run(fn);return b}function summary(filters){return Object.entries(filters).map(([k,v])=>`${labels[k]||k}：${(Array.isArray(v)?v:[v]).map(x=>valueNames[x]||choiceLabels[k]?.get(x)||choiceLabels[k]?.get(String(x).toLowerCase())||x).join(' / ')}`).join(' · ')}
-const choiceLabels={merchant:new Map(),region:new Map(),route:new Map()};function syncChoices(){for(let key of ['merchant','region','route']){let input=fields.find(x=>x.dataset.field===key),root=$('chosen-'+key);root.replaceChildren();for(let id of input.value.split('|').map(x=>x.trim()).filter(Boolean)){let label=choiceLabels[key].get(id)||choiceLabels[key].get(id.toLowerCase())||id;let b=text('button',label+' ×');b.type='button';b.onclick=()=>{input.value=input.value.split('|').map(x=>x.trim()).filter(x=>x!==id).join('|');syncChoices()};root.append(b)}}}function setupChoices(key,options){let sel=$('pick-'+key),input=fields.find(x=>x.dataset.field===key);for(let item of options){choiceLabels[key].set(item.id,item.name);choiceLabels[key].set(item.id.toLowerCase(),item.name);sel.add(new Option(item.name,item.id))}sel.onchange=()=>{let values=input.value.split('|').map(x=>x.trim()).filter(Boolean);if(sel.value&&!values.some(x=>x.toLowerCase()===sel.value.toLowerCase())&&values.length<10)values.push(sel.value);input.value=values.join('|');sel.value='';syncChoices()}}function render(data){$('rule-list').replaceChildren();$('item-list').replaceChildren();for(let r of data.rules){let row=document.createElement('div');row.className='entry';row.append(text('strong',summary(r.filters)),text('small',r.enabled?'已启用':'已暂停'));let controls=document.createElement('div');controls.className='actions';controls.append(button('编辑',()=>edit(r)),button(r.enabled?'暂停':'启用',async()=>{render(await api('toggle',{id:r.id,enabled:!r.enabled}));msg('订阅状态已更新。')}),button('删除',async()=>{if(confirm('删除这个条件订阅？')){render(await api('remove',{id:r.id}));if(editId===r.id)reset();msg('已删除。')}},'danger'));row.append(controls);$('rule-list').append(row)}if(!data.rules.length)$('rule-list').append(text('p','还没有条件订阅。'));for(let r of data.items){let row=document.createElement('div');row.className='entry';row.append(text('strong',r.name),text('small',r.merchant+(r.retired?' · 已停止监控':'')),button('取消关注',async()=>{render(await api('unfollow',{product:r.id}));msg('已取消关注。')},'danger'));$('item-list').append(row)}if(!data.items.length)$('item-list').append(text('p','还没有关注单品。'))}
-function edit(r){editId=r.id;$('resource-fields').open=Object.keys(r.filters).some(x=>x.startsWith('min_'));for(let f of fields){let v=r.filters[f.dataset.field];f.value=Array.isArray(v)?v.join('|'):(v??'')}syncChoices();$('editor-title').textContent='编辑订阅';$('save-rule').textContent='保存修改';$('preview-result').hidden=true;$('rule-form').scrollIntoView({block:'center',behavior:'smooth'})}function reset(){editId=null;$('rule-form').reset();for(let f of fields)f.value='';syncChoices();$('editor-title').textContent='新建订阅';$('save-rule').textContent='保存订阅';$('preview-result').hidden=true}function collect(){return Object.fromEntries(fields.filter(f=>f.value.trim()).map(f=>[f.dataset.field,f.value.trim()]))}
-async function run(fn){if(busy)return;busy=true;let buttons=[...document.querySelectorAll('button')];for(let b of buttons)b.disabled=true;try{await fn()}catch(e){msg(e.message||'连接失败，请重试。',true)}finally{busy=false;for(let b of buttons)b.disabled=false}}
-async function load(){let legacy=token;setToken('',false);if(legacy)token=legacy;try{let data=await api('list');setToken(token,true);render(data)}catch{};try{let r=await fetch('/api/telegram',{signal:timeoutSignal(10000)}),d=await r.json();$('connect-start').disabled=!d.connect;$('connect-status').textContent=d.connect?'使用 @'+d.username+' 接收提醒。':d.enabled?'Telegram 正在连接，请刷新后重试。':'补货提醒暂未开放。';if(d.enabled&&!d.connect)$('legacy-pair').open=true}catch{$('connect-status').textContent='暂时无法连接，请刷新后重试。'};if(product){$('follow-section').hidden=false;$('follow-name').textContent='已选择套餐';try{let r=await fetch('/api/product?id='+encodeURIComponent(product),{signal:timeoutSignal(12000)});if(r.ok){let p=await r.json();$('follow-name').textContent=(p.display?.name||p.name)+' · '+p.merchant_name}}catch{}}try{let r=await fetch('/api/subscription-options',{signal:timeoutSignal(12000)});if(r.ok){let d=await r.json();setupChoices('merchant',d.merchants);setupChoices('region',d.regions);setupChoices('route',d.routes.map(x=>({id:x,name:x})));syncChoices();if(connected)render(await api('list'))}}catch{};if(!connected)restoreLink();else try{sessionStorage.removeItem('radar-link')}catch{}}
-$('pair-form').onsubmit=e=>{e.preventDefault();run(async()=>{let res=await fetch('/api/session',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code:$('pair-code').value.trim()}),signal:timeoutSignal(15000)});let data=await res.json();if(!res.ok)throw Error(data.error||'绑定失败');$('pair-code').value='';setToken(data.token);render(await api('list'));msg('已绑定 Telegram。')})};$('logout').onclick=()=>run(async()=>{await api('logout');setToken('');reset();$('rule-list').replaceChildren();$('item-list').replaceChildren();msg('已退出，原有订阅继续有效。')});$('reset').onclick=reset;$('rule-form').onsubmit=e=>{e.preventDefault();run(async()=>{let payload={filters:collect()};if(editId!==null)payload.id=editId;render(await api('save',payload));reset();msg('订阅已保存。')})};$('preview').onclick=()=>run(async()=>{let d=await api('preview',{filters:collect()}),root=$('preview-result');root.replaceChildren(text('strong',`匹配 ${d.count} 个套餐`));let ul=document.createElement('ul');for(let p of d.items)ul.append(text('li',`${p.merchant} · ${p.name} · ${p.price||'—'} · ${p.status==='in'?'有货':p.status==='out'?'缺货':'待确认'}`));root.append(ul);root.hidden=false;msg('匹配预览已更新。')});$('test-notification').onclick=()=>run(async()=>{let d=await api('test');msg('Telegram 测试通知已发送。')});$('follow').onclick=()=>run(async()=>{render(await api('follow',{product}));$('follow-section').hidden=true;msg('已关注该套餐。')});async function linkAPI(action,extra={}){let r=await fetch('/api/connect',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,...extra}),signal:timeoutSignal(12000)}),d=await r.json();if(!r.ok)throw Error(d.error||'连接失败，请重试。');return d}
+function text(tag,v){let el=document.createElement(tag);el.textContent=v;return el}function button(v,fn,cls=''){let b=text('button',v);b.className=cls;b.onclick=()=>run(fn);return b}function describeFilters(filters) {
+ return Object.entries(filters).map(([key, value]) => {
+  const values = Array.isArray(value) ? value : [value];
+  const names = values.map(item => valueNames[item] || choiceLabels[key]?.get(item) || choiceLabels[key]?.get(String(item).toLowerCase()) || item);
+  return [key, labels[key] || key, names.join(key === 'keyword_all' ? ' + ' : ' / ')];
+ });
+}
+const choiceLabels={merchant:new Map(),region:new Map(),route:new Map()};function syncChoices(){for(let key of ['merchant','region','route']){let input=fields.find(x=>x.dataset.field===key),root=$('chosen-'+key);root.replaceChildren();for(let id of input.value.split('|').map(x=>x.trim()).filter(Boolean)){let label=choiceLabels[key].get(id)||choiceLabels[key].get(id.toLowerCase())||id;let b=text('button',label+' ×');b.type='button';b.onclick=()=>{input.value=input.value.split('|').map(x=>x.trim()).filter(x=>x!==id).join('|');syncChoices()};root.append(b)}}}function setupChoices(key,options){let sel=$('pick-'+key),input=fields.find(x=>x.dataset.field===key);for(let item of options){choiceLabels[key].set(item.id,item.name);choiceLabels[key].set(item.id.toLowerCase(),item.name);sel.add(new Option(item.name,item.id))}sel.onchange=()=>{let values=input.value.split('|').map(x=>x.trim()).filter(Boolean);if(sel.value&&!values.some(x=>x.toLowerCase()===sel.value.toLowerCase())&&values.length<10)values.push(sel.value);input.value=values.join('|');sel.value='';syncChoices()}}function element(tag, value, className) {
+ const node = text(tag, value);
+ node.className = className;
+ return node;
+}
+
+function render(data) {
+ const rules = $('rule-list'), items = $('item-list');
+ const active = data.rules.filter(rule => rule.enabled).length;
+ $('rule-count').textContent = data.rules.length;
+ $('enabled-count').textContent = active;
+ $('item-count').textContent = data.items.length;
+ $('rule-summary').textContent = `${data.rules.length} 条规则 · ${active} 条启用`;
+ $('item-summary').textContent = `${data.items.length} 个套餐`;
+ rules.replaceChildren();
+ items.replaceChildren();
+
+ for (const rule of data.rules) {
+  const row = element('article', '', 'entry rule-entry');
+  const fields = describeFilters(rule.filters);
+  const title = element('div', '', 'entry-head');
+  const subject = ['merchant', 'region', 'route', 'keyword', 'keyword_all']
+   .map(key => fields.find(entry => entry[0] === key)?.[2])
+   .filter(Boolean).slice(0, 2).join(' · ');
+  title.append(text('strong', subject || '补货规则'), element('span', rule.enabled ? '已启用' : '已暂停', `state-tag ${rule.enabled ? 'state-enabled' : 'state-paused'}`));
+  const conditions = element('dl', '', 'condition-list');
+  for (const [key, label, value] of fields) {
+   const condition = element('div', '', 'condition');
+   condition.dataset.key = key;
+   condition.append(text('dt', label), text('dd', value));
+   conditions.append(condition);
+  }
+  const controls = element('div', '', 'alert-actions');
+  controls.append(
+   button('编辑', () => edit(rule)),
+   button(rule.enabled ? '暂停' : '启用', async () => {
+    render(await api('toggle', {id: rule.id, enabled: !rule.enabled}));
+    msg('订阅状态已更新。');
+   }),
+   button('删除', async () => {
+    if (!confirm('删除这个条件订阅？')) return;
+    render(await api('remove', {id: rule.id}));
+    if (editId === rule.id) reset();
+    msg('已删除。');
+   }, 'danger')
+  );
+  row.append(title, conditions, controls);
+  rules.append(row);
+ }
+ if (!data.rules.length) {
+  const empty = element('div', '', 'alerts-empty');
+  empty.append(text('strong', '还没有条件订阅。'), text('p', '可按商家、地区或线路设定补货提醒。'));
+  rules.append(empty);
+ }
+
+ for (const item of data.items) {
+  const row = element('article', '', 'entry watched-entry');
+  const merchant = choiceLabels.merchant.get(item.merchant) || item.merchant;
+  const details = document.createElement('div');
+  details.append(text('small', merchant + (item.retired ? ' · 已停止监控' : '')), text('strong', item.name));
+  row.append(element('span', merchant.slice(0, 1).toUpperCase(), 'watch-mark'), details, button('取消关注', async () => {
+   render(await api('unfollow', {product: item.id}));
+   msg('已取消关注。');
+  }, 'danger'));
+  items.append(row);
+ }
+ if (!data.items.length) {
+  const empty = element('div', '', 'alerts-empty');
+  empty.append(text('strong', '还没有关注单品。'), text('p', '在库存页选中套餐后，可直接订阅它的补货提醒。'));
+  items.append(empty);
+ }
+}
+function focusEditor(){
+ $('editor-title').focus({preventScroll:true});
+ $('rule-editor').scrollIntoView({block:'nearest'});
+}
+function edit(rule){
+ editId=rule.id;
+ $('resource-fields').open=Object.keys(rule.filters).some(key=>key.startsWith('min_'));
+ for(const field of fields){
+  const value=rule.filters[field.dataset.field];
+  field.value=Array.isArray(value)?value.join('|'):(value??'');
+ }
+ syncChoices();
+ $('editor-title').textContent='编辑订阅';
+ $('save-rule').textContent='保存修改';
+ $('preview-result').hidden=true;
+ focusEditor();
+}
+function reset(){
+ editId=null;
+ $('rule-form').reset();
+ for(const field of fields)field.value='';
+ syncChoices();
+ $('resource-fields').open=false;
+ $('editor-title').textContent='新建订阅';
+ $('save-rule').textContent='保存订阅';
+ $('preview-result').hidden=true;
+}
+$('new-rule').onclick=()=>{reset();focusEditor()};
+function collect(){return Object.fromEntries(fields.filter(f=>f.value.trim()).map(f=>[f.dataset.field,f.value.trim()]))}
+async function run(fn){if(busy)return;busy=true;let buttons=[...document.querySelectorAll('button:not(:disabled)')];for(let b of buttons)b.disabled=true;try{await fn()}catch(e){msg(e.message||'连接失败，请重试。',true)}finally{busy=false;for(let b of buttons)b.disabled=false}}
+async function load(){let legacy=token;setToken('',false);if(legacy)token=legacy;try{let data=await api('list');setToken(token,true);render(data)}catch{};try{let r=await fetch('/api/telegram',{signal:timeoutSignal(10000)}),d=await r.json();$('connect-start').disabled=!d.connect;if(d.username)$('channel-handle').textContent='@'+d.username+' · 接收补货提醒';$('connect-status').textContent=d.connect?'使用 @'+d.username+' 接收提醒。':d.enabled?'Telegram 正在连接，请刷新后重试。':'补货提醒暂未开放。';if(d.enabled&&!d.connect)$('legacy-pair').open=true}catch{$('connect-status').textContent='暂时无法连接，请刷新后重试。'};if(product){$('follow-section').hidden=false;$('follow-name').textContent='已选择套餐';try{let r=await fetch('/api/product?id='+encodeURIComponent(product),{signal:timeoutSignal(12000)});if(r.ok){let p=await r.json();$('follow-name').textContent=(p.display?.name||p.name)+' · '+p.merchant_name}}catch{}}try{let r=await fetch('/api/subscription-options',{signal:timeoutSignal(12000)});if(r.ok){let d=await r.json();setupChoices('merchant',d.merchants);setupChoices('region',d.regions);setupChoices('route',d.routes.map(x=>({id:x,name:x})));syncChoices();if(connected)render(await api('list'))}}catch{};if(!connected)restoreLink();else try{sessionStorage.removeItem('radar-link')}catch{}}
+$('pair-form').onsubmit=e=>{e.preventDefault();run(async()=>{let res=await fetch('/api/session',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code:$('pair-code').value.trim()}),signal:timeoutSignal(15000)});let data=await res.json();if(!res.ok)throw Error(data.error||'绑定失败');$('pair-code').value='';setToken(data.token);render(await api('list'));msg('已绑定 Telegram。')})};$('logout').onclick=()=>run(async()=>{await api('logout');setToken('');reset();$('rule-list').replaceChildren();$('item-list').replaceChildren();msg('已退出，原有订阅继续有效。')});$('reset').onclick=reset;$('rule-form').onsubmit=e=>{e.preventDefault();run(async()=>{let payload={filters:collect()};if(editId!==null)payload.id=editId;render(await api('save',payload));reset();msg('订阅已保存。')})};$('preview').onclick=()=>run(async()=>{let d=await api('preview',{filters:collect()}),root=$('preview-result');root.replaceChildren(text('strong',`匹配 ${d.count} 个套餐`));let ul=document.createElement('ul');for(let p of d.items)ul.append(text('li',`${p.merchant} · ${p.name} · ${p.price||'—'} · ${p.status==='in'?'有货':p.status==='out'?'缺货':'待确认'}`));if(d.items.length)root.append(ul);else root.append(text('p','当前没有套餐符合这些条件。'));root.hidden=false;msg('')});$('test-notification').onclick=()=>run(async()=>{let d=await api('test');msg('Telegram 测试通知已发送。')});$('follow').onclick=()=>run(async()=>{render(await api('follow',{product}));$('follow-section').hidden=true;msg('已关注该套餐。')});async function linkAPI(action,extra={}){let r=await fetch('/api/connect',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,...extra}),signal:timeoutSignal(12000)}),d=await r.json();if(!r.ok)throw Error(d.error||'连接失败，请重试。');return d}
 function clearLink(){clearTimeout(linkTimer);linkGeneration++;linkRequest=null;try{sessionStorage.removeItem('radar-link')}catch{};$('open-bot').hidden=true;$('connect-cancel').hidden=true;$('connect-code').hidden=true;$('connect-start').hidden=false}
 async function pollLink(generation){if(!linkRequest||generation!==linkGeneration||connected||pollInFlight)return;pollInFlight=true;try{let d=await linkAPI('status',{request:linkRequest.request,proof:linkRequest.proof});if(generation!==linkGeneration)return;if(d.state==='connected'){let list=await api('list');clearLink();setToken('',true);render(list);msg('Telegram 已连接。');return}if(d.state==='expired'||Date.now()>linkRequest.until){try{let list=await api('list');clearLink();setToken('',true);render(list);msg('Telegram 已连接。');return}catch{}clearLink();$('connect-status').textContent='连接已失效，请重新连接。';return}}catch(e){if(generation!==linkGeneration)return;$('connect-status').textContent='连接中，正在自动重试…'}finally{pollInFlight=false;if(linkRequest&&!connected&&!document.hidden){let next=linkGeneration;linkTimer=setTimeout(()=>pollLink(next),1600)}}}
 function showLink(d){let u=new URL(d.url);if(u.protocol!=='https:'||u.hostname!=='t.me')throw Error('连接地址无效。');linkRequest=d;let generation=++linkGeneration;$('open-bot').href=u.href;$('open-bot').hidden=false;$('connect-start').hidden=true;$('connect-cancel').hidden=false;$('connect-code').hidden=false;$('connect-number').textContent=d.code;$('connect-status').textContent='请在 Telegram 确认连接。';if(!document.hidden)pollLink(generation);return u.href}

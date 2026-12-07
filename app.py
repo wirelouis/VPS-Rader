@@ -603,6 +603,14 @@ class Handler(BaseHTTPRequestHandler):
   except (TimeoutError,OSError):return self.respond({'error':'请求超时，请重试。'},status=408)
  def do_GET(self):
   path=urllib.parse.urlsplit(self.path).path
+  if path=='/assets/ui.css':
+   return self.respond((ROOT/'web'/'ui.css').read_bytes(),'text/css; charset=utf-8')
+  if path=='/assets/workspace.css':
+   return self.respond((ROOT/'web'/'workspace.css').read_bytes(),'text/css; charset=utf-8')
+  if path=='/assets/theme.js':
+   return self.respond((ROOT/'web'/'theme.js').read_bytes(),'text/javascript; charset=utf-8')
+  if path=='/assets/InterVariable.woff2':
+   return self.respond((ROOT/'web'/'InterVariable.woff2').read_bytes(),'font/woff2',cache='public, max-age=86400')
   if path in ('/assets/brand','/assets/flag'):
    key=urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).get('id',[''])[0]
    data=brand_assets.icon('brands' if path=='/assets/brand' else 'flags',key)

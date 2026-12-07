@@ -21,7 +21,14 @@ def main():
                     page.goto(base+'/subscriptions?product=dmit%3A186');page.locator('#legacy-pair').evaluate('(e)=>e.open=true');expect(page.locator('#pair-code')).to_be_enabled();page.locator('#pair-code').fill(code);page.locator('#pair-form button').click();expect(page.locator('#manage')).to_be_visible()
                     page.locator('#pick-merchant').select_option('dmit');expect(page.locator('#chosen-merchant')).to_contain_text('DMIT');page.locator('[data-field="keyword"]').fill('MALIBU | CORONA');page.locator('#preview').click();expect(page.locator('#preview-result')).to_be_visible();expect(page.locator('#preview-result')).to_contain_text('MALIBU')
                     page.locator('#save-rule').click();expect(page.locator('#rule-list')).to_contain_text('已启用');page.get_by_role('button',name='编辑',exact=True).click();page.locator('[data-field="keyword"]').fill('MALIBU');page.locator('#save-rule').click();expect(page.locator('#rule-list')).not_to_contain_text('CORONA');page.get_by_role('button',name='暂停',exact=True).click();expect(page.locator('#rule-list')).to_contain_text('已暂停');page.get_by_role('button',name='启用',exact=True).click();expect(page.locator('#rule-list')).to_contain_text('已启用')
-                    page.locator('#follow').click();expect(page.locator('#item-list')).to_contain_text('MALIBU');page.locator('#test-notification').click();expect(page.locator('#notice')).to_contain_text('测试通知已发送');assert transport.call_args.args[1]['chat_id']==width
+                    expect(page.locator('#rule-count')).to_have_text('1');expect(page.locator('#enabled-count')).to_have_text('1')
+                    page.get_by_role('button',name='编辑',exact=True).click()
+                    page.locator('#new-rule').click()
+                    expect(page.locator('#editor-title')).to_have_text('新建订阅')
+                    expect(page.locator('#editor-title')).to_be_focused()
+                    expect(page.locator('[data-field="keyword"]')).to_have_value('')
+                    expect(page.locator('#rule-count')).to_have_text('1')
+                    page.locator('#follow').click();expect(page.locator('#item-list')).to_contain_text('MALIBU');expect(page.locator('#item-count')).to_have_text('1');page.locator('#test-notification').click();expect(page.locator('#notice')).to_contain_text('测试通知已发送');assert transport.call_args.args[1]['chat_id']==width
                     cdp=context.new_cdp_session(page)
                     assert cdp.send('Runtime.evaluate',{'expression':'document.documentElement.scrollWidth <= innerWidth+1','returnByValue':True})['result']['value'],'subscription page overflow'
                     if a.screenshots:a.screenshots.mkdir(parents=True,exist_ok=True);page.screenshot(path=str(a.screenshots/f'subscriptions-{width}.png'),full_page=True)
