@@ -494,11 +494,14 @@ class Engine:
             if seed.get('pid_reference'):p['pid_reference']=seed['pid_reference']
             c.execute('UPDATE products SET payload=? WHERE id=?',(json.dumps(p,ensure_ascii=False),key))
             canonical='dmit:'+seed['pid']
+            if seed['pid']=='209' and str(p.get('pid'))=='209':
+                p['name_aliases']=sorted(set(p.get('name_aliases',[])+['HKG.EB.WEEv2','HKG.AS3.EB.WEE']))
+                c.execute('UPDATE products SET payload=? WHERE id=?',(json.dumps(p,ensure_ascii=False),key))
             if canonical==key:continue
             existing=c.execute('SELECT payload FROM products WHERE id=?',(canonical,)).fetchone()
             if existing:
                 q=json.loads(existing[0])
-                if q.get('merchant')!='dmit' or q.get('pid') not in (None,'',seed['pid']) or dmit_model(q.get('name'))!=dmit_model(seed['name']):continue
+                if q.get('merchant')!='dmit' or q.get('pid') not in (None,'',seed['pid']) or not (dmit_model(q.get('name'))==dmit_model(seed['name']) or seed['pid']=='209' and str(q.get('pid'))=='209' and dmit_model(q.get('name'))=='hkg.as3.eb.wee'):continue
                 q.update(pid=seed['pid'],url=seed['url'],kind='special')
                 c.execute('UPDATE products SET payload=? WHERE id=?',(json.dumps(q,ensure_ascii=False),canonical))
                 from gap_review import merge_existing
@@ -951,15 +954,19 @@ class Engine:
             # Replayed data or source replacement is not another restock.
             changed=False;direct_restock=False;reopened=False
         self.remember_stock(c,key,winner)
+        if payload.get('merchant')=='dmit' and payload.get('kind')=='special' and winner and winner['source']==source and winner['status']=='out':
+            c.execute('INSERT INTO dmit_reference_alerts VALUES(?,0,?) ON CONFLICT(product) DO UPDATE SET active=0,changed_at=excluded.changed_at WHERE active=1',(key,now))
         if not notify or not winner or winner['source']!=source or winner['status'] not in ('in','out') or not (changed or reopened or direct_restock):
             return False
         kind = 'restock' if winner['status'] == 'in' else 'soldout'
+        prior_alert=False
         if payload.get('merchant')=='dmit' and payload.get('kind')=='special':
             latch=c.execute('SELECT active FROM dmit_reference_alerts WHERE product=?',(key,)).fetchone()
-            if kind=='restock' and latch and latch[0]:return False
+            prior_alert=bool(kind=='restock' and latch and latch[0])
             c.execute('INSERT OR REPLACE INTO dmit_reference_alerts VALUES(?,?,?)',(key,int(kind=='restock'),now))
         eid = c.execute('INSERT INTO events(product,kind,ts,source) VALUES(?,?,?,?)', (key, kind, observed, source)).lastrowid
         if kind == 'restock':
+            if prior_alert:return True
             last_alert = c.execute("SELECT MAX(ts) FROM events WHERE product=? AND kind='restock' AND id<>?", (key, eid)).fetchone()[0]
             if last_alert is not None and observed-last_alert < self.cooldown:
                 return True
@@ -1034,6 +1041,7 @@ class Engine:
             reference=self.reference_choice(references[r['id']],now) if p.get('merchant')=='dmit' and p.get('kind')=='special' and str(p.get('pid')) not in ('209','220') else None
             if reference and not verified:
                 classification=reference['status']
+                inventory_state='unverified'
             classification_reason='observed_stock' if verified else 'third_party_reference' if reference else archived['reason'] if archived else 'no_current_purchase_evidence'
             p.update(id=r['id'],status=classification,stock_verified=verified,
                      classification_reason=classification_reason,reference_stock=reference,

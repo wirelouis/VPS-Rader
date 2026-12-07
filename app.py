@@ -464,22 +464,25 @@ def outbox_once():
  ttl=policy.env_int('NOTIFICATION_TTL')
  with db(write=True,priority=True) as c:
   c.execute("UPDATE outbox SET sent=1,delivery_state='expired',finished_at=? WHERE sent=0 AND event IN (SELECT id FROM events WHERE ts<?)",(int(time.time()),int(time.time())-ttl))
-  rows=c.execute('SELECT o.*, e.product, e.ts, e.source FROM outbox o JOIN events e ON e.id=o.event WHERE o.sent=0 AND o.next_try<=? ORDER BY o.event LIMIT 30',(int(time.time()),)).fetchall()
+  rows=c.execute('SELECT o.*, e.product, e.ts, e.source, e.kind FROM outbox o JOIN events e ON e.id=o.event WHERE o.sent=0 AND o.next_try<=? ORDER BY o.event LIMIT 30',(int(time.time()),)).fetchall()
  for r in rows:
   now=int(time.time())
   with db() as c:
    if not bot_identity_ready(c):return
    payload_row=c.execute('SELECT payload FROM products WHERE id=?',(r['product'],)).fetchone()
    winner=ENGINE.winner(c,r['product'],now)
-   active=payload_row and chat_allowed(r['chat']) and subscriptions.notification_state(c,r['chat'])!='reauthorize' and r['chat'] in features.eligible_chats(c,json.loads(payload_row['payload']),now,winner['source'] if winner else None)
+   reference=r['kind']=='reference_restock'
+   ref=c.execute('SELECT * FROM dmit_reference_stock WHERE product=? AND source=?',(r['product'],r['source'])).fetchone() if reference else None
+   ref_ok=bool(ref and ref['status']=='in' and ref['changed_at']==r['ts'] and 0<=now-ref['received_at']<=1800 and (not winner or winner['status']=='in'))
+   active=payload_row and chat_allowed(r['chat']) and subscriptions.notification_state(c,r['chat'])!='reauthorize' and r['chat'] in features.eligible_chats(c,json.loads(payload_row['payload']),now,r['source'] if reference else winner['source'] if winner else None)
    newer=c.execute("SELECT 1 FROM events WHERE product=? AND id>? AND kind='soldout'",(r['product'],r['event'])).fetchone()
    pending=c.execute('SELECT 1 FROM outbox WHERE event=? AND chat=? AND sent=0',(r['event'],r['chat'])).fetchone()
    payload=json.loads(payload_row['payload']) if payload_row else {}
-   message=ENGINE.alert_message(c,payload,now,winner['source'],r['ts']) if payload and winner else ''
+   message=r['message'] if reference else ENGINE.alert_message(c,payload,now,winner['source'],r['ts']) if payload and winner else ''
    url=payload.get('url','')
   outcome='cancelled'
   if not rt.fresh(r['ts'],now,ttl):outcome='expired'
-  elif pending and active and winner and winner['status']=='in' and winner['source']==r['source'] and not newer and now-r['ts']<=winner['ttl']:
+  elif pending and active and not newer and (ref_ok if reference else winner and winner['status']=='in' and winner['source']==r['source'] and now-r['ts']<=winner['ttl']):
    try:
     send(r['chat'],message,[[{'text':'查看商品','url':url}]] if url else None)
     outcome='delivered';meta('tg_delivery_status','ok')
@@ -529,7 +532,7 @@ def outbox_loop():
 
 # Compact browser view keeps every raw field used by search/detail/price, but
 # omits repeated source observations and quote history (full API unchanged).
-BROWSE_FIELDS=frozenset('id merchant name pid kind region region_raw route route_raw category specs traffic price quote price_filter url status stock_verified stock_checked_at stock_received_at stock_changed_at stock_time_basis last_processed_at price_checked_at classification_reason archived_at archive_reason archive_evidence observed last_checked last_observed inventory_source inventory_source_label inventory_state inventory_reason stock_expires_at quote_expires_at display supplement_key subscribe_url availability_policy availability_reason availability_reference availability_expires_at last_known_stock stock_fallbacks'.split())
+BROWSE_FIELDS=frozenset('id merchant name pid kind region region_raw route route_raw category specs traffic price quote price_filter url status stock_verified stock_checked_at stock_received_at stock_changed_at stock_time_basis last_processed_at price_checked_at classification_reason archived_at archive_reason archive_evidence observed last_checked last_observed inventory_source inventory_source_label inventory_state inventory_reason stock_expires_at quote_expires_at display supplement_key subscribe_url availability_policy availability_reason availability_reference availability_expires_at last_known_stock stock_fallbacks reference_stock'.split())
 def public_product_aliases():
  with db() as c:return {r['old_id']:r['product'] for r in c.execute('SELECT old_id,product FROM product_aliases')}
 
@@ -591,7 +594,7 @@ def product_gaps(rows, engine=None, checks=None, now=None):
   if adapter in ('vmrack','ppflight','ovh','akile','cubecloud'):candidates.add(adapter)
   if merchant=='dmit':
    candidates.difference_update(('dmitpid','official','detail','whmcs','gap','custom'))
-   if p.get('kind')=='special':candidates.update(policy.DMIT_SPECIAL_SOURCES)
+   if p.get('kind')=='special' and str(p.get('pid')) not in ('209','220'):candidates.update(policy.DMIT_SPECIAL_SOURCES)
   if merchant=='cubecloud':candidates.add('cubecloud')
   if engine is not None:
    if merchant in engine.config.get('whmcs_merchants',[]):candidates.add('whmcs')
@@ -603,7 +606,7 @@ def product_gaps(rows, engine=None, checks=None, now=None):
    refs=[source+'.merchant.'+merchant,('details.' if source=='detail' else source+'.')+merchant,source+'.snapshot']
    h=next((health[x] for x in refs if x in health),{})
    o=status_by_source.get(source);a=attempts.get(source,{})
-   disabled=(merchant in registry.AGGREGATE_STOCK_ONLY and source in registry.DIRECT_STOCK_SOURCES) or h.get('status')=='disabled' or (source in ('whmcs','dmitea','dmitqixi','dmitding','vmrack','ppflight','buhuole','stockping','kunai','spacevps','ovh','akile','cubecloud') and switches.get(source.upper()+'_ENABLED') is False) or (source in ('official','detail','gap') and switches.get('DISCOVERY_ENABLED') is False)
+   disabled=(merchant in registry.AGGREGATE_STOCK_ONLY and source in registry.DIRECT_STOCK_SOURCES) or h.get('status')=='disabled' or (source in ('whmcs','dmitqixi','dmitding','vmrack','ppflight','buhuole','stockping','kunai','spacevps','ovh','akile','cubecloud') and switches.get(source.upper()+'_ENABLED') is False) or (source in ('official','detail','gap') and switches.get('DISCOVERY_ENABLED') is False)
    if disabled:reason='source_disabled'
    elif a and (not o or a['attempted']>=o['received']):reason=a['reason']
    elif o and o['status']=='unknown':reason='unknown_legacy_observation'
@@ -619,6 +622,7 @@ def product_gaps(rows, engine=None, checks=None, now=None):
   archive=bool(p.get('archived_at') or (':archive:' in key or p.get('kind')=='historical') and not any(o['status'] in ('in','out') for o in observations))
   reasons={e['reason'] for e in entries}
   if p.get('stock_verified'):group='verified_inventory'
+  elif p.get('reference_stock'):group='third_party_reference'
   elif p.get('archived_at'):group='historical_withdrawal'
   elif 'offline' in reasons:group='upstream_merchant_offline'
   elif archive:group='archive_without_live_observation'
@@ -638,7 +642,7 @@ def product_gaps(rows, engine=None, checks=None, now=None):
   if p.get('archived_at'):
    archives.append(dict(item,archive_reason=p.get('archive_reason'),archived_at=p.get('archived_at')))
   if not p.get('stock_verified'):
-   fallback.append(dict(item,classification='out',classification_reason=p.get('classification_reason')))
+   fallback.append(dict(item,classification=p['status'],classification_reason=p.get('classification_reason'),reference_stock=p.get('reference_stock')))
   if fields:
    # Structured and descriptive input are necessary to distinguish absent
    # source data from a parsing failure. Custom source strings are omitted.

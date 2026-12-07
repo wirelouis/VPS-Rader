@@ -33,7 +33,7 @@ REASON_LABELS={'identity_conflict':'商品身份冲突','offline':'上游离线'
     'missing_observation_time':'缺少观测时间','future_observation':'观测时间异常',
     'conflicting_same_timestamp':'同时间戳库存冲突','missing_from_complete_snapshot':'完整快照未收录',
     'awaiting_confirmation':'防误报二次观测','merchant_disabled':'商家停用',
-    'confirmed_unlisted':'已核实下架','sales_unavailable':'暂停销售','check_failed':'采集失败'}
+    'confirmed_unlisted':'已核实下架','sales_unavailable':'暂停销售','check_failed':'采集失败','reference_stock':'第三方参考库存'}
 TIME_BASIS_LABELS={'product_observation':'商品级观测','merchant_observation':'商家级观测',
     'direct_check':'直连检查','source_snapshot':'上游快照','upstream_event':'上游事件',
     'legacy_unspecified':'旧记录（未注明依据）'}
@@ -104,7 +104,7 @@ def query_projection(p,display):
     region=' '.join(str(v) for v in (p.get('region'),p.get('region_raw'),country,
              display.get('location'),code,*loc) if v)
     route=' '.join(display.get('route_labels',[]))
-    raw=[p.get(k) for k in ('id','merchant','name','specs','traffic','route','route_raw','category')]
+    raw=[p.get(k) for k in ('id','merchant','name','specs','traffic','route','route_raw','category')]+list(p.get('name_aliases') or [])
     return {'search_text':fold(' '.join(str(v) for v in (*raw,merchant.get('name'),merchant.get('display_name'),
                  *aliases,display.get('name'),region,route,*display.get('route_keys',[])) if v)),
             'region_search':fold(region),'route_search':fold(route)}

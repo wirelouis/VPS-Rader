@@ -166,9 +166,10 @@ def reconcile_exact_catalogue(e,c,now):
         rows.sort(key=lambda p:(p['id']!=identity,not bool(bound[p['id']]&{'stockping','kunai'}),p['id']))
         target=rows[0]
         for old in rows[1:]:
-            if name_key(old)!=name_key(target) or not compatible(old,target):continue
+            reviewed_pid=bool(old.get('merchant')==target.get('merchant')=='dmit' and str(old.get('pid'))==str(target.get('pid'))=='209' and {name_key(old),name_key(target)}<={'hkgebweev2','hkgas3ebwee','hkg.eb.weev2','hkg.as3.eb.wee'})
+            if not reviewed_pid and (name_key(old)!=name_key(target) or not compatible(old,target)):continue
             # Two independent upstream SKU IDs from the same source remain distinct.
-            if merge_existing(e,c,old['id'],target['id'],now,set(bound[old['id']])):
+            if merge_existing(e,c,old['id'],target['id'],now,set(bound[old['id']]),reviewed_pid=reviewed_pid):
                 merged+=1
     return merged
 
