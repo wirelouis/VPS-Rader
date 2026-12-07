@@ -1293,6 +1293,16 @@ class WHMCS(Adapter):
         super().__init__(e,'whmcs',env_int('WHMCS_INTERVAL',180,60))
         self.gap=env_int('WHMCS_REQUEST_GAP',6,6)
         self.next_due={};self.last_attempt={}
+    def loop(self):
+        # Per-merchant cooldowns are already enforced inside snapshot. A failed
+        # batch must not apply an exponential delay to every other merchant.
+        while not self.e.stop.is_set():
+            started=time.monotonic()
+            try:
+                detail=self.snapshot();self.e.health(self.name+'.snapshot','ok',detail)
+            except Exception as ex:
+                self.e.health(self.name+'.snapshot','error',f'{type(ex).__name__}: {ex}')
+            self.e.stop.wait(max(self.gap,self.interval-(time.monotonic()-started)))
     def snapshot(self):
         rows=self.e.products(); merchants=set(self.e.config.get('whmcs_merchants',['bwh','dmit']))
         candidates=[];seen=set()
@@ -1319,12 +1329,12 @@ class WHMCS(Adapter):
         with self.e.core.db() as c:watched={r[0] for r in c.execute('SELECT DISTINCT product FROM subs')}
         limit=env_int('WHMCS_MAX_PER_MERCHANT',4,1)
         for m,items in list(queues.items()):
-            items.sort(key=lambda x:(self.last_attempt.get(x[2]['id'],0),x[2]['id']))
+            items.sort(key=lambda x:(self.last_attempt.get(x[2]['id'],0),x[2]['id'] not in watched,x[2]['id']))
             stats[m]['candidates']=len(items)
             if self.next_due.get(m,0)-time.monotonic()>self.gap:
                 queues.pop(m,None);stats[m]['cooldown']=1;continue
-            priority=next((x for x in items if x[2]['id'] in watched),None)
-            queues[m]=([priority]+[x for x in items if x!=priority][:limit-1]) if priority else items[:limit]
+            # A watched product may win a tie, but cannot monopolize a bounded sweep.
+            queues[m]=items[:limit]
         # Round robin across merchants; a 429/503 skips that merchant for this sweep.
         while queues and not self.e.stop.is_set():
             eligible=[m for m in queues if time.monotonic()>=self.next_due.get(m,0)]

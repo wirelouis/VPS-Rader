@@ -220,3 +220,22 @@ class GapRepairs(unittest.TestCase):
         self.assertTrue(catalog_quality.non_vps({'id':'akkocloud:133','merchant':'akkocloud','name':'美国圣何塞CN2 GIA-E5 2697 V2 PLAN1'}))
         self.assertTrue(catalog_quality.non_vps({'id':'zorocloud:10','merchant':'zorocloud','name':'KR-Metal-Plus'}))
         self.assertFalse(catalog_quality.non_vps({'id':'zorocloud:10','merchant':'zorocloud','name':'Other VPS'}))
+
+    def test_buyvm_negative_quantity_and_scope(self):
+        self.assertEqual(discovery.stock_value('-1 Available','buyvm'),'out')
+        self.assertEqual(discovery.stock_value('-1 Available','dmit'),'unknown')
+        self.assertEqual(discovery.stock_value('2 Available','buyvm'),'in')
+        html='<html><body><div class="product"><div><h3>NY RYZEN KVM 2GB</h3><p>2 GB RAM</p><a href="/cart.php?a=add&amp;pid=1414">Order Now</a></div><span>-1 Available</span></div><div class="product"><h3>NY RYZEN KVM 4GB</h3><span>2 Available</span><a href="/cart.php?a=add&amp;pid=1415">Order Now</a></div></body></html>'
+        rows,_=discovery.parse_catalog(html,'https://my.frantech.ca/store/new-york','buyvm',{'my.frantech.ca'})
+        self.assertEqual({p['pid']:s for p,s in rows},{'1414':'out','1415':'in'})
+        rows,_=discovery.parse_catalog(html,'https://my.frantech.ca/store/new-york','buyvm',{'my.frantech.ca'},allow_stock=False)
+        self.assertTrue(all(s=='unknown' for p,s in rows))
+
+    def test_new_exact_reviewed_specs(self):
+        for key,name,cpu,ram,disk,traffic in [
+            ('cloudcone:official:0267d17ff752cc92ba32f039','BF-26 SSD VPS 6',12,16384,320,25600),
+            ('zouter:45','HK BGP Global - Standard',1,1024,15,2048),
+            ('zouter:43','HK BGP Global - Performance',1,1024,15,2048),
+        ]:
+            s=catalog_display.product_specs({'id':key,'merchant':key.split(':')[0],'name':name})
+            self.assertEqual((s['cpu'],s['ram_mb'],s['disk_gb'],s['traffic_gb'],s['bandwidth_mbps']),(cpu,ram,disk,traffic,1000))

@@ -2057,6 +2057,48 @@
       "source": "https://billing.spartanhost.net/store/ddos-protected-ssd-e5-kvm-vps-seattle",
       "reviewed_on": "2026-12-07",
       "level": "official_reference"
+    },
+    "cloudcone:official:0267d17ff752cc92ba32f039": {
+      "name": "BF-26 SSD VPS 6",
+      "fields": {
+        "cpu": 12,
+        "ram_mb": 16384,
+        "disk_gb": 320,
+        "disk_type": "SSD",
+        "port_mbps": 1000,
+        "traffic_gb": 25600
+      },
+      "source": "https://pull.hello.cloudcone.com/bf-2026-ssd-vps-sale/",
+      "reviewed_on": "2026-12-07",
+      "level": "merchant_reference"
+    },
+    "zouter:45": {
+      "name": "HK BGP Global - Standard",
+      "fields": {
+        "cpu": 1,
+        "ram_mb": 1024,
+        "disk_gb": 15,
+        "disk_type": "SSD",
+        "port_mbps": 1000,
+        "traffic_gb": 2048
+      },
+      "source": "https://www.nodeseek.com/post-576703-1",
+      "reviewed_on": "2026-12-07",
+      "level": "merchant_reference"
+    },
+    "zouter:43": {
+      "name": "HK BGP Global - Performance",
+      "fields": {
+        "cpu": 1,
+        "ram_mb": 1024,
+        "disk_gb": 15,
+        "disk_type": "SSD",
+        "port_mbps": 1000,
+        "traffic_gb": 2048
+      },
+      "source": "https://www.nodeseek.com/post-456033-1",
+      "reviewed_on": "2026-12-07",
+      "level": "community_reference"
     }
   }
 }
