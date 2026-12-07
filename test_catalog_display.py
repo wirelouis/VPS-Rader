@@ -15,6 +15,10 @@ class PresentationTests(unittest.TestCase):
         self.check('8 CPU vCores / 16GB RAM / 160GB SSD Storage / 200Mbps Unmetered Bandwidth','',cpu=8,ram_mb=16384,disk_gb=160,bandwidth_mbps=200,traffic_unlimited=True)
         self.check('4核 CPU / 4G 内存 / 40G 高性能NVMe固态 硬盘 / 1000Mbps 带宽 / 20000GB 月流量','',cpu=4,ram_mb=4096,disk_gb=40,traffic_gb=20000,bandwidth_mbps=1000)
         self.check('6 vCPU / 10 GiB / 100 GiB SSD / 1 个 IPv4','60Mbps / 3000GB 双向合计',cpu=6,ram_mb=10240,disk_gb=100,traffic_gb=3000,bandwidth_mbps=60,traffic_direction='both')
+    def test_dedirock_reference(self):
+        # DediRock public format and reference-page fixture; not an inventory adapter.
+        self.check('10 GB SSD Storage / 1 GB RAM Memory / 1 vCPU Core / 1 TB Bandwidth / 1 Gbp/s Connection / 1 IPv4 Address','',cpu=1,ram_mb=1024,disk_gb=10,disk_type='SSD',traffic_gb=1024,bandwidth_mbps=1000)
+        self.check('1 GB RAM / 1x vCore CPU / 20 GB SSD / 750 GB Bandwidth / 1 Gbp/s connection','',cpu=1,ram_mb=1024,disk_gb=20,traffic_gb=750,bandwidth_mbps=1000)
     def test_unknown_conflict(self):
         self.check('vps-2027-model1','',cpu=None,ram_mb=None,disk_gb=None,traffic_gb=None,traffic_unlimited=False)
         self.check('2C2G20GB 1Gbps@1TB/月','500 Mbps · 2048 GB/月',cpu=2,traffic_gb=None,bandwidth_mbps=None)

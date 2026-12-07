@@ -12,7 +12,7 @@ RAM=re.compile(SIZE+r'\s*(?:(?:DDR[345]|dedicated|ECC)\s*){0,3}(?:RAM|memory|内
 RAM_FIRST=re.compile(r'(?:RAM|memory|内存|內存)\s*[:：]\s*'+SIZE+r'(?![A-Za-z0-9])',re.I)
 DISK=re.compile(SIZE+r'\s*(?:(?:NVMe|SSD|HDD|SATA|pure|dedicated|高性能|固态|固態)\s*){0,5}(?:disk|storage|drive|硬盘|硬碟|NVMe|SSD|HDD)(?![A-Za-z])',re.I)
 DISK_FIRST=re.compile(r'(?:disk|storage|硬盘|硬碟)\s*[:：]\s*'+SIZE+r'(?![A-Za-z0-9])',re.I)
-BW=re.compile(r'(?<![\d.])'+NUM+r'\s*(Gbps|Mbps|Gb/s|Mb/s|Gbit(?:/s)?|Mbit(?:/s)?)(?![A-Za-z])',re.I)
+BW=re.compile(r'(?<![\d.])'+NUM+r'\s*(Gbps|Mbps|Gbp/s|Mbp/s|Gb/s|Mb/s|Gbit(?:/s)?|Mbit(?:/s)?)(?![A-Za-z])',re.I)
 TRAFFIC=re.compile(SIZE+r'\s*(?:/\s*(?:mo(?:nth)?|月)|每月|月流量|流量|(?:monthly\s+)?(?:data\s+)?transfer|(?:monthly\s+)?bandwidth)(?![A-Za-z])',re.I)
 TRAFFIC_FIRST=re.compile(r'(?:流量|transfer|monthly\s+traffic|monthly\s+bandwidth)\s*[:：]\s*'+SIZE+r'(?![A-Za-z0-9])',re.I)
 AFTER_AT=re.compile(r'@\s*'+SIZE+r'(?![A-Za-z0-9])',re.I)
@@ -40,6 +40,7 @@ def specs_for(name,specs,traffic):
             c,a,au,b,bu=m.groups();cpus.append(num(c,1024));rams.append(mb(a,au))
             d=mb(b,bu);disks.append(d/1024 if d is not None else None)
     cpus += [num(m.group(1),1024) for m in CPU.finditer(s)]
+    cpus += [num(m.group(1),1024) for m in re.finditer(r'(?<![\w.])(\d{1,3})\s*x\s*vCore\s+CPU\b',s,re.I)]
     rams += sizes(RAM,s)+sizes(RAM_FIRST,s)
     disks += sizes(DISK,s,1024)+sizes(DISK_FIRST,s,1024)
     # Only explicit C/G name suffixes supplement absent fields.
