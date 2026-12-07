@@ -1243,7 +1243,7 @@ class Aggregate(Adapter):
                     key=self.e.identity(c,self.name,item,upstream)
                     if state=='unknown' or not features.price_fields(item.get('price')):
                         c.execute('DELETE FROM quotes WHERE product=? AND source=? AND last_seen<=?',(key,self.name,min(ts,requested) if ts is not None else requested))
-                    self.e.ingest(c,self.name,item,upstream,state,ts,now,ttl=ttl,record_quote=(state!='unknown'),snapshot_cutoff=requested,check_reason=reason,time_basis=self.time_basis(r))
+                    self.e.ingest(c,self.name,item,upstream,state,ts,now,ttl=ttl,record_quote=(state!='unknown'),snapshot_cutoff=requested,check_reason=reason,time_basis=self.time_basis(rawrow))
                     c.execute('RELEASE aggregate_item')
                 except ValueError:
                     c.execute('ROLLBACK TO aggregate_item');c.execute('RELEASE aggregate_item')
