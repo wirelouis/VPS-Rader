@@ -209,3 +209,14 @@ class GapRepairs(unittest.TestCase):
                 self.assertEqual(c.execute("SELECT product FROM source_ids WHERE source='buhuole' AND upstream='duplicate'").fetchone()[0],target)
                 self.assertFalse(c.execute('SELECT 1 FROM products WHERE id=?',(old['id'],)).fetchone())
             self.assertEqual(next(p for p in e.products() if p['id']==target)['status'],'in')
+
+    def test_reviewed_vps_port_and_spartan_specs(self):
+        import catalog_quality
+        v={'id':'vps:104','merchant':'vps','name':'Duesseldorf Cloud KVM Starter','specs':'2C1G20GB 1TB/月'}
+        self.assertEqual(catalog_display.product_specs(v)['bandwidth_mbps'],1000)
+        self.assertIsNone(catalog_display.product_specs(dict(v,name='Different VPS'))['bandwidth_mbps'])
+        p={'id':'spartanhost:88','merchant':'spartanhost','name':'1000GB KVM'}
+        self.assertEqual(catalog_display.product_specs(p)['disk_gb'],1000)
+        self.assertTrue(catalog_quality.non_vps({'id':'akkocloud:133','merchant':'akkocloud','name':'美国圣何塞CN2 GIA-E5 2697 V2 PLAN1'}))
+        self.assertTrue(catalog_quality.non_vps({'id':'zorocloud:10','merchant':'zorocloud','name':'KR-Metal-Plus'}))
+        self.assertFalse(catalog_quality.non_vps({'id':'zorocloud:10','merchant':'zorocloud','name':'Other VPS'}))

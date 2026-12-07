@@ -937,6 +937,402 @@
       "source": "https://dedione.com/store/los-angeles-kvm-vps-global",
       "reviewed_on": "2026-12-07",
       "level": "official_reference"
+    },
+    "vps:104": {
+      "name": "Duesseldorf Cloud KVM Starter",
+      "fields": {
+        "port_mbps": 1000
+      },
+      "source": "https://v.ps/locations/duesseldorf/",
+      "reviewed_on": "2026-12-07",
+      "level": "official_reference"
+    },
+    "vps:105": {
+      "name": "Amsterdam Cloud KVM Essential",
+      "fields": {
+        "port_mbps": 1000
+      },
+      "source": "https://v.ps/locations/amsterdam/",
+      "reviewed_on": "2026-12-07",
+      "level": "official_reference"
+    },
+    "vps:106": {
+      "name": "Amsterdam Cloud KVM Pro",
+      "fields": {
+        "port_mbps": 1000
+      },
+      "source": "https://v.ps/locations/amsterdam/",
+      "reviewed_on": "2026-12-07",
+      "level": "official_reference"
+    },
+    "vps:107": {
+      "name": "Amsterdam Cloud KVM Premium",
+      "fields": {
+        "port_mbps": 1000
+      },
+      "source": "https://v.ps/locations/amsterdam/",
+      "reviewed_on": "2026-12-07",
+      "level": "official_reference"
+    },
+    "vps:112": {
+      "name": "Duesseldorf Cloud KVM Essential",
+      "fields": {
+        "port_mbps": 1000
+      },
+      "source": "https://v.ps/locations/duesseldorf/",
+      "reviewed_on": "2026-12-07",
+      "level": "official_reference"
+    },
+    "vps:113": {
+      "name": "Duesseldorf Cloud KVM Pro",
+      "fields": {
+        "port_mbps": 1000
+      },
+      "source": "https://v.ps/locations/duesseldorf/",
+      "reviewed_on": "2026-12-07",
+      "level": "official_reference"
+    },
+    "vps:114": {
+      "name": "Duesseldorf Cloud KVM Premium",
+      "fields": {
+        "port_mbps": 1000
+      },
+      "source": "https://v.ps/locations/duesseldorf/",
+      "reviewed_on": "2026-12-07",
+      "level": "official_reference"
+    },
+    "vps:118": {
+      "name": "Frankfurt Cloud KVM Starter",
+      "fields": {
+        "port_mbps": 1000
+      },
+      "source": "https://v.ps/locations/frankfurt/",
+      "reviewed_on": "2026-12-07",
+      "level": "official_reference"
+    },
+    "vps:119": {
+      "name": "Frankfurt Cloud KVM Essential",
+      "fields": {
+        "port_mbps": 1000
+      },
+      "source": "https://v.ps/locations/frankfurt/",
+      "reviewed_on": "2026-12-07",
+      "level": "official_reference"
+    },
+    "vps:120": {
+      "name": "Frankfurt Cloud KVM Pro",
+      "fields": {
+        "port_mbps": 1000
+      },
+      "source": "https://v.ps/locations/frankfurt/",
+      "reviewed_on": "2026-12-07",
+      "level": "official_reference"
+    },
+    "vps:121": {
+      "name": "Frankfurt Cloud KVM Premium",
+      "fields": {
+        "port_mbps": 1000
+      },
+      "source": "https://v.ps/locations/frankfurt/",
+      "reviewed_on": "2026-12-07",
+      "level": "official_reference"
+    },
+    "vps:122": {
+      "name": "Tallinn Cloud KVM Starter",
+      "fields": {
+        "port_mbps": 1000
+      },
+      "source": "https://v.ps/locations/tallinn/",
+      "reviewed_on": "2026-12-07",
+      "level": "official_reference"
+    },
+    "vps:123": {
+      "name": "Tallinn Cloud KVM Essential",
+      "fields": {
+        "port_mbps": 1000
+      },
+      "source": "https://v.ps/locations/tallinn/",
+      "reviewed_on": "2026-12-07",
+      "level": "official_reference"
+    },
+    "vps:124": {
+      "name": "Tallinn Cloud KVM Pro",
+      "fields": {
+        "port_mbps": 1000
+      },
+      "source": "https://v.ps/locations/tallinn/",
+      "reviewed_on": "2026-12-07",
+      "level": "official_reference"
+    },
+    "vps:125": {
+      "name": "Tallinn Cloud KVM Premium",
+      "fields": {
+        "port_mbps": 1000
+      },
+      "source": "https://v.ps/locations/tallinn/",
+      "reviewed_on": "2026-12-07",
+      "level": "official_reference"
+    },
+    "vps:135": {
+      "name": "London Cloud KVM Starter",
+      "fields": {
+        "port_mbps": 1000
+      },
+      "source": "https://v.ps/locations/london/",
+      "reviewed_on": "2026-12-07",
+      "level": "official_reference"
+    },
+    "vps:136": {
+      "name": "London Cloud KVM Essential",
+      "fields": {
+        "port_mbps": 1000
+      },
+      "source": "https://v.ps/locations/london/",
+      "reviewed_on": "2026-12-07",
+      "level": "official_reference"
+    },
+    "vps:137": {
+      "name": "London Cloud KVM Pro",
+      "fields": {
+        "port_mbps": 1000
+      },
+      "source": "https://v.ps/locations/london/",
+      "reviewed_on": "2026-12-07",
+      "level": "official_reference"
+    },
+    "vps:138": {
+      "name": "London Cloud KVM Premium",
+      "fields": {
+        "port_mbps": 1000
+      },
+      "source": "https://v.ps/locations/london/",
+      "reviewed_on": "2026-12-07",
+      "level": "official_reference"
+    },
+    "vps:140": {
+      "name": "Osaka Cloud KVM Starter",
+      "fields": {
+        "port_mbps": 1000
+      },
+      "source": "https://v.ps/locations/osaka/",
+      "reviewed_on": "2026-12-07",
+      "level": "official_reference"
+    },
+    "vps:141": {
+      "name": "Osaka Cloud KVM Essential",
+      "fields": {
+        "port_mbps": 1000
+      },
+      "source": "https://v.ps/locations/osaka/",
+      "reviewed_on": "2026-12-07",
+      "level": "official_reference"
+    },
+    "vps:142": {
+      "name": "Osaka Cloud KVM Pro",
+      "fields": {
+        "port_mbps": 1000
+      },
+      "source": "https://v.ps/locations/osaka/",
+      "reviewed_on": "2026-12-07",
+      "level": "official_reference"
+    },
+    "vps:143": {
+      "name": "Osaka Cloud KVM Premium",
+      "fields": {
+        "port_mbps": 1000
+      },
+      "source": "https://v.ps/locations/osaka/",
+      "reviewed_on": "2026-12-07",
+      "level": "official_reference"
+    },
+    "vps:144": {
+      "name": "San Jose Cloud KVM Starter",
+      "fields": {
+        "port_mbps": 1000
+      },
+      "source": "https://v.ps/locations/san-jose/",
+      "reviewed_on": "2026-12-07",
+      "level": "official_reference"
+    },
+    "vps:145": {
+      "name": "San Jose Cloud KVM Essential",
+      "fields": {
+        "port_mbps": 1000
+      },
+      "source": "https://v.ps/locations/san-jose/",
+      "reviewed_on": "2026-12-07",
+      "level": "official_reference"
+    },
+    "vps:146": {
+      "name": "San Jose Cloud KVM Pro",
+      "fields": {
+        "port_mbps": 1000
+      },
+      "source": "https://v.ps/locations/san-jose/",
+      "reviewed_on": "2026-12-07",
+      "level": "official_reference"
+    },
+    "vps:147": {
+      "name": "San Jose Cloud KVM Premium",
+      "fields": {
+        "port_mbps": 1000
+      },
+      "source": "https://v.ps/locations/san-jose/",
+      "reviewed_on": "2026-12-07",
+      "level": "official_reference"
+    },
+    "vps:148": {
+      "name": "Tokyo Cloud KVM Starter",
+      "fields": {
+        "port_mbps": 1000
+      },
+      "source": "https://v.ps/locations/tokyo/",
+      "reviewed_on": "2026-12-07",
+      "level": "official_reference"
+    },
+    "vps:149": {
+      "name": "Tokyo Cloud KVM Essential",
+      "fields": {
+        "port_mbps": 1000
+      },
+      "source": "https://v.ps/locations/tokyo/",
+      "reviewed_on": "2026-12-07",
+      "level": "official_reference"
+    },
+    "vps:150": {
+      "name": "Tokyo Cloud KVM Pro",
+      "fields": {
+        "port_mbps": 1000
+      },
+      "source": "https://v.ps/locations/tokyo/",
+      "reviewed_on": "2026-12-07",
+      "level": "official_reference"
+    },
+    "vps:151": {
+      "name": "Tokyo Cloud KVM Premium",
+      "fields": {
+        "port_mbps": 1000
+      },
+      "source": "https://v.ps/locations/tokyo/",
+      "reviewed_on": "2026-12-07",
+      "level": "official_reference"
+    },
+    "vps:152": {
+      "name": "Sydney Cloud KVM Starter",
+      "fields": {
+        "port_mbps": 1000
+      },
+      "source": "https://v.ps/locations/sydney/",
+      "reviewed_on": "2026-12-07",
+      "level": "official_reference"
+    },
+    "vps:153": {
+      "name": "Sydney Cloud KVM Essential",
+      "fields": {
+        "port_mbps": 1000
+      },
+      "source": "https://v.ps/locations/sydney/",
+      "reviewed_on": "2026-12-07",
+      "level": "official_reference"
+    },
+    "vps:154": {
+      "name": "Sydney Cloud KVM Pro",
+      "fields": {
+        "port_mbps": 1000
+      },
+      "source": "https://v.ps/locations/sydney/",
+      "reviewed_on": "2026-12-07",
+      "level": "official_reference"
+    },
+    "vps:155": {
+      "name": "Sydney Cloud KVM Premium",
+      "fields": {
+        "port_mbps": 1000
+      },
+      "source": "https://v.ps/locations/sydney/",
+      "reviewed_on": "2026-12-07",
+      "level": "official_reference"
+    },
+    "vps:177": {
+      "name": "Amsterdam Storage KVM Small",
+      "fields": {
+        "port_mbps": 1000
+      },
+      "source": "https://v.ps/locations/amsterdam/",
+      "reviewed_on": "2026-12-07",
+      "level": "official_reference"
+    },
+    "vps:181": {
+      "name": "Amsterdam Storage KVM Medium",
+      "fields": {
+        "port_mbps": 1000
+      },
+      "source": "https://v.ps/locations/amsterdam/",
+      "reviewed_on": "2026-12-07",
+      "level": "official_reference"
+    },
+    "vps:182": {
+      "name": "Amsterdam Storage KVM Large",
+      "fields": {
+        "port_mbps": 1000
+      },
+      "source": "https://v.ps/locations/amsterdam/",
+      "reviewed_on": "2026-12-07",
+      "level": "official_reference"
+    },
+    "vps:183": {
+      "name": "Amsterdam Storage KVM X-Large",
+      "fields": {
+        "port_mbps": 1000
+      },
+      "source": "https://v.ps/locations/amsterdam/",
+      "reviewed_on": "2026-12-07",
+      "level": "official_reference"
+    },
+    "vps:286": {
+      "name": "Hong Kong Cloud KVM Starter",
+      "fields": {
+        "port_mbps": 1000
+      },
+      "source": "https://v.ps/locations/hong-kong/",
+      "reviewed_on": "2026-12-07",
+      "level": "official_reference"
+    },
+    "vps:287": {
+      "name": "Hong Kong Cloud KVM Essential",
+      "fields": {
+        "port_mbps": 1000
+      },
+      "source": "https://v.ps/locations/hong-kong/",
+      "reviewed_on": "2026-12-07",
+      "level": "official_reference"
+    },
+    "vps:288": {
+      "name": "Hong Kong Cloud KVM Pro",
+      "fields": {
+        "port_mbps": 1000
+      },
+      "source": "https://v.ps/locations/hong-kong/",
+      "reviewed_on": "2026-12-07",
+      "level": "official_reference"
+    },
+    "vps:289": {
+      "name": "Hong Kong Cloud KVM Premium",
+      "fields": {
+        "port_mbps": 1000
+      },
+      "source": "https://v.ps/locations/hong-kong/",
+      "reviewed_on": "2026-12-07",
+      "level": "official_reference"
+    },
+    "vps:91": {
+      "name": "Amsterdam Cloud KVM Starter",
+      "fields": {
+        "port_mbps": 1000
+      },
+      "source": "https://v.ps/locations/amsterdam/",
+      "reviewed_on": "2026-12-07",
+      "level": "official_reference"
     }
   }
 }

@@ -58,6 +58,13 @@ def non_vps(p):
     # Do not infer product type from price or CPU model alone.
     if p.get('merchant')=='lisahost' and re.search(r'物理机|物理機|母鸡服务器|母雞伺服器|裸金属|bare[ -]metal|dedicated servers?',str(p.get('name') or '')+' '+str(p.get('category') or ''),re.I):
         return True
+    # Reviewed official dedicated-server categories, 2026-12-07.
+    # AkkoCloud groups 26, 28, 29; ZoroCloud Metal dedicated categories.
+    # Exact merchant/PID/name pairs, not an inference from hardware size.
+    if p.get('merchant') in ('akkocloud','zorocloud'):
+        reviewed = {"akkocloud:133":"美国圣何塞CN2 GIA-E5 2697 V2 PLAN1","akkocloud:134":"美国圣何塞CN2 GIA-E5 2697 V2 PLAN2","akkocloud:135":"美国圣何塞9929-E5 2697 V2 PLAN1","akkocloud:136":"美国圣何塞9929-E5 2697 V2 PLAN2","akkocloud:170":"德国法兰克福CN2 GIA-5950X","akkocloud:171":"德国法兰克福9929-5950x","akkocloud:172":"英国伦敦CN2 GIA-E5 2650 V4","akkocloud:173":"英国伦敦CN2 GIA-Silver 4214","akkocloud:174":"英国伦敦CN2 GIA-AMD EPYC 7552（交付时间预计下单后两周）","zorocloud:10":"KR-Metal-Plus","zorocloud:11":"KR-Metal-Pro","zorocloud:12":"TH-Metal-Plus","zorocloud:120":"HK-Metal-MAX","zorocloud:14":"VN-Metal-Plus","zorocloud:15":"HK-Metal-Host","zorocloud:2":"HK-Metal-Plus","zorocloud:209":"TW-Metal-Plus","zorocloud:3":"HK-Metal-Glod","zorocloud:36":"JP-Metal-Host","zorocloud:4":"HK-Metal-Pro","zorocloud:5":"JP-Metal-Plus","zorocloud:6":"JP-Metal-Pro","zorocloud:7":"JP-Metal-MAX","zorocloud:8":"KH-Metal-Plus","zorocloud:9":"KR-Metal-Max"}
+        key=str(p.get('id') or '')
+        if key in reviewed and key.split(':',1)[0]==p.get('merchant') and str(p.get('name') or '').casefold()==reviewed[key].casefold():return True
     return p.get('merchant')=='buyvm' and (
         str(p.get('pid') or '')=='1444' and str(p.get('name') or '').casefold().startswith('free software')
         or str(p.get('name') or '').casefold().startswith('free software. powerful software'))
