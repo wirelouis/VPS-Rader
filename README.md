@@ -173,3 +173,7 @@ RackNerd、RFCHOST、PQS 与此前停止监控的 SHLII 不再参与活跃商家
 ### 当前监控目标：51 家（取代上方历史记录）
 
 2026-12-07：LisaHost、EVOXT、LightLayer 经多次直连和公开接口核验，尚无稳定且可明确验证的库存来源，按维护策略退出，与此前退出的 RackNerd、RFCHOST、PQS、SHLII 一致。已保存的历史记录与订阅可取消，不参与活跃列表、库存轮询、覆盖统计或补货通知。新版浏览器库存快照使用独立键，避免已退休商家从旧缓存恢复。SpaceVPS 仅保留 VMRack 可选元数据补充，默认关闭。NoSLA、VMRack 仍保留：启用已验证的小时级来源须在自用部署的 .env 中设置 BUHUOLE_ENABLED=1。生产实时覆盖与有效库存覆盖分开报告；可用 `python tools/verify-running.py --require-merchants 51 --allow-low-frequency` 验收包含低频的覆盖率，去掉 --allow-low-frequency 则严格检查实时覆盖。尚未在宿主机完成最终验收。
+
+### 构建与外部库存诊断分离
+
+普通 PR 只执行一套完整离线回归（单元测试、编译、性能、实际 Docker、桌面/移动浏览器）；main 更新再执行一次。外部商家探测改为手动运行 External merchant diagnostics，直接检查不通过仍真实失败并保留报告；不再把第三方页面不可读误当普通构建失败。手动全覆盖验收的目标由旧 57 更新为 51，明确启用许可范围内的小时快照后检查有效观测；实时覆盖仍单独记录。VPSDan 公开页面调查是独立的一次性只读审计，尊重 robots 和访问拒绝，不导入第三方库存目录、不增加生产镜像依赖。

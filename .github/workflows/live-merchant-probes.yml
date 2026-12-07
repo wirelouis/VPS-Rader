@@ -1,18 +1,5 @@
-name: Live merchant gap probes
+name: External merchant diagnostics (manual)
 on:
-  pull_request:
-    paths:
-      - 'discovery.py'
-      - 'inventory.py'
-      - 'supplement.py'
-      - 'spacevps.py'
-      - 'registry.py'
-      - 'tools/probe-spacevps.py'
-      - 'tools/probe-supplement-coverage.py'
-      - 'tools/probe-vmrack-rendered.py'
-      - 'data/merchants.json'
-      - 'tools/probe-merchant-gaps.py'
-      - '.github/workflows/live-merchant-probes.yml'
   workflow_dispatch:
 permissions:
   contents: read
