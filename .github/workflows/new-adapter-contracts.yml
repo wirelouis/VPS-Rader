@@ -1,0 +1,94 @@
+name: New direct adapters and dynamic catalogue evidence
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [.github/workflows/new-adapter-contracts.yml]
+permissions:
+  contents: read
+jobs:
+  adapters:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        source: [akile, 'official:hostdare', buhuole]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify isolated adapter with real public response
+        env:
+          SOURCE: ${{ matrix.source }}
+        run: |
+          python tools/check-sources.py "$SOURCE" --http-evidence --report verification/adapter.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: adapter-${{ strategy.job-index }}
+          path: verification/adapter.json
+          retention-days: 7
+  dynamic:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    strategy:
+      fail-fast: false
+      matrix:
+        merchant: [cubecloud, lightlayer, shlii, evoxt, nosla]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install playwright && python -m playwright install --with-deps chromium
+      - name: Inspect unauthenticated public catalogue only
+        env:
+          MERCHANT: ${{ matrix.merchant }}
+        run: |
+          python - <<'PY'
+          from playwright.sync_api import sync_playwright
+          from urllib.parse import urlsplit,parse_qsl
+          import json,os,re
+          from registry import REGISTRY,hosts_for
+          m=os.environ['MERCHANT'];hosts=hosts_for(m)
+          urls={'cubecloud':'https://www.cubecloud.net/store/lax-lite?language=chinese','lightlayer':'https://www.lightlayer.net/','shlii':'https://shlii.io/market','evoxt':'https://evoxt.com/pricing/','nosla':'https://ccp.nosla.cloud/order/main/packages/sjc-pre-mon/?group_id=56'}
+          def shape(o,depth=0):
+              if depth>4:return type(o).__name__
+              if isinstance(o,dict):return {k:shape(v,depth+1) for k,v in list(o.items())[:25] if re.fullmatch(r'[a-zA-Z_][a-zA-Z0-9_]{0,50}',k)}
+              if isinstance(o,list):return {'length':len(o),'first':shape(o[0],depth+1) if o else None}
+              return type(o).__name__
+          with sync_playwright() as p:
+              browser=p.chromium.launch(headless=True)
+              context=browser.new_context()
+              context.route('**/*',lambda r:r.continue_() if r.request.method in ('GET','HEAD','OPTIONS') else r.abort())
+              page=context.new_page();seen=set()
+              def capture(r):
+                  u=urlsplit(r.url)
+                  if u.hostname not in hosts or r.request.method!='GET' or r.request.resource_type not in ('xhr','fetch'):return
+                  if u.path in seen or len(seen)>=15:return
+                  seen.add(u.path)
+                  print('public GET',u.hostname,u.path,'query keys',[k for k,v in parse_qsl(u.query)],r.status,flush=True)
+                  if 'json' in r.headers.get('content-type',''):
+                      try:print('public shape',json.dumps(shape(r.json()),ensure_ascii=False)[:2000],flush=True)
+                      except Exception:pass
+              page.on('response',capture)
+              try:
+                  res=page.goto(urls[m],wait_until='domcontentloaded',timeout=25000)
+                  print('page status',res.status if res else None,flush=True)
+                  if res and res.status in (401,403,429):raise ValueError('restricted or rate-limited')
+                  page.wait_for_timeout(7000)
+                  text=page.locator('body').inner_text()
+                  print('visible catalogue lines',json.dumps([x[:160] for x in text.splitlines() if re.search(r'库存|售罄|缺货|有货|可用|stock|sold out|available|vCPU|VPS|套餐|plan',x,re.I)][:35],ensure_ascii=False),flush=True)
+                  for s in page.locator('script[type="application/json"],script:not([src])').all()[:20]:
+                      t=s.text_content() or ''
+                      if len(t)>500000:continue
+                      keys=sorted(set(re.findall(r'["\']([a-zA-Z_][a-zA-Z0-9_]{0,40})["\']\\s*:',t)))
+                      if any(re.search(r'stock|product|plan|qty|sold|package|region',k,re.I) for k in keys):
+                          print('inline public schema',s.get_attribute('id'),len(t),keys[:70],flush=True)
+                          try:print('inline JSON shape',json.dumps(shape(json.loads(t)),ensure_ascii=False)[:2000],flush=True)
+                          except Exception:pass
+              except Exception as e:print('public page unavailable',type(e).__name__,str(e)[:200],flush=True)
+              browser.close()
+          PY
