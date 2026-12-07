@@ -2,6 +2,7 @@
 import re,unicodedata,urllib.parse,json
 from pathlib import Path
 import registry
+import radar_contract as contract
 import network_profiles
 from functools import lru_cache
 
@@ -644,7 +645,7 @@ def product_link_info(p):
     if not url and m=='ppflight' and str(p.get('pid') or '') in {'56','57','58','59','60','61','70','71','72','73','74','75','76','77'}:
         # Public SKU IDs; official landing-page PID, no referral code.
         url='https://www.ppflight.com/?pid='+str(p['pid'])
-    official=BRAND_DOMAINS.get(m,[])
+    official=registry.ALL_MERCHANTS.get(m,{}).get('link_hosts',[])
     home='https://'+official[0]+'/' if official else ''
     if m=='datawave' and 'datawave.sh' in merchant_hosts(m):home='https://datawave.sh/console/product/createServer'
     if not home:
@@ -667,6 +668,7 @@ def decorate(row):
     # are opt-in in the browser. An actual observation always stays visible.
     browseable=bool(p.get('status') in ('in','out') or has_specs or has_price or link_kind=='product')
     p['display']={'name':compact_name(p),'specs':specs,'route_labels':list(labels),'route_keys':route_filter_keys(labels),'product_url':url,'merchant_url':home,'link_kind':link_kind,'has_specs':has_specs,'browseable':browseable,'route_scope':(route_profile(p) or {}).get('scope','fixed'),'country':country,'location':city,'location_code':code,'region_group':country_group(country)}
+    p['display'].update(contract.query_projection(p,p['display']))
     return p
 def route_match(term,p):
     q=clean(term).casefold();q=ROUTE_ALIASES.get(q,q)
