@@ -273,7 +273,7 @@ def outbox_once():
  ttl=max(30,int(os.getenv('NOTIFICATION_TTL','120')))
  with db() as c:
   c.execute("UPDATE outbox SET sent=1,delivery_state='expired',finished_at=? WHERE sent=0 AND event IN (SELECT id FROM events WHERE ts<?)",(int(time.time()),int(time.time())-ttl))
-  rows=c.execute('SELECT o.*, e.product, e.ts FROM outbox o JOIN events e ON e.id=o.event WHERE o.sent=0 AND o.next_try<=? ORDER BY o.event LIMIT 30',(int(time.time()),)).fetchall()
+  rows=c.execute('SELECT o.*, e.product, e.ts, e.source FROM outbox o JOIN events e ON e.id=o.event WHERE o.sent=0 AND o.next_try<=? ORDER BY o.event LIMIT 30',(int(time.time()),)).fetchall()
  for r in rows:
   now=int(time.time())
   with db() as c:
@@ -282,11 +282,14 @@ def outbox_once():
    active=payload_row and r['chat'] in features.eligible_chats(c,json.loads(payload_row['payload']),now,winner['source'] if winner else None)
    newer=c.execute("SELECT 1 FROM events WHERE product=? AND id>? AND kind='soldout'",(r['product'],r['event'])).fetchone()
    pending=c.execute('SELECT 1 FROM outbox WHERE event=? AND chat=? AND sent=0',(r['event'],r['chat'])).fetchone()
+   payload=json.loads(payload_row['payload']) if payload_row else {}
+   message=ENGINE.alert_message(c,payload,now,winner['source']) if payload and winner else ''
+   url=payload.get('url','')
   outcome='cancelled'
   if now-r['ts']>ttl:outcome='expired'
-  elif pending and active and winner and winner['status']=='in' and not newer and now-r['ts']<=winner['ttl']:
+  elif pending and active and winner and winner['status']=='in' and winner['source']==r['source'] and not newer and now-r['ts']<=winner['ttl']:
    try:
-    send(r['chat'],r['message'],[[{'text':'查看商品','url':r['url']}]] if r['url'] else None)
+    send(r['chat'],message,[[{'text':'查看商品','url':url}]] if url else None)
     outcome='delivered';meta('tg_delivery_status','ok')
    except Exception as e:
     error='HTTP '+str(e.code) if isinstance(e,TelegramError) else type(e).__name__

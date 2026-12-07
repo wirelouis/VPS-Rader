@@ -22,6 +22,7 @@ def main():
     p.add_argument('--events',action='store_true',help='Check aggregate cursor and SSE handshake after a valid snapshot')
     p.add_argument('--report',type=pathlib.Path,help='Write a JSON report; never contains bot tokens or raw response bodies')
     p.add_argument('--require-all-merchants',action='store_true',help='Fail unless all target merchants have fresh observations at report time')
+    p.add_argument('--require-direct-merchant',choices=sorted(REGISTRY),help='Require fresh official/detail stock for this merchant; individual source failures remain visible')
     p.add_argument('--telegram',action='store_true',help='Optionally check getMe with configured token; sends no messages')
     a=p.parse_args();names=a.sources or ['ppflight','stockping','kunai','vmrack','ovh']
     if a.all:
@@ -29,6 +30,7 @@ def main():
     for n in names:
         if n not in ('ppflight','stockping','kunai','vmrack','whmcs','ovh') and not (n.startswith(('official:','details:')) and n.split(':',1)[1] in REGISTRY):p.error('unknown source '+n)
     report={'version':2,'mode':'live_http','started_at':int(time.time()),'sources':[],'limitations':['One snapshot per adapter; no actual restock event or Telegram message required/claimed. Coverage is evaluated at report time, so early observations can expire during a long sweep.']}
+    if a.require_direct_merchant and any(n not in ('official:'+a.require_direct_merchant,'details:'+a.require_direct_merchant) for n in names):p.error('--require-direct-merchant requires only that merchant official/detail sources')
     failures=False
     with tempfile.TemporaryDirectory() as d:
         app.DB=os.path.join(d,'check.db');app.init();e=app.ENGINE
@@ -67,6 +69,11 @@ def main():
         rows=e.products();cov=coverage(rows,[],e.config);report['coverage']={k:v for k,v in cov.items() if k!='merchants'}
         report['merchants']=[{k:r[k] for k in ('id','name','products','fresh','direct_fresh','state','sources')} for r in cov['merchants']]
         report['missing_live_merchants']=[r['id'] for r in cov['merchants'] if r['target'] and not r['fresh']]
+        report['source_failures']=[r['name'] for r in report['sources'] if r['status']!='passed']
+        if a.require_direct_merchant:
+            row=next((r for r in report['merchants'] if r['id']==a.require_direct_merchant),None)
+            report['merchant_acceptance']={'id':a.require_direct_merchant,'passed':bool(row and row['direct_fresh']>0 and any(r['status']=='passed' for r in report['sources']))}
+            failures=not report['merchant_acceptance']['passed']
         if a.require_all_merchants and report['missing_live_merchants']:failures=True
         if a.telegram:
             try:
@@ -76,7 +83,7 @@ def main():
                 report['telegram']={'status':'failed','error':type(ex).__name__};failures=True
         report['completed_at']=int(time.time());report['passed']=not failures;report['complete']=True
         if a.report:write_report(a.report,report)
-        print('\n'+json.dumps({'passed':report['passed'],'coverage':report['coverage'],'missing_live_merchants':report['missing_live_merchants']},ensure_ascii=False,indent=2))
+        print('\n'+json.dumps({'passed':report['passed'],'coverage':report['coverage'],'missing_live_merchants':report['missing_live_merchants'],'source_failures':report['source_failures'],'merchant_acceptance':report.get('merchant_acceptance')},ensure_ascii=False,indent=2))
     return int(failures)
 
 if __name__=='__main__':sys.exit(main())

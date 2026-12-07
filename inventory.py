@@ -418,13 +418,16 @@ class Engine:
             last_alert = c.execute("SELECT MAX(ts) FROM events WHERE product=? AND kind='restock' AND id<>?", (key, eid)).fetchone()[0]
             if last_alert is not None and observed-last_alert < self.cooldown:
                 return True
-            quote=features.current_quote(c,key,now,source)
-            price_line=('报价：'+quote['price']+' · '+LABELS.get(quote['source'],quote['source'])) if quote else ('历史参考价：'+payload['price']) if payload.get('price') else ''
-            delay=payload.get('upstream_delay_s') if source in ('stockping','kunai') else None
-            msg = '\n'.join(x for x in ['补货提醒', REGISTRY.get(payload['merchant'],{}).get('name',payload['merchant'])+' · '+payload['name'], price_line, payload.get('region',''), payload.get('specs',''), payload.get('traffic',''), '库存来源：'+LABELS.get(source,source)+'（以商家结算页为准）', f'上游声明缓存约 {delay} 秒' if delay else ''] if x)
+            msg=self.alert_message(c,payload,now,source)
             for chat in features.eligible_chats(c,payload,now,source):
                 c.execute('INSERT OR IGNORE INTO outbox(event,chat,message,url) VALUES(?,?,?,?)', (eid,chat,msg,payload.get('url','')))
         return True
+
+    def alert_message(self,c,payload,now,source):
+        quote=features.alert_quote(c,payload['id'],now,source)
+        price_line=('报价：'+quote['price']+' · '+LABELS.get(quote['source'],quote['source'])) if quote else ('历史参考价：'+payload['price']) if payload.get('price') else '暂无近期报价'
+        delay=payload.get('upstream_delay_s') if source in ('stockping','kunai') else None
+        return '\n'.join(x for x in ['补货提醒', REGISTRY.get(payload['merchant'],{}).get('name',payload['merchant'])+' · '+payload['name'],price_line,payload.get('region',''),payload.get('specs',''),payload.get('traffic',''),'库存来源：'+LABELS.get(source,source)+'（以商家结算页为准）',f'上游声明缓存约 {delay} 秒' if delay else ''] if x)
 
     def invalidate_merchant(self, source, merchant):
         with self.core.db() as c:

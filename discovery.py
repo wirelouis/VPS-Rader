@@ -185,7 +185,7 @@ class OfficialStore(Adapter):
         # Rotate discovered categories over sweeps instead of scanning hundreds of URLs at once.
         for _ in range(min(len(self.category_queue),max(0,self.limit-len(seeds)))):
             p=self.category_queue.popleft();pages.append(p);self.category_queue.append(p)
-        seen=set();total=0;valid=0;errors=[];last_request=False;success=0
+        seen=set();total=0;valid=0;errors=[];last_error=None;last_request=False;success=0
         while pages and len(seen)<self.limit and not self.e.stop.is_set():
             url=pages.popleft()
             if url in seen or not allowed_url(url,self.hosts):continue
@@ -217,9 +217,11 @@ class OfficialStore(Adapter):
                             valid+=1;self.e.ingest(c,self.name,item,item['id'],state,ts,now,ttl=ttl,record_quote=True)
                 success+=1
             except Exception as ex:
-                errors.append(f'{type(ex).__name__}: {ex}')
+                errors.append(f'{type(ex).__name__}: {ex}');last_error=ex
                 if getattr(ex,'retry',0):raise
-        if not success:raise ValueError('no successful official pages: '+'; '.join(errors)[:150])
+        if not success:
+            if last_error is not None:raise last_error
+            raise ValueError('no successful official pages')
         if not total:raise ValueError(f'{success} pages read, no stable product identity recognized; needs API or sample')
         self.last_valid=valid
         return f'{success}/{len(seen)} 页，{total} 条商品记录，{valid} 条明确库存观测；{len(errors)} 页失败'
@@ -273,6 +275,9 @@ def detail_state(html,url,merchant,expected_key,hosts):
     if not link or link[0]!=expected_key:return 'unknown'
     text=Tree(html).root.text()
     if CHALLENGE.search(text[:6000]):return 'unknown'
+    if merchant in ('buyvm','spartanhost') and link[1]:
+        from inventory import whmcs_state
+        return whmcs_state(html,url,link[1],hosts)
     if merchant=='cloudcone':
         out=bool(re.search(r'\bthis plan is out of stock\b',text,re.I))
         count=re.findall(r'\bonly\s+(\d+)\s+available in stock\b',text,re.I)
@@ -306,19 +311,25 @@ class ProductDetails(Adapter):
             link=product_link(r['url'],self.merchant,self.hosts)
             if link and link[0]==r['id']:candidates.append((r,link[2]))
         if not candidates:return '等待可识别的官方商品地址'
-        n=min(len(candidates),env_int('DETAIL_MAX_PRODUCTS',12,1));start=self.index%len(candidates);selected=(candidates+candidates)[start:start+n];self.index+=n;valid=0;attempted=0
+        n=min(len(candidates),env_int('DETAIL_MAX_PRODUCTS',12,1));start=self.index%len(candidates);selected=(candidates+candidates)[start:start+n];self.index+=n;valid=0;attempted=0;errors=[]
         for r,url in selected:
             if attempted and self.e.stop.wait(self.gap):break
             attempted+=1
-            code,h,body,final=self.e.merchant_get(self.merchant,url,{'Accept':'text/html','Cache-Control':'no-cache'},timeout=20,allowed_hosts=self.hosts)
-            st=detail_state(body.decode('utf-8',errors='replace'),final,self.merchant,r['id'],self.hosts) if code==200 else 'unknown'
-            now=int(time.time());ttl=max(self.e.ttl,self.interval*2);ts=direct_time(h,now,ttl)
-            with self.e.core.db() as c:
-                c.execute('BEGIN IMMEDIATE')
-                self.e.ingest(c,self.name,r,r['id'],st if ts is not None else 'unknown',ts,now,ttl=ttl)
-            valid+=int(st!='unknown' and ts is not None)
-        if not valid:raise ValueError(f'{attempted} detail pages; no explicit product stock signal')
-        return f'{valid}/{attempted} 商品详情有明确库存；{len(candidates)} 个候选'
+            try:
+                code,h,body,final=self.e.merchant_get(self.merchant,url,{'Accept':'text/html','Cache-Control':'no-cache'},timeout=20,allowed_hosts=self.hosts)
+                st=detail_state(body.decode('utf-8',errors='replace'),final,self.merchant,r['id'],self.hosts) if code==200 else 'unknown'
+                now=int(time.time());ttl=max(self.e.ttl,self.interval*2);ts=direct_time(h,now,ttl)
+                with self.e.core.db() as c:
+                    c.execute('BEGIN IMMEDIATE')
+                    self.e.ingest(c,self.name,r,r['id'],st if ts is not None else 'unknown',ts,now,ttl=ttl)
+                valid+=int(st!='unknown' and ts is not None)
+            except Exception as ex:
+                errors.append(ex)
+                if getattr(ex,'retry',0):raise
+        if not valid:
+            if errors and len(errors)==attempted:raise errors[-1]
+            raise ValueError(f'{attempted} detail pages; no explicit product stock signal; {len(errors)} errors')
+        return f'{valid}/{attempted} 商品详情有明确库存；{len(candidates)} 个候选；{len(errors)} 页异常'
 
 
 def get_field(obj,path):

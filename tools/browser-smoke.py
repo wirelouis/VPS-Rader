@@ -18,15 +18,18 @@ def main():
      context=browser.new_context(viewport={'width':width,'height':height});page=context.new_page();errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
      page.goto(a.url,wait_until='domcontentloaded',timeout=15000);page.wait_for_function("document.querySelector('#total').textContent !== '—'",timeout=15000)
      assert page.locator('#rows tr').count()>0,'no product rows'
-     page.locator('#query').fill('MALIBU');page.wait_for_function("document.querySelector('#rows').innerText.includes('MALIBU')")
+     page.locator('#query').fill('DMIT MALIBU');page.wait_for_function("document.querySelector('#rows').innerText.includes('MALIBU')")
      page.locator('#rows button').first.click();page.wait_for_function("document.querySelector('#history-dialog').open && !document.querySelector('#history-info').textContent.includes('正在')")
-     page.locator('#history-close').click();page.locator('#query').fill('');page.locator('#coverage summary').click()
+     page.locator('#history-close').click();page.locator('#quick-in').click();page.wait_for_function("document.querySelector('#stock').value === 'in'");page.locator('#reset-filters').click();assert page.locator('#query').input_value()=='' and page.locator('#stock').input_value()=='';page.locator('#quick-archive').click();assert page.locator('#quick-archive').get_attribute('aria-pressed')=='true';page.locator('#reset-filters').click();page.locator('#sort-order').select_option('price');assert '币种与账期' in page.locator('#count').inner_text();page.locator('#reset-filters').click();
+     if width<650:assert page.locator('.catalog-main table').evaluate('(e) => getComputedStyle(e).display')=='block'
+     page.locator('#coverage summary').click()
      assert page.locator('#coverage-rows tr').count()>=58,'merchant coverage missing'
      assert page.evaluate('document.documentElement.scrollWidth <= innerWidth+1'),'page horizontal overflow'
      if a.screenshots:
       a.screenshots.mkdir(parents=True,exist_ok=True);page.screenshot(path=str(a.screenshots/f'{width}.png'),full_page=True)
      page.route('**/api/dashboard',lambda route:route.abort());page.evaluate('refresh()');page.wait_for_function("document.querySelector('#status').textContent.includes('连接中断')")
      assert page.locator('#available').inner_text()=='—','old available count retained'
+     assert page.evaluate('all.every(r=>!r.quote && !r.price_filter)'), 'old quotes retained'
      assert not errors,errors
      context.close();print(f'PASS: browser {width}x{height}, filters, history, coverage, offline stale-state handling',flush=True)
     browser.close()

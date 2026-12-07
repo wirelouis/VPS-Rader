@@ -423,7 +423,8 @@
     ],
     "adapter": "vmrack",
     "evidence": "official_page_reference",
-    "live_verified": false
+    "live_verified": false,
+    "note": "Anonymous package search returns 12156401 (login required); compute groups are not package stock. Experimental static pricing adapter remains off."
   },
   {
     "id": "racknerd",
@@ -509,7 +510,9 @@
     ],
     "adapter": "whmcs",
     "evidence": "official_page_reference",
-    "live_verified": false
+    "live_verified": false,
+    "check_product_pages": true,
+    "note": "Catalogue PID discovery observed; exact public product detail stock requires live validation."
   },
   {
     "id": "spartanhost",
@@ -526,7 +529,9 @@
     ],
     "adapter": "whmcs",
     "evidence": "official_page_reference",
-    "live_verified": false
+    "live_verified": false,
+    "check_product_pages": true,
+    "note": "Catalogue PID discovery observed; exact public product detail stock requires live validation."
   },
   {
     "id": "hostdare",

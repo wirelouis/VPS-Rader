@@ -126,10 +126,18 @@ def current_quote(c,key,now,source=None):
     rows=c.execute("SELECT * FROM quotes WHERE product=? AND source NOT IN ('catalog') AND last_seen>=? AND last_seen<=? ORDER BY (source=?) DESC,last_seen DESC,source",(key,now-900,now+5,source or '')).fetchall()
     return next((r for r in rows if price_fields(r['price'])),None)
 
+def alert_quote(c,key,now,source):
+    # Match alerts against the same quote displayed in the sent message.
+    if source in ('ppflight','ovh','vmrack','official','detail','whmcs','custom'):
+        return current_quote(c,key,now,source)
+    if not source:return None
+    row=c.execute('SELECT * FROM quotes WHERE product=? AND source=? AND last_seen>=? AND last_seen<=?',(key,source,now-900,now+5)).fetchone()
+    return row if row and price_fields(row['price']) else None
+
 def eligible_chats(c,p,now,source=None):
     chats={r['chat'] for r in c.execute('SELECT chat FROM subs WHERE product=?',(p['id'],))}
     # Conditions are only checked against actual recently observed quotes, not historic reference prices.
-    p=dict(p);q=current_quote(c,p['id'],now,source) if source in ('ppflight','ovh','vmrack','official','detail','whmcs') else c.execute('SELECT * FROM quotes WHERE product=? AND source=? AND last_seen>=? AND last_seen<=?',(p['id'],source,now-900,now+5)).fetchone() if source else None
+    p=dict(p);q=alert_quote(c,p['id'],now,source)
     p['price_filter']=price_fields(q['price']) if q else {}
     for r in c.execute('SELECT chat,filters FROM rules'):
         try:

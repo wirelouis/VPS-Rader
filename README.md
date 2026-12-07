@@ -2,13 +2,13 @@
 
 轻量自托管 VPS 商品档案与补货订阅服务。Python 标准库 + SQLite，无额外运行时依赖。
 
-本版 **0.5.0（P5：联网诊断与 GitHub 交接）** 保留 P0–P3 功能，修复库存时效、快照与事件竞争、跨来源冲突、商家限流、退订通知及页面过期显示问题。目标商家 58 家，预置档案 84 条，其中 43 条具有 PID，覆盖 8 家。档案数量、上游宣称覆盖与实际实时库存覆盖分别统计。
+当前为 **P6–P11 开发预览版（尚未正式发行）**。目标商家 58 家，预置档案 84 条。档案数量、上游宣称覆盖与实际实时库存覆盖分别统计。
 
-**本轮 70 项离线回归通过；实际联网验收仍未通过。** 本环境无法解析核心库存接口域名，未完成真实库存、Telegram 投递、Docker 构建或完整浏览器验证。不要将此版本视为已经完成 58 家真实监控的生产发行版。详见 `RELEASE-P5.md`、`RELEASE-P4.md` 与 `verification/`。
+真实 GitHub 验收已确认 StockPing、KunAI、PPFlight、OVH 核心接口，以及 CloudCone、DigitalVirt、MatrixIDC 部分商品库存；一次完整运行曾达到 43/58 家、2,153 条有效库存记录，58 家目标仍未通过。VMRack 匿名套餐搜索返回登录要求，不能将公开机房资源池库存视为特价套餐库存，实验适配器仍关闭。实时事件流实际补货帧、真实 Telegram 投递与 72 小时长稳测试仍待验证。详见 Actions 和本轮回归报告。
 
 ## GitHub 联网验收
 
-核心来源与 20 家官方目录/详情适配器分别运行矩阵诊断；相关源码变更触发真实覆盖验收，失败不伪造通过。Actions 中下载各来源的 JSON 报告及容器日志。`python tools/check-sources.py stockping --events --http-evidence --report verification/stockping.json` 可生成公开响应字段形状和错误分类，避免提交原始响应或凭据。
+核心来源与 20 家官方目录/详情适配器分别运行矩阵诊断；独立商家门槛为至少一条有效直连库存观测，单适配器失败仍保留在报告；43 家已观察基线与 58 家目标分别验收；相关源码变更触发真实覆盖验收，失败不伪造通过。Actions 中下载各来源的 JSON 报告及容器日志。`python tools/check-sources.py stockping --events --http-evidence --report verification/stockping.json` 可生成公开响应字段形状和错误分类，避免提交原始响应或凭据。
 
 ## 快速启动 / 原项目升级
 
@@ -99,7 +99,19 @@ sh tools/probe-sources.sh
 
 自检用临时数据库，显示有效库存数量；`check-sources.py` 指定 `whmcs` 时会针对多个已知商品执行低频 GET，可能耗时较长。探针采样只访问公开路径，SSE 抓取 12 秒超时属正常。分享采样压缩包前自行检查内容，不应包含登录凭据。若真实 API 使用未覆盖的字段或分页协议，需依据实际响应修改适配器，不应放宽时效校验来制造「有货」结果。
 
-网页 `/api/products`、`/api/status`、`/api/events`、`/api/export.csv`；Bot `/start` 默认零订阅、`/search MALIBU`、`/subscriptions`、`/stop`。`/api/status` 具有逐来源状态、最近成功时间、有效覆盖数和待核实档案数。网页通过 `/api/dashboard` 每 15 秒一次刷新，失败时隐藏过期库存；Telegram 队列每秒检查，端到端实际延迟取决于上游、网络与 TG API，不承诺秒级。
+网页 `/api/products`、`/api/status`、`/api/events`、`/api/export.csv`；Bot `/start` 默认零订阅、`/search MALIBU`、`/subscriptions`、`/stop`。`/api/status` 具有逐来源状态、最近成功时间、有效覆盖数和待核实档案数。网页通过 `/api/dashboard` 每 15 秒一次刷新，失败时隐藏过期库存及近期报价；支持多词搜索、库存/历史快捷筛选、同币种同账期价格排序及移动端商品卡片；Telegram 队列每秒检查，端到端实际延迟取决于上游、网络与 TG API，不承诺秒级。
+
+### 数据库备份
+
+升级前可在运行中的容器使用 SQLite 在线备份（包含已提交 WAL 事务），避免直接复制活跃数据库文件：
+
+```sh
+docker compose exec -T radar python tools/backup-db.py /state/radar-preupgrade.db
+docker compose cp radar:/state/radar-preupgrade.db ./radar-preupgrade.db
+chmod 600 ./radar-preupgrade.db
+```
+
+备份文件含订阅用户 ID 和运行状态，需私密保存，绝不上传公开仓库。脚本拒绝覆盖已有文件。恢复时须先停止服务，备份现存数据库，并在同一卷中用已核验的备份替换数据库，清理旧 WAL/SHM 后再启动；不要直接覆盖运行中的数据库。恢复演练、镜像发布和生产环境验收仍待完成。
 
 ## 参考与边界
 

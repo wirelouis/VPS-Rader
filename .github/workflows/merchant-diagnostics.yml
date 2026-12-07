@@ -40,7 +40,7 @@ jobs:
           args=[sys.executable,'tools/check-sources.py','official:'+m]
           if REGISTRY[m].get('check_product_pages'):
               args.append('details:'+m)
-          sys.exit(subprocess.call(args+['--http-evidence','--report','verification/merchant-'+m+'.json']))
+          sys.exit(subprocess.call(args+['--require-direct-merchant',m,'--http-evidence','--report','verification/merchant-'+m+'.json']))
           PY
       - uses: actions/upload-artifact@v4
         if: always()
