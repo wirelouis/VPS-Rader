@@ -396,7 +396,7 @@ class Engine:
         return {'transport':transport,'contracts':contracts,
                 'switches':{k:env_bool(k,default) for k,default in (
                     ('STOCKPING_ENABLED',True),('KUNAI_ENABLED',True),('SSE_ENABLED',True),('PPFLIGHT_ENABLED',True),
-                    ('WHMCS_ENABLED',True),('VMRACK_ENABLED',False),('BUHUOLE_ENABLED',False),('DISCOVERY_ENABLED',True))},
+                    ('WHMCS_ENABLED',True),('VMRACK_ENABLED',True),('BUHUOLE_ENABLED',False),('DISCOVERY_ENABLED',True))},
                 'observation_ttl_s':self.ttl,'poll_interval_s':self.core.INTERVAL}
 
     def get_cursor(self, name):
@@ -1184,9 +1184,9 @@ def whmcs_state(html,url,pid,hosts,requested_url=None,expected_name=None):
         start=urllib.parse.urlsplit(requested_url);sq=dict(urllib.parse.parse_qsl(start.query))
         if start.scheme=='https' and start.hostname==u.hostname and start.path.endswith('/cart.php') and sq.get('a')=='add' and sq.get('pid')==pid and query.get('a') in ('confproduct','configureproduct'):
             from discovery import Tree
-            root=Tree();root.feed(html)
+            root=Tree(html)
             name=' '.join(str(expected_name).split()).casefold()
-            identified=any(' '.join(n.text().split()).casefold()==name for n in root.nodes if n.tag in ('h1','h2','h3','h4','h5','strong','label'))
+            identified=any(' '.join(n.text().split()).casefold()==name for n in root.root.walk() if n.tag in ('h1','h2','h3','h4','h5','strong','label'))
     if not identified:return 'unknown'
     text=' '.join(' '.join(p.text).split()).lower()
     if re.search(r'captcha|verify you are human|checking your browser|just a moment|access denied|cloudflare ray id|temporarily unavailable|maintenance mode|invalid product|product not found|no such product',text):
