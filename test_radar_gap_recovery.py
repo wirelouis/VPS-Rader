@@ -11,27 +11,27 @@ class GapRecoveryTests(unittest.TestCase):
     def test_explicit_inventory_only(self):
         for value, expected in [('46 Available','in'),('0 Available','out'),('0 可用','out'),('12 可订购','in'),('Order Now','unknown'),('特价限售20台','unknown')]:
             self.assertEqual(stock_value(value),expected,value)
-        base='https://my.racknerd.com/cart.php'
+        base='https://lisahost.com/cart.php'
         html='<div><h3>1GB KVM VPS</h3><span>46 Available</span><p>1 vCPU</p><p>1 GB RAM</p><p>20 GB SSD</p><a href="/cart.php?a=add&pid=952">Order Now</a></div>'
-        rows,_=parse_catalog(html,base,'racknerd',{'my.racknerd.com'})
+        rows,_=parse_catalog(html,base,'lisahost',{'lisahost.com'})
         self.assertEqual(len(rows),1)
         item,state=rows[0]
         self.assertEqual(state,'in')
         self.assertEqual(item['pid'],'952')
         self.assertEqual(product_specs(item)['ram_mb'],1024)
-        rows,_=parse_catalog(html.replace('46 Available','Limited offer'),base,'racknerd',{'my.racknerd.com'})
+        rows,_=parse_catalog(html.replace('46 Available','Limited offer'),base,'lisahost',{'lisahost.com'})
         self.assertEqual(rows[0][1],'unknown')
 
     def test_whmcs_identity_on_redirect(self):
-        h={'my.racknerd.com'}
-        requested='https://my.racknerd.com/cart.php?a=add&pid=952'
-        final='https://my.racknerd.com/cart.php?a=confproduct&i=0'
+        h={'lisahost.com'}
+        requested='https://lisahost.com/cart.php?a=add&pid=952'
+        final='https://lisahost.com/cart.php?a=confproduct&i=0'
         html='<h1>Configure Product</h1><h2>1GB KVM VPS</h2><form action="/cart.php?a=confproduct"></form>'
         self.assertEqual(whmcs_state(html,final,'952',h,requested,'1GB KVM VPS'),'in')
         self.assertEqual(whmcs_state(html,final,'952',h,requested,'Different VPS'),'unknown')
         self.assertEqual(whmcs_state(html,final,'952',h),'unknown')
         self.assertEqual(whmcs_state(html.replace('1GB KVM VPS','Captcha'),final,'952',h,requested,'Captcha'),'unknown')
-        self.assertEqual(detail_state(html,final,'racknerd','racknerd:952',h,requested,'1GB KVM VPS'),'in')
+        self.assertEqual(detail_state(html,final,'lisahost','lisahost:952',h,requested,'1GB KVM VPS'),'in')
 
     def test_evoxt_catalog_only(self):
         table='<table><tr><th>Plan</th><th>CPU</th><th>RAM</th><th>Storage</th><th>Transfer</th><th>Price</th></tr><tr><td>VM-1</td><td>1 vCPU</td><td>1 GB</td><td>20 GB</td><td>1 TB</td><td>$5/mo</td></tr></table>'
@@ -74,12 +74,16 @@ class GapRecoveryTests(unittest.TestCase):
         self.assertEqual(product_specs(rows[0][0])['disk_gb'],40)
         self.assertEqual(worker.parse(html.replace('已售罄','立即购买'))[0][2],'unknown')
 
-    def test_racknerd_explicit_quantity_without_order_button(self):
-        html='<article><h3>1 GB KVM VPS 0 Available</h3><p>1 vCPU</p><p>1 GB RAM</p><p>20 GB SSD</p></article>'
-        rows,_=parse_catalog(html,'https://my.racknerd.com/index.php?rp=/store/black-friday-2026','racknerd',{'my.racknerd.com'})
-        self.assertEqual(len(rows),1)
-        self.assertEqual(rows[0][1],'out')
-        self.assertTrue(rows[0][0]['id'].startswith('racknerd:group:'))
+    def test_retired_merchants_removed_from_active_scope(self):
+        import registry
+        for merchant in ('racknerd','rfchost','pqs'):
+            self.assertIn(merchant,registry.RETIRED)
+            self.assertNotIn(merchant,registry.REGISTRY)
+        self.assertEqual(len(registry.REGISTRY),54)
+        rows=[{'id':m+':1','merchant':m,'status':'in'} for m in ('racknerd','rfchost','pqs')]
+        c=registry.coverage(rows,[],{})
+        self.assertEqual(c['target_merchants'],54)
+        self.assertEqual(c['live_merchants'],0)
 
     def test_snapshot_and_strict_diagnostics(self):
         cache=DashboardSnapshot()

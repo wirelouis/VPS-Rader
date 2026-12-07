@@ -672,7 +672,7 @@ class Handler(BaseHTTPRequestHandler):
    rows=products();health=ENGINE.status(rows);cov=registry.coverage(rows,health['sources'],ENGINE.config)
    # Only the configured public adapters; no custom URL, environment dump or
    # Telegram/user data is exported. Details are limited to known source names.
-   prefixes={'stockping','kunai','ppflight','akile','cubecloud','ovh','vmrack','whmcs','official','details','buhuole'}
+   prefixes={'stockping','kunai','ppflight','akile','cubecloud','ovh','vmrack','whmcs','official','details','buhuole','spacevps'}
    def safe_check(h):
     return {k:h[k] for k in ('name','status','last_success','failures','detail')}
    checks=[safe_check(h) for h in health['sources'] if h['name'].split('.')[0] in prefixes]

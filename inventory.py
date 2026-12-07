@@ -25,8 +25,8 @@ LOG = logging.getLogger('radar.inventory')
 from version import VERSION
 UA = f'VPS-Radar/{VERSION} (self-hosted public stock monitor)'
 MAX_BODY = 24 * 1024 * 1024
-PRIORITY = {'cubecloud': 400, 'akile': 400, 'ppflight': 400, 'vmrack': 400, 'stockping': 300, 'kunai': 200, 'whmcs': 100, 'official': 150, 'ovh': 400, 'custom': 340, 'detail': 160, 'buhuole': 50}
-LABELS = {'cubecloud': 'CubeCloud 官方配置页', 'akile': 'Akile 官方商店', 'ppflight': 'PPFlight 官方 API', 'vmrack': 'VMRack 官方定价页', 'stockping': 'StockPing', 'kunai': 'KunAI', 'whmcs': '商家商品页', 'official': '官方公开目录', 'ovh': 'OVH 官方 API', 'custom': '自定义公开接口', 'catalog': '商品发现', 'detail': '官方商品详情', 'buhuole': '补货了 · 小时快照'}
+PRIORITY = {'cubecloud': 400, 'akile': 400, 'ppflight': 400, 'vmrack': 400, 'stockping': 300, 'kunai': 200, 'whmcs': 100, 'official': 150, 'ovh': 400, 'custom': 340, 'detail': 160, 'buhuole': 50, 'spacevps': 45}
+LABELS = {'cubecloud': 'CubeCloud 官方配置页', 'akile': 'Akile 官方商店', 'ppflight': 'PPFlight 官方 API', 'vmrack': 'VMRack 官方定价页', 'stockping': 'StockPing', 'kunai': 'KunAI', 'whmcs': '商家商品页', 'official': '官方公开目录', 'ovh': 'OVH 官方 API', 'custom': '自定义公开接口', 'catalog': '商品发现', 'detail': '官方商品详情', 'buhuole': '补货了 · 小时快照', 'spacevps': '星空 VPS · 上游快照'}
 HOSTS = {'bwh': {'bandwagonhost.com', 'www.bandwagonhost.com'}, 'dmit': {'dmit.io', 'www.dmit.io'}, 'greencloud': {'greencloudvps.com', 'www.greencloudvps.com', 'greencloudvps.com'}}
 
 
@@ -598,11 +598,11 @@ class Engine:
         with self.core.db() as c:
             health=[dict(r) for r in c.execute('SELECT * FROM source_health ORDER BY name') if r['name'].rsplit('.',1)[-1] not in RETIRED and r['name'].split('.')[0] not in RETIRED]
             for h in health:
-                if h['status']=='ok' and '.merchant.' in h['name'] and now-h['updated']>max(self.ttl,env_int('BUHUOLE_INTERVAL',600,300)*3 if h['name'].startswith('buhuole.') else env_int('KUNAI_INTERVAL',60,30)*3):
+                if h['status']=='ok' and '.merchant.' in h['name'] and now-h['updated']>max(self.ttl,env_int('BUHUOLE_INTERVAL',600,300)*3 if h['name'].startswith('buhuole.') else env_int('SPACEVPS_INTERVAL',300,120)*3 if h['name'].startswith('spacevps.') else env_int('KUNAI_INTERVAL',60,30)*3):
                     h['status']='stale'
                 if h['status']=='ok' and h['name'].endswith(('.stream','.events')) and now-h['updated']>180:
                     h['status']='stale'
-                if h['status']=='ok' and (h['name'].endswith('.snapshot') or h['name'].startswith(('official.','details.','custom-'))) and h['last_success'] and now-h['last_success']>max(self.ttl,env_int('DISCOVERY_INTERVAL',300,180)*3 if h['name'].startswith('official.') else env_int('DETAIL_INTERVAL',180,120)*3 if h['name'].startswith('details.') else 3600 if h['name'].startswith('custom-') else env_int('OVH_INTERVAL',300,120)*3 if h['name'].startswith('ovh.') else env_int('WHMCS_INTERVAL',180,60)*3 if h['name'].startswith('whmcs.') else env_int('VMRACK_INTERVAL',120,60)*2 if h['name'].startswith('vmrack.') else env_int('KUNAI_INTERVAL',60,30)*3 if h['name'].startswith('kunai.') else env_int('BUHUOLE_INTERVAL',600,300)*3 if h['name'].startswith('buhuole.') else env_int('AKILE_INTERVAL',60,30)*3 if h['name'].startswith('akile.') else env_int('CUBECLOUD_INTERVAL',180,120)*3 if h['name'].startswith('cubecloud.') else self.ttl):
+                if h['status']=='ok' and (h['name'].endswith('.snapshot') or h['name'].startswith(('official.','details.','custom-'))) and h['last_success'] and now-h['last_success']>max(self.ttl,env_int('DISCOVERY_INTERVAL',300,180)*3 if h['name'].startswith('official.') else env_int('DETAIL_INTERVAL',180,120)*3 if h['name'].startswith('details.') else 3600 if h['name'].startswith('custom-') else env_int('OVH_INTERVAL',300,120)*3 if h['name'].startswith('ovh.') else env_int('WHMCS_INTERVAL',180,60)*3 if h['name'].startswith('whmcs.') else env_int('VMRACK_INTERVAL',120,60)*2 if h['name'].startswith('vmrack.') else env_int('KUNAI_INTERVAL',60,30)*3 if h['name'].startswith('kunai.') else env_int('BUHUOLE_INTERVAL',600,300)*3 if h['name'].startswith('buhuole.') else env_int('SPACEVPS_INTERVAL',300,120)*3 if h['name'].startswith('spacevps.') else env_int('AKILE_INTERVAL',60,30)*3 if h['name'].startswith('akile.') else env_int('CUBECLOUD_INTERVAL',180,120)*3 if h['name'].startswith('cubecloud.') else self.ttl):
                     h['status']='stale'
             counts={r['source']:r['n'] for r in c.execute("SELECT source,COUNT(*) n FROM observations WHERE observed+ttl>=? AND observed<=? AND status IN ('in','out') GROUP BY source",(now,now+5))}
             mapping_count=c.execute('SELECT COUNT(*) FROM source_ids').fetchone()[0]
@@ -616,6 +616,7 @@ class Engine:
     def start(self):
         from discovery import OfficialStore, OVH, ProductDetails, CustomJSON
         from supplement import Buhuole
+        from spacevps import SpaceVPS
         from akile import Akile
         from cubecloud import CubeCloud
         with self.core.db(write=True) as c:
@@ -635,7 +636,7 @@ class Engine:
         self.adapters = [
             Aggregate(self,'stockping',os.getenv('STOCKPING_API','https://stockping.meowvps.com/v1'),self.core.INTERVAL),
             Aggregate(self,'kunai',os.getenv('KUNAI_API','https://ai.ikunl.net/v1'),env_int('KUNAI_INTERVAL',60,30)),
-            PPFlight(self), WHMCS(self), VMRack(self), OVH(self), Buhuole(self), Akile(self), CubeCloud(self)]
+            PPFlight(self), WHMCS(self), VMRack(self), OVH(self), Buhuole(self), SpaceVPS(self), Akile(self), CubeCloud(self)]
         for adapter in self.adapters:
             enabled = env_bool(adapter.name.upper()+'_ENABLED', adapter.name!='buhuole') and (adapter.name not in ('akile','cubecloud','ppflight','ovh','vmrack') or adapter.name not in self.config.get('disabled_merchants',[]))
             if not enabled:
@@ -668,7 +669,7 @@ class Engine:
                 detail=ProductDetails(self,key);self.adapters.append(detail)
                 self.health(detail.health_name,'starting','等待已发现的具体商品');threading.Thread(target=detail.loop,daemon=True,name=detail.health_name).start()
         for config in self.config.get('custom_json',[]):
-            if not isinstance(config,dict) or not config.get('enabled',False):continue
+            if not isinstance(config,dict) or not config.get('enabled',False) or config.get('merchant') in RETIRED:continue
             try:
                 custom=CustomJSON(self,config)
                 if custom.merchant in self.config.get('disabled_merchants',[]):continue

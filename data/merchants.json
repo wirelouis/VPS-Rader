@@ -466,29 +466,6 @@
     "note": "Public table or VPS product card, explicit stock badges only. Browser-rendered content may require optional local renderer."
   },
   {
-    "id": "racknerd",
-    "name": "RackNerd",
-    "aggregate": false,
-    "pages": [
-      "https://my.racknerd.com/index.php?language=english&rp=%2Fstore%2Fblack-friday-2026",
-      "https://my.racknerd.com/index.php?language=english&rp=%2Fstore%2Famd-ryzen-linux-kvm-vps",
-      "https://my.racknerd.com/index.php?language=english&rp=%2Fstore%2Fnew-year-specials",
-      "https://my.racknerd.com/index.php?language=english&rp=%2Fstore%2Fspecial-promos",
-      "https://racknerd.com/BlackFriday/",
-      "https://racknerd.com/specials/"
-    ],
-    "hosts": [
-      "my.racknerd.com",
-      "www.racknerd.com",
-      "racknerd.com"
-    ],
-    "adapter": "whmcs",
-    "evidence": "official_page_reference",
-    "live_verified": false,
-    "check_product_pages": true,
-    "note": "English billing categories expose exact per-product quantities; linkless rows retain category-scoped identity; public marketing links are catalogue-only unless stock is explicit."
-  },
-  {
     "id": "cloudcone",
     "name": "CloudCone",
     "aggregate": false,
@@ -526,24 +503,6 @@
     "live_verified": false,
     "api_reference": "https://api.akile.io/swagger/ui/index.html",
     "note": "Anonymous GET store returned a successful public catalogue on 2026-12-07. Stock uses documented plan.stock and is_pre_sale. Price/cycle units not inferred."
-  },
-  {
-    "id": "pqs",
-    "name": "PQS",
-    "aggregate": false,
-    "pages": [
-      "https://www.pqs.pw/cart.php",
-      "https://www.pqs.pw/"
-    ],
-    "hosts": [
-      "pqs.pw",
-      "www.pqs.pw"
-    ],
-    "adapter": "whmcs",
-    "evidence": "official_page_reference",
-    "live_verified": false,
-    "check_product_pages": true,
-    "note": "Official public store only; production HTTP 403 and external reports of interactive verification. Respect access restriction; do not synthesize stock."
   },
   {
     "id": "buyvm",
@@ -637,27 +596,6 @@
       "/store/la-vps-4837/z3-2c2g": "36",
       "/store/la-vps-4837/z4-2c4g": "37"
     }
-  },
-  {
-    "id": "rfchost",
-    "name": "RFCHOST",
-    "aggregate": false,
-    "pages": [
-      "https://my.rfchost.com/index.php?rp=/store/vn-premium",
-      "https://my.rfchost.com/index.php?rp=/store/jp-1-china-optimization-network",
-      "https://my.rfchost.com/cart.php",
-      "https://my.rfchost.com/"
-    ],
-    "hosts": [
-      "rfchost.com",
-      "www.rfchost.com",
-      "my.rfchost.com"
-    ],
-    "adapter": "whmcs",
-    "evidence": "official_page_reference",
-    "live_verified": false,
-    "check_product_pages": true,
-    "note": "Seed actual billing categories, including https://t.me/s/real_rfchost official category announcement; categories are not stock."
   },
   {
     "id": "cubecloud",

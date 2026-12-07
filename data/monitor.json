@@ -3,12 +3,9 @@
     "bwh",
     "dmit",
     "greencloud",
-    "racknerd",
-    "pqs",
     "buyvm",
     "spartanhost",
     "hostdare",
-    "rfchost",
     "cubecloud",
     "dedione",
     "lisahost",
@@ -20,12 +17,6 @@
   "buhuole_merchants": [
     "vmrack",
     "nosla",
-    "spartanhost",
-    "evoxt",
-    "lightlayer",
-    "lisahost",
-    "pqs",
-    "racknerd",
-    "rfchost"
+    "spartanhost"
   ]
 }

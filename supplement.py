@@ -9,12 +9,12 @@ import urllib.parse
 
 from inventory import Adapter, env_int, fresh, unix
 from collections import Counter, defaultdict
-from registry import REGISTRY, hosts_for
+from registry import REGISTRY, RETIRED, hosts_for
 
 CATALOG='https://www.buhuole.com/vps-catalog.json'
 SNAPSHOT='https://vps.buhuole.com/api/vps-stock'
 DOC='https://www.buhuole.com/api-docs'
-DEFAULT_TARGETS=('vmrack','nosla','spartanhost','evoxt','lightlayer','lisahost','pqs','racknerd','rfchost')
+DEFAULT_TARGETS=('vmrack','nosla','spartanhost')
 PROVIDERS={'VMRack':'vmrack','Akile':'akile','BuyVM':'buyvm','Nosla':'nosla','SpartanHost（斯巴达）':'spartanhost'}
 TTL=5400
 
@@ -98,6 +98,7 @@ class Buhuole(Adapter):
     def __init__(self,e):
         super().__init__(e,'buhuole',env_int('BUHUOLE_INTERVAL',600,300))
         selected=e.config.get('buhuole_merchants',list(DEFAULT_TARGETS))
+        if isinstance(selected,list):selected=[x for x in selected if not isinstance(x,str) or x not in RETIRED]
         if not isinstance(selected,list) or not all(isinstance(x,str) and x in REGISTRY for x in selected):
             raise ValueError('buhuole_merchants must contain registered merchant IDs')
         self.selected=set(selected)

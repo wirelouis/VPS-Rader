@@ -5,6 +5,9 @@ on:
       - 'discovery.py'
       - 'inventory.py'
       - 'supplement.py'
+      - 'spacevps.py'
+      - 'registry.py'
+      - 'tools/probe-spacevps.py'
       - 'tools/probe-supplement-coverage.py'
       - 'tools/probe-vmrack-rendered.py'
       - 'data/merchants.json'
@@ -19,9 +22,9 @@ jobs:
     timeout-minutes: 4
     strategy:
       fail-fast: false
-      max-parallel: 8
+      max-parallel: 5
       matrix:
-        merchant: [evoxt, lightlayer, lisahost, nosla, pqs, racknerd, rfchost, vmrack]
+        merchant: [evoxt, lightlayer, lisahost, nosla, vmrack]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -58,3 +61,14 @@ jobs:
       - run: python -m playwright install --with-deps chromium
       - name: Read only the visible public VMRack product page
         run: python tools/probe-vmrack-rendered.py
+
+  spacevps:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Probe documented public API and report actual coverage and metadata
+        run: python tools/probe-spacevps.py
