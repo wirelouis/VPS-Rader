@@ -1,0 +1,105 @@
+name: VMRack package and live event contract
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [.github/workflows/package-contract.yml]
+permissions:
+  contents: read
+jobs:
+  vmrack:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install playwright && python -m playwright install --with-deps chromium
+      - name: Capture only public read-only product API contracts
+        run: |
+          python - <<'PY'
+          from playwright.sync_api import sync_playwright
+          from urllib.parse import urlsplit,parse_qsl
+          import json,re
+          allowed={'api.vmrack.net','www.vmrack.net','vmrack.net'}
+          seen=set()
+          def safe(o,depth=0):
+              if depth>4:return None
+              if isinstance(o,list):return [safe(x,depth+1) for x in o[:2]]
+              if isinstance(o,dict):
+                  keys=('id','name','name_en','region_id','region_name','code','type','status','stock_status','stock','stock_num','stock_quantity','quantity','machine_num','num','available','is_available','is_sold_out','sold_out','sku','price','prices','tenancy','currency','billing_cycle','cpu','mem','disk','bandwidth','traffic','data','list','items','total','product_id','package_id','set_id')
+                  return {k:safe(v,depth+1) for k,v in o.items() if k in keys}
+              if isinstance(o,(str,int,float,bool)) or o is None:return str(o)[:180] if isinstance(o,str) else o
+          with sync_playwright() as p:
+              browser=p.chromium.launch(headless=True)
+              context=browser.new_context()
+              # No login, checkout, purchase, registration or non-read request.
+              def route(r):
+                  if r.request.method not in ('GET','HEAD','OPTIONS'):
+                      u=urlsplit(r.request.url)
+                      if u.hostname in allowed:print('blocked non-read request',r.request.method,u.path,flush=True)
+                      return r.abort()
+                  return r.continue_()
+              context.route('**/*',route)
+              page=context.new_page()
+              def capture(r):
+                  u=urlsplit(r.url)
+                  if u.hostname not in allowed or r.request.method!='GET' or r.request.resource_type not in ('xhr','fetch'):return
+                  key=(u.path,tuple(k for k,v in parse_qsl(u.query)))
+                  if key in seen:return
+                  seen.add(key)
+                  print('public GET',u.hostname,u.path,'query keys',list(key[1]),'status',r.status,flush=True)
+                  if 'json' not in r.headers.get('content-type',''):return
+                  try:
+                      raw=r.json()
+                      if isinstance(raw,dict):
+                          obj=raw.get('data')
+                          rows=obj.get('list') if isinstance(obj,dict) else obj if isinstance(obj,list) else []
+                          if isinstance(rows,list) and rows:
+                              print('response row count',len(rows),'keys',list(rows[0]) if isinstance(rows[0],dict) else type(rows[0]).__name__,flush=True)
+                          print('public safe sample',json.dumps(safe(raw),ensure_ascii=False)[:4500],flush=True)
+                  except Exception as e:print('response unavailable',type(e).__name__,flush=True)
+              page.on('response',capture)
+              for url in ('https://www.vmrack.net/zh-CN/pricing','https://www.vmrack.net/zh-CN/deploy-new-instance/vps-hosting?_set=2052227075039215616&_tenancy=1'):
+                  try:
+                      page.goto(url,wait_until='domcontentloaded',timeout=25000)
+                      page.wait_for_timeout(8000)
+                      print('visible product text',json.dumps([line[:220] for line in page.locator('body').inner_text().splitlines() if re.search(r'L[123]\\.(?:B?VPS)|已售罄|库存',line,re.I)][:30],ensure_ascii=False),flush=True)
+                  except Exception as e:print('page unavailable',type(e).__name__,flush=True)
+              browser.close()
+          PY
+  events:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Check real event shapes and first SSE data
+        run: |
+          python - <<'PY'
+          import urllib.request,json,socket,time
+          base='https://stockping.meowvps.com/v1'
+          def get(path):
+              return urllib.request.urlopen(urllib.request.Request(base+path,headers={'User-Agent':'VPS-Radar/contract-probe'}),timeout=18)
+          with get('/events?since=0&limit=5') as r:
+              raw=json.load(r)
+              rows=raw.get('events',[])
+              print('event envelope keys',list(raw),'rows',len(rows))
+              for e in rows[:3]:
+                  print('event fields',list(e),'safe',json.dumps({k:e[k] for k in ('id','type','event','kind','product_id','merchant','ts','timestamp','created_at') if k in e},ensure_ascii=False))
+                  for k in ('product','data','item'):
+                      if isinstance(e.get(k),dict):print('nested fields',k,list(e[k]))
+          try:
+              with get('/stream') as r:
+                  print('sse content-type',r.headers.get('Content-Type'))
+                  end=time.monotonic()+20
+                  for i in range(40):
+                      if time.monotonic()>end:break
+                      line=r.readline(32768).decode(errors='replace').strip()
+                      if not line and i:break
+                      if line.startswith('data:'):
+                          d=json.loads(line[5:]);print('SSE frame fields',list(d) if isinstance(d,dict) else type(d).__name__)
+                      elif line.startswith(('event:','id:',':')):print(line[:100])
+          except (TimeoutError,socket.timeout):print('No live event in bounded probe; snapshot/event endpoint still separately tested')
+          PY
