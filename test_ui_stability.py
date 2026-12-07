@@ -21,7 +21,7 @@ class UIStability(unittest.TestCase):
             self.assertTrue(subscriptions.list_for(c,1)['items'][0]['retired'])
         self.assertNotIn('shlii',registry.REGISTRY)
         self.assertFalse(any(r['merchant']=='shlii' for r in self.e.products()))
-        self.assertEqual(registry.coverage(self.e.products(),[],{})['target_merchants'],54)
+        self.assertEqual(registry.coverage(self.e.products(),[],{})['target_merchants'],51)
     def test_concurrent_writes_and_priority(self):
         order=[];errors=[];go=threading.Event()
         def worker(name,priority=False):

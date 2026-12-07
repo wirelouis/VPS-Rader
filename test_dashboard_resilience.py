@@ -35,7 +35,7 @@ class DashboardTests(unittest.TestCase):
                 self.assertEqual([p['id'] for p in compact['products']],[p['id'] for p in full['products']])
                 self.assertTrue(all('sources' not in p and 'quotes' not in p and 'display' in p for p in compact['products']))
                 self.assertTrue(all('sources' in p for p in full['products']))
-                self.assertEqual(compact['coverage']['target_merchants'],54)
+                self.assertEqual(compact['coverage']['target_merchants'],51)
                 self.assertGreater(compact['snapshot_at'],0)
                 self.assertFalse(app.accepts_gzip('gzip;q=0, br'))
             finally:

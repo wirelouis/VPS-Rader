@@ -77,11 +77,11 @@ class SubscriptionWebTests(unittest.TestCase):
 
 class WHMCSIdentityTests(unittest.TestCase):
     def test_seo_identity_and_stock(self):
-        host=registry.hosts_for('lisahost');u='https://lisahost.com/index.php?rp=%2Fstore%2Fblack-friday-2024%2F1-gb-kvm-vps-black-friday-2024';key,pid,canonical=discovery.product_link(u,'lisahost',host)
-        self.assertEqual(pid,'');self.assertEqual(discovery.product_link(canonical,'lisahost',host)[0],key)
-        self.assertEqual(discovery.detail_state('<p>The plan you selected is out of stock and not available for ordering at this time.</p>',u,'lisahost',key,host),'out')
-        self.assertEqual(discovery.detail_state('<p>Order now</p>',u,'lisahost',key,host),'unknown')
-        self.assertIsNone(discovery.product_link('https://lisahost.com/store/black-friday-2024','lisahost',host))
+        host=registry.hosts_for('dmit');u='https://www.dmit.io/index.php?rp=%2Fstore%2Fblack-friday-2024%2F1-gb-kvm-vps-black-friday-2024';key,pid,canonical=discovery.product_link(u,'dmit',host)
+        self.assertEqual(pid,'');self.assertEqual(discovery.product_link(canonical,'dmit',host)[0],key)
+        self.assertEqual(discovery.detail_state('<p>The plan you selected is out of stock and not available for ordering at this time.</p>',u,'dmit',key,host),'out')
+        self.assertEqual(discovery.detail_state('<p>Order now</p>',u,'dmit',key,host),'unknown')
+        self.assertIsNone(discovery.product_link('https://www.dmit.io/store/black-friday-2024','dmit',host))
     def test_card_stock_by_exact_slug(self):
         base='https://my.frantech.ca/cart.php';host=registry.hosts_for('buyvm')
         html='<div><h3>LV RYZEN KVM 512MB</h3><a href="/store/las-vegas/512mb">Order Now</a><span>0 Available</span></div><div><h3>LV RYZEN KVM 1GB</h3><a href="/store/las-vegas/1gb">Order Now</a><span>2 Available</span></div>'
