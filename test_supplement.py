@@ -39,7 +39,7 @@ class SupplementalTests(unittest.TestCase):
             self.assertEqual(doubled[0][0]['id'],item['id'])
     def test_archive_reference_is_not_observed_quote(self):
         rows=app.products();archive=[r for r in rows if r['id'] in ('vmrack:archive:l3-community-49-year','saltyfish:archive:p1-nano-community-40-year')];self.assertEqual(len(archive),2)
-        for row in archive:self.assertEqual(row['status'],'unknown');self.assertFalse(row['price_filter'])
+        for row in archive:self.assertEqual(row['status'],'archived');self.assertFalse(row['price_filter'])
 
     def test_nosla_group_and_exact_name_hardware_binding(self):
         from discovery import digest
