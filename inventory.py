@@ -19,7 +19,7 @@ from html.parser import HTMLParser
 from pathlib import Path
 import features
 import catalog_quality
-from registry import REGISTRY, RETIRED, hosts_for
+from registry import REGISTRY, RETIRED, hosts_for, AGGREGATE_STOCK_ONLY, AGGREGATE_METADATA_ONLY, DIRECT_STOCK_SOURCES
 
 LOG = logging.getLogger('radar.inventory')
 from version import VERSION
@@ -401,11 +401,12 @@ class Engine:
     def read_config(self):
         p = Path(os.getenv('MONITOR_CONFIG', str(self.core.ROOT / 'data' / 'monitor.json')))
         if not p.exists():
-            return {'bindings': {}, 'whmcs_merchants': ['bwh', 'dmit']}
+            return {'bindings': {}, 'whmcs_merchants': ['buyvm','spartanhost','hostdare']}
         obj = json.loads(p.read_text())
         if not isinstance(obj, dict) or not isinstance(obj.get('bindings', {}), dict) or not isinstance(obj.get('custom_json',[]),list) or not isinstance(obj.get('disabled_merchants',[]),list):
             raise ValueError('invalid monitor config')
         obj['disabled_merchants']=[self.core.merchant(x) for x in obj.get('disabled_merchants',[])]
+        obj['whmcs_merchants']=[m for m in obj.get('whmcs_merchants',['buyvm','spartanhost','hostdare']) if m not in AGGREGATE_STOCK_ONLY]
         return obj
 
     def init(self):
@@ -908,6 +909,15 @@ class Engine:
                 'mapping_count':mapping_count, 'last_success':max((h['last_success'] for h in health),default=0),
                 'sync_status':'OK: 有有效观测' if any(r['status']!='unknown' for r in rows) else '尚无有效实时库存'}
 
+    def clear_redundant_direct_stock(self):
+        """Remove obsolete live claims/checks, never catalogue, history or subscriptions."""
+        with self.core.db(write=True) as c:
+            for merchant in sorted(AGGREGATE_STOCK_ONLY):
+                ids=[r[0] for r in c.execute("SELECT id FROM products WHERE json_extract(payload,'$.merchant')=?",(merchant,))]
+                for source in DIRECT_STOCK_SOURCES:
+                    for table in ('observations','pending','product_checks'):
+                        c.executemany(f'DELETE FROM {table} WHERE product=? AND source=?',((key,source) for key in ids))
+                c.execute('DELETE FROM source_health WHERE name IN (?,?,?)',('official.'+merchant,'details.'+merchant,'whmcs.merchant.'+merchant))
     def start(self):
         from discovery import OfficialStore, OVH, ProductDetails, CustomJSON
         from supplement import Buhuole
@@ -918,6 +928,7 @@ class Engine:
             if not env_bool('DISCOVERY_ENABLED',True):c.execute("DELETE FROM observations WHERE source IN ('official','detail')");c.execute("DELETE FROM pending WHERE source IN ('official','detail')")
             # Custom mappings may change on restart: discard cached stock and establish a fresh baseline.
             c.execute("DELETE FROM observations WHERE source='custom'");c.execute("DELETE FROM pending WHERE source='custom'")
+        self.clear_redundant_direct_stock()
         # Retain historical records and subscription identity; cancel retired monitoring.
         with self.core.db(write=True) as c:
             for m in RETIRED:
@@ -952,6 +963,7 @@ class Engine:
                 threading.Thread(target=adapter.event_loop,daemon=True,name=adapter.name+'-events').start()
         # All registered merchant pages have independent workers and failures are isolated.
         for key,entry in REGISTRY.items():
+            if key in AGGREGATE_STOCK_ONLY and key not in AGGREGATE_METADATA_ONLY:continue
             if key=='cubecloud':
                 self.invalidate_merchant('official',key);self.invalidate_merchant('detail',key)
                 continue
@@ -960,14 +972,14 @@ class Engine:
             if not env_bool('DISCOVERY_ENABLED',True) or key in self.config.get('disabled_merchants',[]):
                 self.health(adapter.health_name,'disabled','官方目录发现未启用');self.invalidate_merchant('official',key);self.invalidate_merchant('detail',key);continue
             self.health(adapter.health_name,'starting','等待官方公开目录');threading.Thread(target=adapter.loop,daemon=True,name=adapter.health_name).start()
-            if entry.get('check_product_pages'):
+            if entry.get('check_product_pages') and key not in AGGREGATE_STOCK_ONLY:
                 detail=ProductDetails(self,key);self.adapters.append(detail)
                 self.health(detail.health_name,'starting','等待已发现的具体商品');threading.Thread(target=detail.loop,daemon=True,name=detail.health_name).start()
         for config in self.config.get('custom_json',[]):
             if not isinstance(config,dict) or not config.get('enabled',False) or config.get('merchant') in RETIRED:continue
             try:
                 custom=CustomJSON(self,config)
-                if custom.merchant in self.config.get('disabled_merchants',[]):continue
+                if custom.merchant in self.config.get('disabled_merchants',[]) or custom.merchant in AGGREGATE_STOCK_ONLY:continue
                 self.adapters.append(custom);self.health(custom.health_name,'starting','等待自定义公开接口');threading.Thread(target=custom.loop,daemon=True,name=custom.health_name).start()
             except (ValueError,TypeError) as ex:self.health('custom.config','error',str(ex))
 
@@ -1532,7 +1544,7 @@ class WHMCS(Adapter):
         # Independent merchant queues eliminate cross-merchant head-of-line
         # blocking; the shared merchant gate and global semaphore still bound
         # HTTP concurrency and respect Retry-After.
-        merchants=sorted(set(self.e.config.get('whmcs_merchants',['bwh','dmit'])) & set(HOSTS) & set(REGISTRY) - set(self.e.config.get('disabled_merchants',[])))
+        merchants=sorted((set(self.e.config.get('whmcs_merchants',['buyvm','spartanhost','hostdare'])) & set(HOSTS) & set(REGISTRY)) - AGGREGATE_STOCK_ONLY - set(self.e.config.get('disabled_merchants',[])))
         reports={};lock=threading.Lock()
         def work(m):
             while not self.e.stop.is_set():
@@ -1553,7 +1565,7 @@ class WHMCS(Adapter):
             self.e.health(self.name+'.snapshot','ok' if valid or not merchants else 'error' if current else 'starting',f'{valid}/{len(merchants)} 个商家补测队列正常；独立截止时间调度')
             self.e.stop.wait(15)
     def snapshot(self,only_merchant=None):
-        rows=self.e.products(merchant=only_merchant); merchants=set(self.e.config.get('whmcs_merchants',['bwh','dmit']))
+        rows=self.e.products(merchant=only_merchant); merchants=set(self.e.config.get('whmcs_merchants',['buyvm','spartanhost','hostdare']))-AGGREGATE_STOCK_ONLY
         candidates=[];seen=set()
         for r in rows:
             m=r['merchant'];pid=r.get('pid');url=r.get('url')
