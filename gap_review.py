@@ -1,7 +1,7 @@
 """Conservative repair of orphaned product identities and targeted stock gaps.
 
 No catalogue expansion, synthetic inventory, or notifications from this
-low-frequency supplemental source. Aggregate-bound products are never probed.
+low-frequency supplemental source. Products with fresh aggregate stock are never probed.
 """
 import json
 import logging
@@ -120,6 +120,9 @@ def merge_existing(e, c, origin, target, now, allowed_sources):
     c.execute('UPDATE product_aliases SET product=? WHERE product=?',(target,origin))
     c.execute('INSERT OR REPLACE INTO product_aliases VALUES(?,?,?)',(origin,e.core.token_for(origin),target))
     e.move_stock_reference(c,origin,target)
+    # Preserve the active canonical product, not a retired duplicate lifecycle.
+    c.execute('DELETE FROM product_lifecycle WHERE product=?',(origin,))
+    c.execute('DELETE FROM lifecycle_restored WHERE product=?',(origin,))
     c.execute('DELETE FROM products WHERE id=?',(origin,))
     return True
 
@@ -141,7 +144,7 @@ def reconcile_aggregate(e,c,source,good,seen,now):
     merged=0
     for r in oldrows:
         p=json.loads(r['payload']);m=p['merchant'];link=product_key(p)
-        if m not in AGGREGATE_STOCK_ONLY or m in e.config.get('disabled_merchants',[]) or not link or link[0]!=r['id'] or p.get('pid') or p.get('kind')=='historical':
+        if m not in AGGREGATE_STOCK_ONLY or m in e.config.get('disabled_merchants',[]) or not link or link[0]!=r['id'] or p.get('pid'):
             continue
         candidates=by_link.get((m,link[0]),[])
         resources=False
@@ -189,7 +192,7 @@ class GapReview(Adapter):
         self.merchant=merchant
         self.health_name='gap.merchant.'+merchant
         self.hosts=hosts_for(merchant)
-        self.last={}
+        self.last={};self.detail_next=set()
     def loop(self):
         while not self.e.stop.is_set():
             try:
@@ -210,8 +213,8 @@ class GapReview(Adapter):
             def healthy(key):
                 h=c.execute('SELECT status,last_success FROM source_health WHERE name=?',(key,)).fetchone()
                 return h and h['status']=='ok' and now-h['last_success']<=max(180,self.e.ttl)
-            if not all(healthy(s+'.snapshot') for s in enabled) or not any(healthy(s+'.merchant.'+self.merchant) for s in enabled):return []
-            bound={r[0] for r in c.execute("SELECT DISTINCT product FROM source_ids WHERE source IN ('stockping','kunai')")}
+            # An unhealthy aggregate must not block bounded official fallback.
+            bound={r[0] for r in c.execute("SELECT DISTINCT product FROM observations WHERE source IN ('stockping','kunai') AND status IN ('in','out') AND observed<=? AND observed+ttl>=?",(now+5,now))}
         result=[]
         for p in self.e.products(merchant=self.merchant):
             if p['id'] in bound or p.get('inventory_source') not in ('','gap'):continue
@@ -225,6 +228,7 @@ class GapReview(Adapter):
             path=urllib.parse.urlsplit(url).path
             if self.merchant=='greencloud' and not link[1] and re.fullmatch(r'/billing/store/[a-zA-Z0-9_-]+/[a-zA-Z0-9_-]+',path):
                 group=urllib.parse.urlunsplit(('https',urllib.parse.urlsplit(url).netloc,path.rsplit('/',1)[0],'',''))
+            if p.get('status')=='archived' or p['id'] in self.detail_next:group=''
             result.append((p,link,url,group))
         return result
     def snapshot(self):
@@ -234,7 +238,7 @@ class GapReview(Adapter):
         groups=defaultdict(list)
         for p,link,url,group in candidates:groups[group or url].append((p,link,url,group))
         now=int(time.time());mono=time.monotonic();valid=0;attempted=0
-        due=sorted((url for url in groups if mono-self.last.get(url,-1e10)>=self.interval),key=lambda u:self.last.get(u,-1e10))
+        due=sorted((url for url in groups if mono-self.last.get(url,-1e10)>=(86400 if all(x[0].get('status')=='archived' for x in groups[url]) else self.interval)),key=lambda u:self.last.get(u,-1e10))
         for request in due[:BATCH]:
             if self.e.stop.is_set():break
             self.last[request]=time.monotonic();attempted+=1
@@ -248,22 +252,28 @@ class GapReview(Adapter):
                 if items[0][3]:
                     # A single category request can cover many orphan slugs.
                     # Only exact product cards, never missing-card inference.
-                    if urllib.parse.urlsplit(final).path.rstrip('/')!=urllib.parse.urlsplit(request).path.rstrip('/'):continue
+                    if not allowed_url(final,self.hosts):continue
                     rows,_=parse_catalog(html,final,self.merchant,self.hosts,allow_stock=True)
                     results={p['id']:(p,st) for p,st in rows}
                 for p,link,url,group in items:
                     if group:
                         entry=results.get(p['id'])
                         state=entry[1] if entry and name_key(entry[0])==name_key(p) and compatible(p,entry[0]) else 'unknown'
+                        if state=='unknown':
+                            # On the next bounded rotation, probe the exact old SKU.
+                            self.detail_next.add(p['id'])
                     elif link[1]:
                         state=whmcs_state(html,final,link[1],self.hosts,url,p.get('name'))
                     else:
                         state=detail_state(html,final,self.merchant,link[0],self.hosts,url,p.get('name'))
                     unlisted=self.merchant=='bwh' and state=='unknown' and reviewed_unlisted_checkout(p,html,final,url)
                     with self.e.core.db(write=True) as c:
-                        if not c.execute('SELECT 1 FROM products WHERE id=?',(p['id'],)).fetchone() or c.execute("SELECT 1 FROM source_ids WHERE product=? AND source IN ('stockping','kunai')",(p['id'],)).fetchone():continue
-                        if unlisted:self.e.check_product(c,p['id'],self.name,'confirmed_unlisted',now,ts)
+                        if not c.execute('SELECT 1 FROM products WHERE id=?',(p['id'],)).fetchone() or c.execute("SELECT 1 FROM observations WHERE product=? AND source IN ('stockping','kunai') AND status IN ('in','out') AND observed<=? AND observed+ttl>=?",(p['id'],now+5,now)).fetchone():continue
+                        if unlisted:
+                            self.e.check_product(c,p['id'],self.name,'confirmed_unlisted',now,ts)
+                            self.e.archive_product(c,p['id'],'reviewed_unlisted',url,now)
                         elif state in ('in','out'):
+                            self.detail_next.discard(p['id'])
                             self.e.ingest(c,self.name,p,p['id'],state,ts,now,ttl=TTL,notify=False)
                             valid+=1
                         else:self.e.check_product(c,p['id'],self.name,'no_explicit_stock_signal',now,ts)
