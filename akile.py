@@ -75,7 +75,7 @@ def parse_store(raw):
 
 
 class Akile(Adapter):
-    def __init__(self,e):super().__init__(e,'akile',env_int('AKILE_INTERVAL',60,30))
+    def __init__(self,e):super().__init__(e,'akile',env_int('AKILE_INTERVAL'))
     def snapshot(self):
         requested=int(time.time())
         code,h,body,final=self.e.merchant_get('akile',API,{'Accept':'application/json','Cache-Control':'no-cache'},timeout=20,allowed_hosts=HOSTS)
