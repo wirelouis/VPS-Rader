@@ -1,5 +1,5 @@
 """Presentation only: preserve original identity, stock, raw text and prices."""
-import re,unicodedata
+import re,unicodedata,urllib.parse
 from functools import lru_cache
 
 NUM=r'(\d+(?:\.\d+)?)'
@@ -70,10 +70,10 @@ NETWORKS=[
  ('CN2 GIA',r'CN2[\s._-]*GIA(?:[- ]?E)?'),('CN2 GT',r'CN2[\s._-]*GT'),
  ('CMIN2',r'CMIN[\s._-]*2'),('9929',r'(?:AS[\s._-]*)?9929'),('4837',r'(?:AS[\s._-]*)?4837'),
  ('CUGVIP',r'CUGVIP'),('CUII',r'CUII'),('CTGNet',r'CTG[\s._-]*NET'),
- ('AS4809',r'AS[\s._-]*4809'),('AS10099',r'AS[\s._-]*10099'),('AS4134',r'AS[\s._-]*4134'),('AS58453',r'AS[\s._-]*58453'),
+ ('AS4809',r'AS[\s._-]*4809'),('AS10099',r'AS[\s._-]*10099'),('AS4134',r'AS[\s._-]*4134'),('AS58453',r'AS[\s._-]*58453'),('AS58807',r'AS[\s._-]*58807'),
  ('CMI',r'CMI(?!N)'),('IIJ',r'IIJ'),('SoftBank',r'SOFT[\s._-]*BANK'),('NTT',r'NTT'),('PCCW',r'PCCW'),('HGC',r'HGC'),('HKT',r'HKT'),('HKBN',r'HKBN'),
  ('HiNet',r'HI[\s._-]*NET'),('APOL',r'APOL'),('GTT',r'GTT'),('Cogent',r'COGENT'),('NetLab',r'NET[\s._-]*LAB'),
- ('IPLC',r'IPLC'),('IEPL',r'IEPL'),('BGP',r'BGP'),('三网优化',r'三[网網][优優]化|电联移全优化'),
+ ('IPLC',r'IPLC'),('IEPL',r'IEPL'),('BGP',r'BGP'),('三网优化',r'三[网網]\s*(?:[优優]化|精品|直[连連]|高速|CN2)|电联移全优化|三大[运营營商]+\s*[优優]化|three[- ](?:carrier|network)[- ](?:optimized|optimization)'),
  ('电信直连',r'电信直[连連]|電信直連'),('联通直连',r'[联聯]通直[连連]'),('移动直连',r'移动直[连連]|移動直連'),
  ('双ISP',r'[双雙]\s*ISP|DUAL[\s._-]*ISP'),('家宽',r'家[宽寬]|住宅\s*(?:IP|线路|線路)?|RESIDENTIAL'),
  ('国际线路',r'(?<![A-Za-z])(?:GLOBAL|INTL|INTERNATIONAL)(?![A-Za-z])|国际线路|國際線路'),('普通线路',r'普通[线線]路'),('CN2',r'CN2(?![\s._-]*(?:GIA|GT))')]
@@ -105,6 +105,8 @@ LOCATIONS={
  'ES-MAD':('ES','马德里','EU-SOUTH-LZ-MAD','Madrid'),'IE-DLN':('IE','都柏林','EU-WEST-LZ-DLN','Dublin'),'SE-STO':('SE','斯德哥尔摩','EU-NORTH-LZ-STO','Stockholm'),'BG-SOF':('BG','索菲亚','EU-CENTRAL-LZ-SOF','Sofia'),
  'IN':('IN','印度','IN','India','印度','YNM'),'VN':('VN','越南','VN','Vietnam','越南'),'MO':('MO','澳门','MO','Macau','Macao','澳门','澳門','中国澳门')}
 LOCATIONS.update({
+ 'LU':('LU','卢森堡','LUX','Luxembourg','卢森堡','Roost'),
+ 'US-NJ':('US','新泽西','New Jersey','Piscataway','新泽西'),
  'US-OGD':('US','奥格登','Ogden','奥格登'),'US-NY-STATE':('US','纽约州','New York State','纽约州'),'UK-COV':('GB','考文垂','Coventry','考文垂'),'VN-HAN':('VN','河内','Hanoi','HAN','河内'),'VN-SGN':('VN','胡志明市','Ho Chi Minh','HCM','胡志明市'),
  'US-KC':('US','堪萨斯城','Kansas City','KC','堪萨斯城'),
  'US-IAD':('US','阿什本','Ashburn','IAD','阿什本'),
@@ -148,7 +150,7 @@ ALIASES={clean(v).casefold():k for k,vals in LOCATIONS.items() for v in (k,*vals
 ALIASES.update({'tpe':'TW-TPE','ynm':'IN-MUM','eu-west-lz-ams':'NL-AMS','hongkong':'HK',
                 '美西':'US','美东':'US','美國西部':'US','美国西部':'US','美国东部':'US',
                 '洛杉矶':'US-LAX','圣何塞':'US-SJC','la':'US-LAX','lv':'US-LAS'})
-EUROPE=frozenset('GB DE FR NL PL IT BE CH AT CZ ES IE SE BG FI NO DK RO PT IS'.split())
+EUROPE=frozenset('GB DE FR NL PL IT BE CH AT CZ ES IE SE BG FI NO DK RO PT IS LU'.split())
 PRIMARY=frozenset('US HK JP SG TW KR'.split())
 COUNTRY_CODES={v[0] for v in LOCATIONS.values()}
 def country_group(country):
@@ -177,8 +179,8 @@ def infer_location(name):
 def location_for(region,raw,name):
     r=clean(raw or region);k=ALIASES.get(r.casefold()) or ALIASES.get(clean(region).casefold())
     if not k:k=ALIASES.get(re.split(r'\s*[·|/]\s*',r)[0].casefold())
-    if not k and not r:k=infer_location(name)
-    if not k:return ('',r or clean(region),'')
+    if not k:k=infer_location(r) or infer_location(name)
+    if not k:return ('','','')
     country,city,*_=LOCATIONS[k]
     if '-' not in k and k not in ('HK','SG','MO'):
         hits=set()
@@ -197,9 +199,36 @@ def location_for(region,raw,name):
 # standard San Jose AS4837. No generic inference from "premium" at other providers.
 SALTYFISH_ROUTES={'fra-premium':('CN2 GIA',),'sjc-premium':('CN2 GIA',),'ams-premium':('CN2 GIA',),
     'fra-elite':('9929','AS10099'),'sjc-elite':('9929','AS10099'),'sjc-standard':('4837',)}
+def product_group(p):
+    # Only URL path/category, never infer a datacenter from a provider domain.
+    try:
+        u=urllib.parse.urlsplit(str(p.get('url') or ''))
+        q=urllib.parse.parse_qs(u.query)
+        path=q.get('rp',[u.path])[0]
+        hit=re.search(r'/stores?/([^/?#]+)',path,re.I)
+        slug=urllib.parse.unquote(hit.group(1)) if hit else ''
+    except (TypeError,ValueError):slug=''
+    return ' / '.join(str(x) for x in (p.get('category'),p.get('route_raw'),slug) if x)
+
 def networks_for(p):
     labels=list(route_labels(str(p.get('name') or ''),str(p.get('route') or ''),str(p.get('route_raw') or '')))
-    if p.get('merchant')=='saltyfish':
+    m=p.get('merchant');n=clean(p.get('name'));group=product_group(p)
+    # Scope all family aliases to the merchant. Never infer from "TRI" or "PRO" alone.
+    # VMISS: https://app.vmiss.com/store/jp-tokyo-tri?language=chinese
+    # https://app.vmiss.com/store/us-los-angeles-tri?language=chinese
+    if m=='vmiss' and (re.search(r'^(?:JP[. -](?:TKY|TYO)|US[. -]LA)[. -]TRI(?:[. -]|$)',n,re.I) or re.search(r'(?<![\w])(?:jp-tokyo|us-los-angeles)-tri(?:-dc2)?(?![\w])',group,re.I)):
+        labels.append('三网优化')
+    # PPFlight public status: LIFT, GLIDE and CN2 are the three-network
+    # families; GLOBAL is international. Do not apply to another provider.
+    if m=='ppflight':
+        if re.search(r'(?<![A-Za-z0-9])(?:LIFT|GLIDE)(?![A-Za-z0-9])',n,re.I) or re.search(r'^CN2(?:[ ._-]|$)',n,re.I):labels.append('三网优化')
+        elif re.search(r'(?<![A-Za-z0-9])GLOBAL(?![A-Za-z0-9])',n,re.I):labels.append('国际线路')
+    # DMIT official cloud instance tiers: Pro=Premium CN2 GIA;
+    # EB=Eyeball, T1=Tier 1, never classify EB/T1 as premium tri-network.
+    if m=='dmit':
+        if re.search(r'^(?:LAX|HKG|TYO)[.](?:(?:AN|AS)\d+[.])?Pro[.]',n,re.I):labels.append('CN2 GIA')
+        elif re.search(r'^(?:LAX|HKG|TYO)[.](?:(?:AN|AS)\d+[.])?T1[.]',n,re.I):labels.append('国际线路')
+    if m=='saltyfish':
         category=str(p.get('category') or p.get('route_raw') or p.get('route') or '').casefold()
         mapped=SALTYFISH_ROUTES.get(category,())
         # Avoid overriding inconsistent explicit directory labels.
@@ -210,7 +239,12 @@ def networks_for(p):
     if re.search(r'China\s+(?:Direct\s+)?Optimized|大陆优化|大陸優化|线路[:：]|線路[:：]',s,re.I):
         for v in route_labels('',s,''):
             if v in ('CN2 GIA','CN2 GT','CMIN2','9929','4837','AS4809','AS10099','AS4134','AS58453','CUII','CUGVIP') and v not in labels:labels.append(v)
-    return labels
+    # Explicit three premium carrier families in one advertised route qualify.
+    # Bare CN2, BGP, CMI, 4837 or a single carrier do not imply tri-network.
+    labels=list(dict.fromkeys(labels))
+    if {'CN2 GIA','CN2 GT','AS4809','CTGNet','电信直连'} & set(labels) and {'9929','CUII','CUGVIP','AS10099','联通直连'} & set(labels) and {'CMIN2','AS58807','移动直连'} & set(labels):
+        labels.append('三网优化')
+    return list(dict.fromkeys(labels))
 
 def compact_name(p):
     n=re.sub(r'\s+',' ',clean(p.get('name')))
@@ -234,21 +268,57 @@ GREEN_CODES={'TX':'US-DAL','VA':'US-IAD','ASH':'US-IAD','IL':'US-CHI','IL2':'US-
  'JP':'JP-TYO','JPVF':'JP-TYO','JPSB':'JP-TYO','HN':'VN-HAN','HNVF':'VN-HAN','HCM':'VN-SGN'}
 GREEN_FAMILY=re.compile(r'^(?:BudgetKVM|EPYCVDS|EPYC|RyzenKVM|Ryzen|KVM)([A-Z0-9]+)-\d+(?:\s|$)',re.I)
 def product_location(p):
-    raw=str(p.get('region_raw') or '');region=str(p.get('region') or '');name=str(p.get('name') or '')
-    # Explicit provider-supplied region wins. Only fill missing region.
-    if not raw and not region and p.get('merchant')=='greencloud':
+    raw=str(p.get('region_raw') or '');region=str(p.get('region') or '');name=str(p.get('name') or '');m=p.get('merchant')
+    # Placeholder/unknown/other is not an actual location. Try the structured
+    # country/city, then product/category evidence. Explicit location wins.
+    explicit=location_for(region,raw,'')
+    if explicit[0]:
+        return location_for(region,raw,name)
+    if m=='greencloud':
         hit=GREEN_FAMILY.search(clean(name))
         if hit and (code:=GREEN_CODES.get(hit.group(1).upper())):
             return (LOCATIONS[code][0],LOCATIONS[code][1],code)
         hit=re.match(r'^(JP|SG|IL|UT|NY)10Gbps?Storage',clean(name),re.I)
         if hit and (code:=GREEN_CODES.get(hit.group(1).upper())):
             return (LOCATIONS[code][0],LOCATIONS[code][1],code)
-    if not raw and not region and p.get('merchant')=='buyvm':
+    if m=='buyvm':
         hit=re.match(r'^(LV|NY|LUX|MIA)\s+RYZEN\s+KVM\b',clean(name),re.I)
         if hit:
-            code={'LV':'US-LAS','NY':'US-NYC','MIA':'US-MIA'}.get(hit.group(1).upper())
+            code={'LV':'US-LAS','NY':'US-NYC','MIA':'US-MIA','LUX':'LU'}.get(hit.group(1).upper())
             if code:return (LOCATIONS[code][0],LOCATIONS[code][1],code)
-    return location_for(region,raw,name)
+    # Public merchant family identifiers and exact regional prefix aliases.
+    # Do not assume every SKU of a multinational merchant is in its HQ country.
+    if m=='vmiss':
+        hit=re.match(r'^(US[.]LA|JP[.](?:TKY|TYO)|JP[.]OSA|HK|KR[.]SEL)(?:[.]|$)',clean(name),re.I)
+        if hit:
+            code={'US.LA':'US-LAX','JP.TKY':'JP-TYO','JP.TYO':'JP-TYO','JP.OSA':'JP-OSA','HK':'HK','KR.SEL':'KR-SEL'}[hit.group(1).upper()]
+            return LOCATIONS[code][0],LOCATIONS[code][1],code
+    if m=='ppflight' and re.search(r'(?<![A-Za-z0-9])(?:LIFT|GLIDE|GLOBAL)(?![A-Za-z0-9])',name,re.I):
+        return ('US','洛杉矶','US-LAX')
+    if m=='bwh':
+        # DC6/DC9 are Los Angeles; only fixed named plans here. Multi-location
+        # KVM promos and migratable BOX plans are not assigned a single city.
+        if re.fullmatch(r'The DC[69] Plan',clean(name),re.I):return ('US','洛杉矶','US-LAX')
+    # Structured region embedded in merchant category/store slug or product
+    # prefix. Require unambiguous location across the available hints.
+    group=product_group(p)
+    hints={infer_location(name),infer_location(group)}-{''}
+    prefixes={'HKG':'HK','HK':'HK','JPN':'JP','JP':'JP','TYO':'JP-TYO','TKY':'JP-TYO','NRT':'JP-TYO','OSA':'JP-OSA','KIX':'JP-OSA','SG':'SG','SGP':'SG','SIN':'SG','TW':'TW','TPE':'TW-TPE','KR':'KR','ICN':'KR-SEL','DE':'DE','FRA':'DE-FRA','NL':'NL','AMS':'NL-AMS','UK':'UK','GB':'UK','AU':'AU','US':'US','USA':'US','LAX':'US-LAX','SJC':'US-SJC','SEA':'US-SEA','DAL':'US-DAL','NYC':'US-NYC','LAS':'US-LAS','LUX':'LU'}
+    for field in (name,group):
+        # A standalone region prefix followed by a separator or digit and
+        # network identifier, not a substring of arbitrary words.
+        hit=re.match(r'^([A-Z]{2,3})(?:[._ -]|(?=9929|4837|CN2|CMIN2))',clean(field),re.I)
+        if hit and hit.group(1).upper() in prefixes:hints.add(prefixes[hit.group(1).upper()])
+    # Explicit location labels in specifications, excluding sales copy.
+    for match in re.finditer(r'(?:datacenter|data center|server location|机房|機房|地区|地區|位置)\s*[:：]\s*([^/\n;；|]{1,80})',clean(p.get('specs')),re.I):
+        v=match.group(1);code=ALIASES.get(v.casefold()) or infer_location(v)
+        if code:hints.add(code)
+    countries={LOCATIONS[k][0] for k in hints}
+    if len(countries)==1:
+        country=next(iter(countries));cities={k for k in hints if '-' in k}
+        code=next(iter(cities)) if len(cities)==1 else next((k for k,v in LOCATIONS.items() if '-' not in k and v[0]==country),'')
+        if code:return LOCATIONS[code][0],LOCATIONS[code][1],code
+    return ('','','')
 
 def region_match(term,p):
     """Canonical country/city/group filters; None means custom raw search."""
@@ -270,6 +340,18 @@ def decorate(row):
     labels=networks_for(p)
     p['display']={'name':compact_name(p),'specs':dict(specs_for(n,s,t)),'route_labels':list(labels),'country':country,'location':city,'location_code':code,'region_group':country_group(country)}
     return p
+def route_match(term,p):
+    q=clean(term).casefold()
+    labels=networks_for(p)
+    # Exact canonical label prevents CMI matching CMIN2 and CN2 GIA matching GT.
+    # Preserve legacy custom text conditions if not a canonical route.
+    if q=='cn2':return any(x.startswith('CN2') for x in labels)
+    known={k.casefold() for k,_ in NETWORKS}
+    aliases={'as9929':'9929','as4837':'4837','cn2-gia':'cn2 gia','cn2gia':'cn2 gia','cn2-gt':'cn2 gt','三網優化':'三网优化'}
+    q=aliases.get(q,q)
+    if q in known:return q in {x.casefold() for x in labels}
+    return q in route_search(p)
+
 def route_search(p):
     labels=networks_for(p)
     return (' '.join((str(p.get('route') or ''),*labels))).casefold()

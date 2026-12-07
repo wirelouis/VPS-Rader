@@ -133,3 +133,7 @@ docker compose exec -T radar cat /tmp/radar-live.json > radar-live.json
 补充核验：GreenCloud 缺失地区的已知系列代号按官网机房目录进行展示归类（如 TX/Dallas、IL2/Chicago、SGDC2/Singapore），不会改写原始字段或猜测 CA 等有歧义的代码。新增 2,800 条合成商品、8 个并发浏览请求的接口压缩与缓存基准测试。图标当前已保存 52/57 家真实品牌标识（其中 FlawlessNode 来自官方公告频道）及 43 个旗标；另对 CloudSilk、PQS、RFCHOST 的官方公告频道图标进行公开只读复核。
 
 最终品牌资产复核：57 家监控商家中，55 家具有来自官网或官方公开频道等可追溯来源的图标，另含 DediRock 示例图标；CloudSilk、PQS、RFCHost 使用官方频道头像。Bocchi 和 HighEndNetwork 尚无可靠可用图片，保留品牌文字占位，不伪造 Logo。地区旗标共 43 个。
+
+### 1.1.0-rc.1 · 公共订阅与商品目录
+
+清理展示文案；无可靠地区、线路不占用卡片空间，未知机房仍在全部套餐中可搜索，不作为独立公开地区。真实其他地区单独分组。三网优化支持 VMISS TRI（[东京](https://app.vmiss.com/store/jp-tokyo-tri?language=chinese)、[洛杉矶](https://app.vmiss.com/store/us-los-angeles-tri?language=chinese)）、[PPFlight LIFT/GLIDE/CN2](https://status.ppflight.com/)及明确的三运营商优化组合；普通 BGP、单一线路、通用营销词不算三网优化。DMIT Pro 按[官网网络系列](https://www.dmit.io/pages/cloud-instance)映射 CN2 GIA，不将所有 DMIT 产品强行归为三网。新增地区候选证据与统一线路匹配，保留原字段与身份。实时目录审计不改生产数据库。

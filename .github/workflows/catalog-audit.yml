@@ -1,0 +1,20 @@
+name: Catalogue metadata evidence
+on:
+  workflow_dispatch:
+  push:
+    branches: [public-bot-catalog]
+    paths: ['catalog_display.py','tools/audit-catalog-live.py','.github/workflows/catalog-audit.yml']
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python tools/audit-catalog-live.py

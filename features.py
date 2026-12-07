@@ -116,8 +116,8 @@ def match(rule,p):
     for k in ('merchant','kind'):
         if k in rule and p.get(k) not in rule[k]:return False
     searchable=' '.join(str(p.get(x,'') or '') for x in ('name','id','merchant','region','specs','traffic','route')).casefold()
-    for k,hay in (('keyword',searchable),('route',catalog_display.route_search(p))):
-        if k in rule and not any(term in hay for term in rule[k]):return False
+    if 'keyword' in rule and not any(term in searchable for term in rule['keyword']):return False
+    if 'route' in rule and not any(catalog_display.route_match(term,p) for term in rule['route']):return False
     if {'currency','cycle','max_price'} & rule.keys():
         price=p.get('price_filter') or {}
         if not price:return False

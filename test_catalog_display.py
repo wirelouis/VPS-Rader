@@ -62,3 +62,18 @@ class BundledAssetsTests(unittest.TestCase):
             self.assertTrue(brand_assets.icon('brands',key).startswith(b'\x89PNG\r\n\x1a\n'))
         self.assertIsNone(brand_assets.icon('brands','../app.py'))
         self.assertTrue(brand_assets.icon('flags','HK'))
+
+class RouteAndLocationCoverageTests(unittest.TestCase):
+    def test_tri_families(self):
+        for p in ({'merchant':'vmiss','name':'JP.TKY.TRI.Basic'}, {'merchant':'vmiss','name':'US.LA.TRI.Core'}, {'merchant':'vmiss','name':'Basic','category':'us-los-angeles-tri-dc2'}, {'merchant':'ppflight','name':'LIFT S2'}, {'merchant':'ppflight','name':'GLIDE S Founder'}, {'merchant':'other','name':'Plan','route':'CN2-GIA / AS9929 / CMIN2'}, {'merchant':'other','name':'Plan','route':'三网精品'}):
+            self.assertIn('三网优化',d.decorate(p)['display']['route_labels'],p)
+            self.assertTrue(features.match({'route':['三网优化']},p),p)
+        for p in ({'merchant':'other','name':'TRI.Basic'}, {'merchant':'other','name':'LIFT S2'}, {'merchant':'vmiss','name':'US.LA.CMIN2.Basic'}, {'merchant':'ppflight','name':'GLOBAL S1'}, {'merchant':'other','name':'Plan','route':'CN2 GIA / 9929'}, {'merchant':'dmit','name':'LAX.AS3.T1.TINY'}):
+            self.assertFalse(features.match({'route':['三网优化']},p),p)
+        self.assertFalse(features.match({'route':['cmi']},{'merchant':'other','route':'CMIN2'}))
+        self.assertTrue(features.match({'route':['cn2-gia']},{'merchant':'dmit','name':'LAX.Pro.WEE'}))
+    def test_location_fallback(self):
+        for p,code in [({'merchant':'vmiss','name':'JP.TKY.TRI.Basic','region':'unknown'},'JP-TYO'),({'merchant':'ppflight','name':'LIFT S2','region':'其他'},'US-LAX'),({'merchant':'greencloud','name':'BudgetKVMTX-2','region':'N/A'},'US-DAL'),({'merchant':'buyvm','name':'LUX RYZEN KVM 1GB'},'LU'),({'merchant':'akile','name':'DE9929-Lite'},'DE'),({'merchant':'other','name':'Plan','url':'https://example.com/store/jp-tokyo-tri/plan'},'JP-TYO')]:
+            self.assertEqual(d.decorate(p)['display']['location_code'],code,p)
+        self.assertEqual(d.decorate({'merchant':'other','name':'Generic','region':'unknown'})['display']['location'],'')
+        self.assertEqual(d.decorate({'merchant':'other','name':'LAX / Tokyo'})['display']['country'],'')
