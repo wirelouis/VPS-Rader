@@ -45,7 +45,9 @@ def init():
  with db() as c:
   c.execute('PRAGMA journal_mode=WAL')
   c.executescript('''CREATE TABLE IF NOT EXISTS products(id TEXT PRIMARY KEY, payload TEXT NOT NULL, status TEXT DEFAULT 'unknown', observed INTEGER DEFAULT 0); CREATE TABLE IF NOT EXISTS subs(chat INTEGER, product TEXT, PRIMARY KEY(chat,product)); CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY AUTOINCREMENT, product TEXT, kind TEXT, ts INTEGER); CREATE TABLE IF NOT EXISTS outbox(event INTEGER, chat INTEGER, message TEXT, url TEXT, sent INTEGER DEFAULT 0, PRIMARY KEY(event,chat)); CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT);''')
-  for r in json.loads((ROOT/'data/seed.json').read_text())+json.loads((ROOT/'data/official-seed.json').read_text())+json.loads((ROOT/'data/archive-extra.json').read_text()): c.execute('INSERT OR IGNORE INTO products(id,payload) VALUES(?,?)',(r['id'],json.dumps(r,ensure_ascii=False)))
+  aliases={r[0] for r in c.execute('SELECT old_id FROM product_aliases')} if c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='product_aliases'").fetchone() else set()
+  for r in json.loads((ROOT/'data/seed.json').read_text())+json.loads((ROOT/'data/official-seed.json').read_text())+json.loads((ROOT/'data/archive-extra.json').read_text()):
+   if r['id'] not in aliases:c.execute('INSERT OR IGNORE INTO products(id,payload) VALUES(?,?)',(r['id'],json.dumps(r,ensure_ascii=False)))
  ENGINE=Engine(sys.modules[__name__]); ENGINE.init()
  with db() as c:subscriptions.init(c);bot_link.init(c)
 
@@ -276,10 +278,10 @@ def bot_menu_action(cid,arg):
  if arg=='merchants':
   return bot_merchant_page(cid,0)
  if arg=='stock':
-  rows=products();n=sum(p['status']=='in' for p in rows)
+  rows=products();n=sum(p['status']=='in' for p in rows);out=sum(p['status']=='out' for p in rows);archived=sum(p['status']=='archived' for p in rows)
   buttons=[[{'text':'查看库存','url':public_url()}]] if public_url() else []
   buttons.append([{'text':'返回','callback_data':'menu:home'}])
-  return send(cid,'当前 '+str(n)+' 个套餐有货。',buttons)
+  return send(cid,f'有货 {n} · 缺货 {out} · 历史停售 {archived}\n缺货包括当前无有效销售证据的套餐。',buttons)
  if arg=='test':
   with db(write=True) as c:allowed=subscriptions.reserve_test(c,cid)
   return send(cid,'VPS Radar · 测试通知' if allowed else '请稍后再测试。')
@@ -333,7 +335,7 @@ def handle(update):
    return send(chat['id'],'已取消条件订阅。' if n else '未找到该条件订阅。')
   r=resolve(tok)
   if not r:return send(chat['id'],'商品不存在。')
-  if op=='sub':add_sub(chat['id'],r['id']);send(chat['id'],'已订阅 '+r['name']+('\n该商品尚无有效库存观测，订阅暂不能保证收到补货通知。' if r.get('status')=='unknown' else ''))
+  if op=='sub':add_sub(chat['id'],r['id']);send(chat['id'],'已订阅 '+r['name']+('\n历史停售，重新开放后恢复监测。' if r.get('status')=='archived' else '\n当前没有有效销售证据，恢复观测后继续监测。' if not r.get('stock_verified') else ''))
   elif op=='unsub':
    with db(write=True) as c:c.execute('DELETE FROM subs WHERE chat=? AND product=?',(chat['id'],r['id']))
    send(chat['id'],'已取消 '+r['name'])
@@ -472,7 +474,7 @@ def outbox_loop():
 
 # Compact browser view keeps every raw field used by search/detail/price, but
 # omits repeated source observations and quote history (full API unchanged).
-BROWSE_FIELDS=frozenset('id merchant name pid kind region region_raw route route_raw category specs traffic price quote price_filter url status observed last_checked last_observed inventory_source inventory_source_label inventory_state inventory_reason stock_expires_at quote_expires_at display supplement_key subscribe_url availability_policy availability_reason availability_reference availability_expires_at last_known_stock stock_fallbacks'.split())
+BROWSE_FIELDS=frozenset('id merchant name pid kind region region_raw route route_raw category specs traffic price quote price_filter url status stock_verified classification_reason archived_at archive_reason archive_evidence observed last_checked last_observed inventory_source inventory_source_label inventory_state inventory_reason stock_expires_at quote_expires_at display supplement_key subscribe_url availability_policy availability_reason availability_reference availability_expires_at last_known_stock stock_fallbacks'.split())
 def dashboard_result(compact=False):
  started=int(time.time());rows=products()
  for r in rows:r['subscribe_url']='https://t.me/'+BOT+'?start=sub_'+token_for(r['id']) if BOT and re.fullmatch(r'[A-Za-z0-9_]+',BOT) else ''
@@ -555,7 +557,8 @@ def product_gaps(rows, engine=None, checks=None):
                        observation_state=o['status'] if o else None,last_attempt=a.get('attempted'),attempt_observed=a.get('observed')))
   archive=(':archive:' in key or p.get('kind')=='historical') and p.get('status') not in ('in','out') and not any(o['status'] in ('in','out') for o in observations)
   reasons={e['reason'] for e in entries}
-  if p.get('status') in ('in','out'):group='verified_inventory'
+  if p.get('stock_verified'):group='verified_inventory'
+  elif p.get('status')=='archived':group='historical_archive'
   elif 'offline' in reasons:group='upstream_merchant_offline'
   elif archive:group='archive_without_live_observation'
   elif 'source_disabled' in reasons and not observations:group='disabled_source_or_unbound_product'
@@ -564,26 +567,23 @@ def product_gaps(rows, engine=None, checks=None):
   elif p.get('inventory_state')=='stale':group='expired_observation'
   else:group='no_valid_stock_signal'
   return {'id':key,'merchant':merchant,'name':p.get('name'),'kind':p.get('kind'),'inventory_state':p.get('inventory_state'),'last_checked':p.get('last_checked'),'last_observed':p.get('last_observed'),'last_known_stock':p.get('last_known_stock'),'pid':p.get('pid'),'region':p.get('region'),'product_url':public_url(p.get('url'),merchant),'archive_reference':archive,'reason_group':group,'source_bindings':mapped,'source_checks':entries}
- pending=[];missing=[];assumed=[]
+ missing=[];fallback=[];archives=[]
  for p in rows:
   specs=catalog_display.product_specs(p)
   fields=[k for k in ('cpu','ram_mb','disk_gb','bandwidth_mbps') if specs.get(k) is None]
   if specs.get('traffic_gb') is None and not specs.get('traffic_unlimited'):fields.append('traffic_gb')
-  if p.get('status') in ('in','out') and not fields:continue
+  if p.get('stock_verified') and not fields:continue
   item=evidence(p)
-  if p.get('status') not in ('in','out'):
-   item['availability_policy']=p.get('availability_policy','')
-   item['availability_reason']=p.get('availability_reason','')
-   item['availability_reference']=p.get('availability_reference','')
-   item['availability_expires_at']=p.get('availability_expires_at',0)
-   pending.append(item)
-   if p.get('availability_policy')=='assumed_out':assumed.append(item)
+  if p.get('status')=='archived':
+   archives.append(dict(item,archive_reason=p.get('archive_reason'),archived_at=p.get('archived_at')))
+  elif not p.get('stock_verified'):
+   fallback.append(dict(item,classification='out',classification_reason=p.get('classification_reason')))
   if fields:
    # Structured and descriptive input are necessary to distinguish absent
    # source data from a parsing failure. Custom source strings are omitted.
    raw={} if any(x.get('source')=='custom' for x in p.get('sources',[])) else {'specs':str(p.get('specs') or '')[:1800],'traffic':str(p.get('traffic') or '')[:1000],'structured':catalog_display.structured_spec(p.get('spec_structured'))}
    missing.append(dict(item,fields=fields,raw_configuration=raw,parsed_configuration=specs))
- return {'schema_version':3,'pending_total':len(pending),'pending_actionable':len(pending)-len(assumed),'assumed_out_total':len(assumed),'assumed_out_products':assumed,'pending_active':sum(not p['archive_reference'] for p in pending),'pending_active_actionable':sum(not p['archive_reference'] and p.get('availability_policy')!='assumed_out' for p in pending),'pending_historical':sum(p['archive_reference'] for p in pending),'missing_specs_total':len(missing),'pending_by_reason':dict(Counter(p['reason_group'] for p in pending)),'pending_by_merchant':dict(Counter(p['merchant'] for p in pending)),'pending_actionable_by_merchant':dict(Counter(p['merchant'] for p in pending if p.get('availability_policy')!='assumed_out')),'pending_actionable_by_state':dict(Counter(p.get('inventory_state') or 'unverified' for p in pending if p.get('availability_policy')!='assumed_out')),'assumed_out_by_reason':dict(Counter(p.get('availability_reason','') for p in assumed)),'missing_specs_by_field':dict(Counter(f for p in missing for f in p['fields'])),'pending_products':pending,'missing_specs':missing}
+ return {'schema_version':4,'classification':{k:sum(p.get('status')==k for p in rows) for k in ('in','out','archived')},'classified_total':len(rows),'fallback_out_total':len(fallback),'fallback_out_by_reason':dict(Counter(p['reason_group'] for p in fallback)),'fallback_out_products':fallback,'archived_total':len(archives),'archived_products':archives,'missing_specs_total':len(missing),'missing_specs_by_field':dict(Counter(f for p in missing for f in p['fields'])),'missing_specs':missing}
 
 def accepts_gzip(header):
  for item in str(header or '').lower().split(','):
@@ -763,7 +763,7 @@ class Handler(BaseHTTPRequestHandler):
    def safe_check(h):
     return {k:h[k] for k in ('name','status','last_success','failures','detail')}
    checks=[safe_check(h) for h in health['sources'] if h['name'].split('.')[0] in prefixes]
-   return self.respond({'version':VERSION,'server_time':int(time.time()),'coverage':{k:v for k,v in cov.items() if k!='merchants'},'sources':checks,'inventory_states':health['inventory_states'],'product_gaps':product_gaps(rows,ENGINE,checks),'runtime':dict(ENGINE.diagnostics(),database=WRITE_GATE.stats(),clock=ENGINE.clock_status(),dashboard=DASHBOARD_CACHE.stats()),'merchants':[{k:m[k] for k in ('id','name','products','fresh','fast_fresh','direct_fresh','monitor_state','sources','catalog_only','check_failed','stale')} for m in cov['merchants']]})
+   return self.respond({'version':VERSION,'server_time':int(time.time()),'coverage':{k:v for k,v in cov.items() if k!='merchants'},'sources':checks,'inventory_states':health['inventory_states'],'product_gaps':product_gaps(rows,ENGINE,checks),'runtime':dict(ENGINE.diagnostics(),database=WRITE_GATE.stats(),clock=ENGINE.clock_status(),dashboard=DASHBOARD_CACHE.stats()),'merchants':[{k:m[k] for k in ('id','name','products','fresh','fast_fresh','direct_fresh','monitor_state','sources','catalog_only','check_failed','stale','in_stock','out_of_stock','archived','fallback_out')} for m in cov['merchants']]})
   if path=='/api/status':return self.respond(dict(ENGINE.status(),delivery=delivery_status(),database=WRITE_GATE.stats(),clock=ENGINE.clock_status()))
   if path=='/api/merchants':
    rows=products();return self.respond(registry.coverage(rows,ENGINE.status(rows)['sources'],ENGINE.config))
