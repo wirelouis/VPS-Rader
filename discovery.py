@@ -64,6 +64,8 @@ def category_url(url, label, hosts):
     p=urllib.parse.urlsplit(url);q=dict(urllib.parse.parse_qsl(p.query));route=q.get('rp','') or p.path
     if re.fullmatch(r'(?:/billing)?/store/[a-zA-Z0-9_/-]+/?',route):
         return urllib.parse.urlunsplit(('https',p.netloc,p.path,urllib.parse.urlencode({'rp':route}),'') ) if q.get('rp') else urllib.parse.urlunsplit(('https',p.netloc,route,'',''))
+    if p.hostname=='account.lightlayer.net' and (q.get('cmd')=='cart' or any(k.startswith('/cart/') for k in q)) and not q.get('action') and not q.get('id'):
+        return urllib.parse.urlunsplit(('https',p.netloc,p.path,p.query,''))
     if p.path.endswith('/cart.php') and q.get('gid','').isdigit() and 'pid' not in q and 'a' not in q:
         return urllib.parse.urlunsplit(('https',p.netloc,p.path,urllib.parse.urlencode({'gid':q['gid']}),''))
     return ''
@@ -85,6 +87,9 @@ def product_link(url, m, hosts):
         known=REGISTRY[m].get('product_aliases',{}).get(path)
         if known and p.hostname=='billing.spartanhost.net':return m+':'+known,known,u
         return m+':official:'+digest(path),'',u
+    if m=='lightlayer' and p.hostname=='account.lightlayer.net' and q.get('cmd')=='cart' and q.get('action')=='add' and q.get('id','').isdigit():
+        pid=q['id'];u='https://account.lightlayer.net/?'+urllib.parse.urlencode({'cmd':'cart','action':'add','id':pid})
+        return m+':'+pid,pid,u
     if m=='digitalvirt' and re.fullmatch(r'/store/[a-zA-Z0-9_-]+/[a-zA-Z0-9_-]+/?',p.path):
         # Official product slug, not a PID or group URL. Keep it distinct from historical PID archives.
         path=p.path.rstrip('/');u=urllib.parse.urlunsplit(('https',p.netloc,path,'',''))
@@ -105,8 +110,8 @@ def product_link(url, m, hosts):
 
 def stock_value(v):
     v=' '.join(str(v or '').split())
-    if STOCK_OUT.fullmatch(v):return 'out'
-    if STOCK_IN.fullmatch(v):return 'in'
+    if STOCK_OUT.fullmatch(v) or re.fullmatch(r'0\s+(?:in stock|可用|可訂購|可订购|available in stock)',v,re.I):return 'out'
+    if STOCK_IN.fullmatch(v) or re.fullmatch(r'[1-9]\d*\s+(?:in stock|可用|可訂購|可订购|available in stock)',v,re.I):return 'in'
     return 'unknown'
 
 def direct_time(headers,now,ttl):
@@ -131,6 +136,12 @@ def parse_catalog(html,base,merchant,hosts,allow_stock=True):
     links={};groups=set();anchors={}
     for n in nodes:
         href=n.attrs.get('href') if n.tag=='a' else n.attrs.get('data-href') if n.tag=='button' else ''
+        # Some stores expose a literal URL on a button instead of an anchor.
+        # Parse only a quoted navigation target; never execute JavaScript.
+        if not href and n.tag in ('a','button'):
+            action=n.attrs.get('onclick') or ''
+            hit=re.fullmatch(r"\s*(?:window\.)?location(?:\.href)?\s*=\s*(['\"])([^'\"]+)\1\s*;?\s*",action)
+            if hit:href=hit.group(2)
         if not href:continue
         url=urllib.parse.urljoin(base,href);link=product_link(url,merchant,hosts)
         if link:anchors[n]=link
@@ -147,20 +158,39 @@ def parse_catalog(html,base,merchant,hosts,allow_stock=True):
             h=heading(parent)
             if h:card=parent;name=h;break
             parent=parent.parent
+        title_stock='unknown'
+        # WHMCS can render quantity inline with the product title rather than
+        # as a separate label. Match the explicit numeric suffix only.
+        hit=re.search(r'\s+(\d+\s+(?:available(?: in stock)?|in stock|可用|可訂購|可订购))\s*$',name,re.I)
+        if hit:
+            title_stock=stock_value(hit.group(1))
+            name=name[:hit.start()].strip()
         if not name:name='PID '+pid if pid else '商品 '+key.rsplit(':',1)[-1][:8]
         # Mixed promotion pages also advertise non-VPS products. Do not index these as VPS.
         if re.match(r'^(?:DEDICATED|SHARED|RESELLER|COLOCATION|DOMAIN|LICENSE|MINECRAFT)\s*(?:[-:–]|$)',name,re.I):continue
         st='unknown';price='';specs=''
         if card:
             lines=[c.text() for c in card.walk() if c.tag not in ('script','style') and len(c.text())<240]
-            signals={stock_value(x) for x in lines if x.casefold()!='available'};signals.discard('unknown')
+            signals={stock_value(x) for x in lines if x.casefold()!='available'}
+            signals.add(title_stock);signals.discard('unknown')
             # Exact stock labels only; generic order buttons and location availability are not signals.
             if allow_stock and len(signals)==1:st=next(iter(signals))
             prices=list(dict.fromkeys(PRICE.findall(card.text())))
             if len(prices)==1:price=prices[0]
             elif prices and len(set(prices))==1:price=prices[0]
             spec=[x.text() for x in card.walk() if x.tag=='li' and 0<len(x.text())<180]
-            specs=' / '.join(spec)[:800]
+            # Explicit spec lines in custom WHMCS themes use paragraphs/divs.
+            # Select short leaf nodes, not aggregate page text.
+            for x in card.walk():
+                if x.tag not in ('p','div','span','td','dd') or any(isinstance(y,Node) for y in x.children):continue
+                value=x.text()
+                if 0<len(value)<180 and re.search(r'\b(?:vCPU|CPU|RAM|memory|storage|disk|NVMe|SSD|HDD|transfer|bandwidth|Gbps|Mbps)\b|内存|內存|硬盘|硬碟|月流量|带宽|帶寬|\d+\s*核',value,re.I):spec.append(value)
+            specs=' / '.join(dict.fromkeys(spec))[:1600]
+            if not price:
+                # LisaHost publishes amount and billing cycle in separate nodes.
+                amount=re.search(r'(?<![\d.])(\d+(?:\.\d{1,2})?)\s*元',card.text())
+                cycle=re.search(r'每月|每季|每半年|每年|月付|季付|半年付|年付',card.text())
+                if amount and cycle:price='CNY '+amount.group(1)+' '+cycle.group(0)
         item={'id':key,'merchant':merchant,'pid':pid,'name':name,'region':'','price':price,'specs':specs,'traffic':'','url':url,'source':base,'kind':'unclassified','note':'Official public catalogue; no cross-location availability inferred.'}
         if catalog_quality.non_vps(item):continue
         old=links.get(key)
@@ -314,6 +344,11 @@ def detail_state(html,url,merchant,expected_key,hosts):
         # message is sufficient; absence of it never implies stock.
         if re.search(r'\b(?:the (?:plan|product) you (?:selected|have selected)|this (?:product|plan)) (?:is|has been) (?:currently |temporarily )?(?:out of stock|sold out)\b|该产品已售罄|此产品已售罄',text,re.I):return 'out'
         return 'unknown'
+    if merchant=='lightlayer':
+        # Explicit SKU-specific message only. A cart form or marketing CTA
+        # alone is not proof of stock for HostBill.
+        if re.search(r'(?:this (?:product|package)|selected (?:product|package)) (?:is )?(?:currently )?(?:out of stock|sold out)|此产品已售罄|该产品已售罄',text,re.I):return 'out'
+        return 'unknown'
     if merchant=='cloudcone':
         out=bool(re.search(r'\bthis plan is out of stock\b',text,re.I))
         count=re.findall(r'\bonly\s+(\d+)\s+available in stock\b',text,re.I)
@@ -361,7 +396,12 @@ class ProductDetails(Adapter):
         # initial set instead of spending the entire interval on one sweep.
         with self.e.core.db() as c:watched={r[0] for r in c.execute('SELECT DISTINCT product FROM subs')}
         n=min(len(candidates),env_int('DETAIL_MAX_PRODUCTS',12,1))
-        if self.merchant in ('lisahost','spartanhost','racknerd','rfchost','pqs'):n=min(n,4)
+        # Prefer unresolved products over repeatedly revisiting rows already
+        # verified by a listing/aggregate. Keep bounded per-merchant requests.
+        if self.merchant in ('lisahost','spartanhost','racknerd','rfchost','pqs'):
+            unresolved=[x for x in candidates if x[0]['status']=='unknown' or x[0].get('inventory_source')=='detail']
+            if unresolved:candidates=unresolved
+            n=min(len(candidates),env_int('DETAIL_MAX_PRODUCTS',12,1))
         start=self.index%len(candidates);selected=(candidates+candidates)[start:start+n];self.index+=n
         preferred=next((x for x in (candidates+candidates)[start:start+len(candidates)] if x[0]['id'] in watched and x[0]['status']=='unknown'),None)
         if preferred and preferred not in selected and n>1:selected=[preferred]+selected[:-1]
