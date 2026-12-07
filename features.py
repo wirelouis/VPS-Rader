@@ -1,5 +1,6 @@
 """P2/P3: source-scoped quotes, structured filters, private condition subscriptions."""
 import json,re,shlex,time
+import radar_time as rt
 import catalog_quality
 import catalog_display
 from decimal import Decimal,InvalidOperation
@@ -57,19 +58,20 @@ def record_quote(c,key,source,price,seen):
     c.execute('''INSERT INTO quotes(product,source,price,first_seen,last_seen) VALUES(?,?,?,?,?)
       ON CONFLICT(product,source) DO UPDATE SET price=excluded.price,last_seen=excluded.last_seen''',(key,source,price,seen,seen))
 
-def attach_quotes(c,rows,now,ttl=900):
+def attach_quotes(c,rows,now,ttl=rt.PRICE_TTL_S):
     all_quotes={}
     for r in c.execute('SELECT * FROM quotes ORDER BY last_seen DESC,source'):
         all_quotes.setdefault(r['product'],[]).append(dict(r))
     for p in rows:
         quotes=all_quotes.get(p['id'],[]);p['quotes']=quotes
-        fresh=[q for q in quotes if now-ttl<=q['last_seen']<=now+5]
+        fresh=[q for q in quotes if rt.fresh(q['last_seen'],now,ttl)]
         # Use recent quote from winning stock source if available; otherwise label observed quote source.
         q=next((q for q in fresh if q['source']==p.get('inventory_source') and price_fields(q['price'])),None)
         if q is None:q=next((q for q in fresh if q['source']!='catalog' and price_fields(q['price'])),None)
         if q is None:q=fresh[0] if fresh else None
         p['quote']=q or None
-        p['quote_expires_at']=q['last_seen']+ttl+1 if q else 0
+        p['quote_expires_at']=rt.expiry(q['last_seen'],ttl) if q else 0
+        p['price_checked_at']=q['last_seen'] if q and q['source']!='catalog' else None
         p['price_filter']=price_fields(q['price']) if q and q['source']!='catalog' else {}
         p['reference_price_filter']=price_fields(p.get('price'))
 
