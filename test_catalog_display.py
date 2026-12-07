@@ -207,7 +207,9 @@ class MetadataAndRouteFacetTests(unittest.TestCase):
         p={'merchant':'bwh','url':'https://bandwagonhost.com/cart.php?a=add&pid=160&aff=55&configoption%5B17%5D=140','status':'unknown'}
         a=d.decorate(p)['display'];self.assertEqual(a['link_kind'],'product');self.assertIn('configoption%5B17%5D=140',a['product_url']);self.assertNotIn('aff=',a['product_url'])
         p={'merchant':'datawave','name':'Empty','status':'unknown'};a=d.decorate(p)['display']
-        self.assertFalse(a['browseable']);self.assertEqual(a['merchant_url'],'https://datawave.sh/')
+        self.assertFalse(a['browseable']);self.assertEqual(a['merchant_url'],'https://datawave.sh/console/product/createServer')
+        self.assertEqual(d.product_specs({'merchant':'datawave','name':'美国 A1 LAX Premium 4T'})['traffic_gb'],4096)
+        self.assertIsNone(d.product_specs({'merchant':'datawave','name':'美国 A1 LAX Premium BF'})['traffic_gb'])
         self.assertTrue(d.decorate(dict(p,status='out'))['display']['browseable'])
         self.assertEqual(d.clean_product_url('https://unrelated.example/?pid=5','bwh'),'')
         self.assertEqual(d.decorate({'merchant':'ppflight','pid':'73'})['display']['product_url'],'https://www.ppflight.com/?pid=73')

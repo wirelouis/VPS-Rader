@@ -33,7 +33,7 @@ RULES=(
   ('https://www.nodeseek.com/post-909399-1','https://stock.pickmyvps.com/store/datawave/us-lax')),
  ('datawave-jp-pro','datawave',r'\bJP\s+PRO\b',r'(?<![\w])c51(?![\w])',('SoftBank',), 'directory',
   ('https://stock.pickmyvps.com/store/datawave/jp?c=tk0pbnpym4',)),
- ('ppflight-lift','ppflight',r'(?<![A-Za-z0-9])LIFT(?![A-Za-z0-9])','',(TRI,'CN2 GIA','9929','CMIN2'), 'official+community+directory',
+ ('ppflight-lift','ppflight',r'(?<![A-Za-z0-9])LIFT(?![A-Za-z0-9])','',(TRI,'CN2 GIA','CUGVIP','CMIN2'), 'official+community+directory',
   ('https://status.ppflight.com/','https://stock.pickmyvps.com/store/ppflight','https://idcflare.com/t/topic/150962')),
  ('ppflight-glide','ppflight',r'(?<![A-Za-z0-9])GLIDE(?![A-Za-z0-9])','',(TRI,'9929','CMIN2'), 'official+community+directory',
   ('https://status.ppflight.com/','https://stock.pickmyvps.com/store/ppflight')),

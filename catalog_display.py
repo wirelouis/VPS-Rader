@@ -423,6 +423,12 @@ def product_specs(p):
         result['traffic_unlimited']=True
     elif typed.get('traffic_gb') and result['traffic_unlimited']:
         result['traffic_unlimited']=False;result['traffic_gb']=None
+    # DataWave plan names explicitly encode the transfer allowance, e.g. 4T.
+    # Do not extrapolate other hardware or infer a value from the BF code.
+    if p.get('merchant')=='datawave' and result['traffic_gb'] is None and not result['traffic_unlimited'] and not p.get('traffic') and not typed.get('traffic_gb'):
+        match=re.search(r'(?<![\w.])([0-9]+(?:\.[0-9]+)?)\s*(T|TB|G|GB)\s*$',clean(p.get('name')),re.I)
+        if match:
+            result['traffic_gb']=num(float(match.group(1))*(1024 if match.group(2).upper().startswith('T') else 1),1024**4)
     return result
 
 try:BRAND_DOMAINS=json.loads((Path(__file__).resolve().parent/'data'/'brand-domains.json').read_text())
@@ -456,6 +462,7 @@ def product_link_info(p):
         url='https://www.ppflight.com/?pid='+str(p['pid'])
     official=BRAND_DOMAINS.get(m,[])
     home='https://'+official[0]+'/' if official else ''
+    if m=='datawave' and 'datawave.sh' in merchant_hosts(m):home='https://datawave.sh/console/product/createServer'
     if not home:
         hosts=sorted(registry.hosts_for(m))
         if hosts:home='https://'+hosts[0]+'/'
@@ -483,4 +490,4 @@ def route_match(term,p):
     if q in ROUTE_KEYS:return q in keys
     return q in route_search(p)
 def route_search(p):
-    return (' '.join((str(p.get('route') or ''),str(p.get('route_raw') or ''),str(p.get('category') or ''),*networks_for(p)))).casefold()
+    return (' '.join(networks_for(p))).casefold()
