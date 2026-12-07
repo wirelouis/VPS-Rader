@@ -474,6 +474,13 @@ class Engine:
                     payload[k] = v
             if row.get('url') and not payload.get('url'):
                 payload['url'] = row['url']
+            # Fill individual structured fields missing in older persistent rows.
+            # Do not replace curated values or change identity/stock.
+            if row.get('spec_structured'):
+                structured=dict(payload.get('spec_structured') or {})
+                for k,v in row['spec_structured'].items():
+                    if structured.get(k) is None:structured[k]=v
+                payload['spec_structured']=structured
             if source in ('stockping','kunai') and row.get('upstream_delay_s') is not None:
                 payload['upstream_delay_s']=row['upstream_delay_s']
         else:

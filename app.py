@@ -80,8 +80,10 @@ def state(r):
   elif vtext in ('0','1') and key in ('in_stock','inStock','available','is_available'):states.append('in' if vtext=='1' else 'out')
  return states[0] if states and len(set(states))==1 else 'unknown'
 
-def clean_url(s):
- # Never expose third-party redirect/affiliate links as direct purchase links.
+def clean_url(s,merchant=''):
+ # For known merchants, use a verified provider host and strip tracking
+ # without discarding the SKU identity, billing cycle, or datacenter option.
+ if merchant and catalog_display.merchant_hosts(merchant):return catalog_display.clean_product_url(s,merchant)
  if not isinstance(s,str):return ''
  try:
   u=urllib.parse.urlsplit(s)
@@ -100,7 +102,11 @@ def aggregate_price(r):
  p=r.get('price')
  if isinstance(p,dict):
   amount=p.get('amount');currency=scalar(p.get('currency')).upper();cycle=features.CYCLES.get(scalar(p.get('cycle')).lower())
-  if isinstance(amount,bool) or not isinstance(amount,(int,float)) or currency not in features.CURRENCIES.values() or not cycle:return ''
+  # Unknown billing period does not invalidate the displayed amount.
+  # It remains unfilterable by price until a currency+cycle is confirmed.
+  if isinstance(amount,bool) or not isinstance(amount,(int,float)) or currency not in features.CURRENCIES.values() or not cycle:
+   text=scalar(p.get('text')).strip()
+   return text[:250] if text else ''
   try:
    from decimal import Decimal
    value=Decimal(str(amount))
@@ -154,13 +160,13 @@ def normalize(r):
  if not pid and ':' in rid and merchant(rid.split(':',1)[0])==m and rid.split(':',1)[1].isdigit():pid=rid.split(':',1)[1]
  if pid and not pid.isdigit():pid=''
  key=f'{m}:{pid}' if pid else f'{m}:upstream:{rid}'
- url=clean_url(pick(r,'url','order_url','orderUrl','purchase_url','buy_url','link','direct_url'))
+ url=clean_url(pick(r,'url','order_url','orderUrl','purchase_url','buy_url','link','direct_url'),m)
  price=aggregate_price(r)
  if isinstance(r.get('price'),(int,float)) and not isinstance(r.get('price'),bool):
   price=' '.join(x for x in (scalar(r.get('currency')),str(r['price']),scalar(pick(r,'billing_cycle','cycle','period'))) if x)
  line=scalar(r.get('line'));region=scalar(pick(r,'region','location','city'));hint=region_hint(name,line) if not region else ''
  specs,traffic=aggregate_spec(r)
- return dict(id=key,merchant=m,name=name,pid=pid,kind='unclassified',region=region or hint,region_inferred=bool(hint),price=price,specs=specs,traffic=traffic,route=scalar(pick(r,'route','network','routing')) or (line if not line.isdigit() else ''),url=url,source=API+'/products',status=state(r),note='StockPing observation; checkout remains authoritative.')
+ return dict(id=key,merchant=m,name=name,pid=pid,kind='unclassified',region=region or hint,region_inferred=bool(hint),price=price,specs=specs,traffic=traffic,spec_structured=catalog_display.structured_spec(r.get('spec')),route_raw=line,category=scalar(pick(r,'category','group')) or line,route=scalar(pick(r,'route','network','routing')) or (line if not line.isdigit() else ''),url=url,source=API+'/products',status=state(r),note='StockPing observation; checkout remains authoritative.')
 
 def extract(payload):
  # Accept arrays, common wrappers and keyed product dictionaries. Unknown schema fails closed.

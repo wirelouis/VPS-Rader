@@ -29,6 +29,14 @@ def main():
                 print('RAW_SAMPLE '+json.dumps({'merchant':m,'parsed':{k:p.get(k) for k in ('name','specs','traffic','price','route')},'raw':sample,'url_fields':[k for k in r if 'url' in k.lower() or 'link' in k.lower()]},ensure_ascii=False,default=str)[:2400],flush=True)
         except Exception as ex:print('RAW_AUDIT_FAILED '+type(ex).__name__+' '+str(ex)[:120],flush=True)
         rows=app.products();baseline={}
+        quality=collections.Counter();per_merchant=collections.defaultdict(collections.Counter)
+        for p in rows:
+            d=p['display'];k=per_merchant[p['merchant']];k['total']+=1
+            for key,ok in [('config',d.get('has_specs')),('price',bool(p.get('price') or (p.get('quote') or {}).get('price'))),('product_link',d.get('link_kind')=='product'),('any_link',bool(d.get('product_url') or d.get('merchant_url'))),('visible',d.get('browseable'))]:
+                if ok:quality[key]+=1;k[key]+=1
+            for route in ('cn2','cn2 gia','9929','cmin2'):
+                if route in d.get('route_keys',[]):quality[route]+=1;k[route]+=1
+        print('DISPLAY_QUALITY '+json.dumps({'total':len(rows),'quality':dict(quality),'merchants':{m:dict(k) for m,k in per_merchant.items()}},ensure_ascii=False),flush=True)
         if len(sys.argv)>1:
             spec=importlib.util.spec_from_file_location('baseline_display',sys.argv[1]);old=importlib.util.module_from_spec(spec);spec.loader.exec_module(old)
             before=[old.decorate(p)['display'] for p in rows];baseline={'tri':sum('三网优化' in x['route_labels'] for x in before),'missing':sum(not x['country'] for x in before),'by_merchant':dict(collections.Counter(p['merchant'] for p,x in zip(rows,before) if '三网优化' in x['route_labels']))}

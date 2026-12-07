@@ -176,3 +176,38 @@ class CoverageProfileTests(unittest.TestCase):
         self.assertEqual(d.route_profile(p)['id'],'bwh-sla')
         self.assertTrue(d.route_match('三网优化',p))
         self.assertFalse(d.route_match('三网各自优化',p))
+
+class MetadataAndRouteFacetTests(unittest.TestCase):
+    def test_structured_and_price_fallback(self):
+        import app
+        raw={'id':'aaitr:demo','merchant':'aaitr','name':'Plan','line':'CUII','spec':{'cpu':2,'ram_mb':2048,'disk_gb':40,'port_mbps':1000,'traffic_gb':1024},'price':{'amount':2.2,'currency':'USD','cycle':None,'text':'$2.2'}}
+        p=app.normalize(raw);s=d.decorate(p)['display']['specs']
+        self.assertEqual(p['price'],'$2.2');self.assertEqual((s['cpu'],s['ram_mb'],s['disk_gb'],s['bandwidth_mbps'],s['traffic_gb']),(2,2048,40,1000,1024))
+        self.assertTrue(features.match({'min_cpu':2,'min_ram':2048},p))
+        self.assertFalse(features.match({'min_cpu':4},p))
+        self.assertTrue(features.match({'route':['9929']},p))
+    def test_family_specific_lines(self):
+        for m,n,expected,excluded in [
+            ('ppflight','US.LAX02 LIFT S3',{'cn2','cn2 gia','9929','cmin2'},set()),
+            ('ppflight','US.LAX02 GLIDE S3',{'9929','cmin2'},{'cn2','cn2 gia'}),
+            ('datawave','美国 A1 LAX Premium 4T',{'cn2','cn2 gia','9929','cmin2'},set()),
+            ('vmiss','US.LA.TRI.Basic',{'cn2','cn2 gia','9929','cmin2'},set()),
+            ('gomami','FRA.Pulse.Nano',{'cn2','cn2 gia','9929','cmin2'},set()),
+            ('gomami','JPN.Pulse.Mini',{'cn2','cn2 gia','9929','cmin2'},set()),
+            ('panstar','LAX Premium LAXPre.LC Mini',{'cn2','9929','cmin2'},set()),
+            ('other','Plan',set(),{'cn2','9929','cmin2'})]:
+            p={'merchant':m,'name':n};keys=set(d.decorate(p)['display']['route_keys'])
+            self.assertTrue(expected<=keys,(p,keys));self.assertFalse(excluded&keys,(p,keys))
+            for term in expected:self.assertTrue(features.match({'route':[term]},p),(p,term))
+        for raw,term in [('CUII','9929'),('AS10099','9929'),('CUGVIP','9929'),('AS58807','cmin2'),('CMI2','cmin2'),('CN2GIA9929CMIN2','cn2 gia'),('AS4809','cn2')]:
+            self.assertTrue(d.route_match(term,{'route':raw}),(raw,term))
+        self.assertFalse(d.route_match('cn2 gia',{'route':'AS4809'}))
+        self.assertFalse(d.route_match('cmin2',{'route':'CMI'}))
+    def test_links_and_sparse_catalogue(self):
+        p={'merchant':'bwh','url':'https://bandwagonhost.com/cart.php?a=add&pid=160&aff=55&configoption%5B17%5D=140','status':'unknown'}
+        a=d.decorate(p)['display'];self.assertEqual(a['link_kind'],'product');self.assertIn('configoption%5B17%5D=140',a['product_url']);self.assertNotIn('aff=',a['product_url'])
+        p={'merchant':'datawave','name':'Empty','status':'unknown'};a=d.decorate(p)['display']
+        self.assertFalse(a['browseable']);self.assertEqual(a['merchant_url'],'https://datawave.sh/')
+        self.assertTrue(d.decorate(dict(p,status='out'))['display']['browseable'])
+        self.assertEqual(d.clean_product_url('https://unrelated.example/?pid=5','bwh'),'')
+        self.assertEqual(d.decorate({'merchant':'ppflight','pid':'73'})['display']['product_url'],'https://www.ppflight.com/?pid=73')

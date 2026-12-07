@@ -147,3 +147,7 @@ docker compose exec -T radar cat /tmp/radar-live.json > radar-live.json
 三网优化表示产品系列面向电信、联通、移动三个网络提供优化接入（可以共享优质回程，也可以各走不同线路），不等于三网各自优化或实际测速保证。三网直连仅描述路由方向，不自动算作三网优化。新增独立快捷筛选；已有三网优化订阅自动使用新口径。`network_profiles.py` 保留按商家、精确产品系列/机房、公开证据来源和证据类型的规则，避免泛化单一线路、普通 BGP 或营销词。证据截至 2026-12-07；第三方测评/目录是分类依据，不是本站实时测量。包括 BWH DC6/DC9/Box/东京/阿姆斯特丹、DMIT Pro 和 LAX EB、VMISS TRI/洛杉矶 9929/CMIN2/CN2、DataWave LAX Premium、VMRack L2/L3、Panstar 指定系列、Zgo LA Optimised、GoMami LAX/JPN Pulse。BWH 具体可选机房不因 E-Commerce 套餐名直接判为优化，未选机房的明确可迁移计划显示“可选三网优化”；已知普通机房排除。DataWave LAX Premium 只确认覆盖，不宣称当前所有节点都走完全相同的三条线路；DMIT HKG EB、DataWave JP Pro 等缺乏充分三网证据暂不扩大归类。库存真值、报价、产品 ID 和订阅数据库不改。实证审计逐商家比较并列出命中规则、未确认机房与各自优化数量。
 
 同一线路描述列出三个精品骨干时，仅归类为三网优化；进一步判定各自优化需要明确的运营商路径分配或对应产品系列证据。BWH SLA 商品优先按其产品系列处理，不因物理机房名称误判为 DC9。补充固定 Box、SakuraBox、Fremont、Dubai 地区识别。
+
+### 1.1.0-rc.3 · 商品字段与筛选一致性
+
+读取实际 StockPing 结构化 CPU、内存、硬盘、流量和端口字段，保留原始描述；缺少账期的原始报价可展示但不参加预算筛选。具体线路与搜索别名分离：CN2 包括 CN2 GIA/GT 与 AS4809，9929 查询包含联通精品相关别名 CUII/CUGVIP/AS10099，CMIN2 查询兼容 CMI2/AS58807；不把 AS4809 自动升级成 GIA。按公开商品系列说明补充 PPFlight LIFT/GLIDE、VMISS LA TRI、DataWave LAX Premium、GoMami FRA/JPN Pulse 和 PanStar 指定系列线路；引用记录在 network_profiles.py，不复制参考站完整价格库。仅在已核验商家域名内去除推广参数，保留商品及机房参数；无可信 SKU 链接时只提供明确的官网入口。目录信息不足且无有效库存的行保留在数据库，不默认展示。实际源仍缺失的字段不得杜撰。

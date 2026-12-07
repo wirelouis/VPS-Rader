@@ -126,7 +126,7 @@ def match(rule,p):
     if 'keyword_all' in rule and not all(term in searchable for term in rule['keyword_all']):return False
     if 'route' in rule and not any(catalog_display.route_match(term,p) for term in rule['route']):return False
     if RESOURCE_KEYS & rule.keys():
-        specs=catalog_display.specs_for(str(p.get('name') or ''),str(p.get('specs') or ''),str(p.get('traffic') or ''))
+        specs=catalog_display.product_specs(p)
         for k,field in [('min_cpu','cpu'),('min_ram','ram_mb'),('min_disk','disk_gb'),('min_traffic','traffic_gb'),('min_bandwidth','bandwidth_mbps')]:
             if k not in rule:continue
             if k=='min_traffic' and specs['traffic_unlimited']:continue
