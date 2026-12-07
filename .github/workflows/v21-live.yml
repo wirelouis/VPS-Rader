@@ -4,7 +4,7 @@ on:
     paths:
       - 'inventory.py'
       - 'dmit_special.py'
-      - 'vmrack_render.py'
+      - 'vmrack_nuxt.py'
       - 'data/seed.json'
       - 'data/official-seed.json'
       - 'data/archive-extra.json'
@@ -36,24 +36,21 @@ jobs:
           path: verification/dmit-pids.json
           if-no-files-found: ignore
   vmrack:
-    # Playwright 1.56 supports Ubuntu 24.04, not the current 26.04 latest runner.
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: python -m pip install playwright==1.56.0
-      - run: python -m playwright install --with-deps chromium
-      - name: Probe public pricing combinations
+      - name: Probe public Nuxt SKU catalogue
         run: |
           mkdir -p verification
           set -o pipefail
-          python tools/probe-vmrack-rendered.py | tee verification/vmrack-rendered.json
+          python tools/probe-vmrack-nuxt.py | tee verification/vmrack-nuxt.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: vmrack-live-evidence
-          path: verification/vmrack-rendered.json
+          path: verification/vmrack-nuxt.json
           if-no-files-found: ignore

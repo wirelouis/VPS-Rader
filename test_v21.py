@@ -6,7 +6,8 @@ import app
 import inventory as inv
 import registry
 import radar_contract
-import vmrack_render
+import vmrack_nuxt
+import json
 from dmit_special import DmitSpecial,parse,SPECIAL
 
 class V21(unittest.TestCase):
@@ -56,25 +57,29 @@ class V21(unittest.TestCase):
         with app.db() as c:
             self.assertEqual({r['kind'] for r in c.execute('SELECT kind FROM sales_lifecycle_history WHERE product=?',(p['id'],))},{'withdrawn','reopened'})
 
-    def test_vmrack_stable_price_identity_and_strict_status(self):
+    def test_vmrack_nuxt_stable_identity_and_strict_status(self):
+        def html(price='139900',status=3,pid='2034558596044783616'):
+            row={'id':pid,'region_id':'1813093271790948352','product_id':'1949661827408781312','name':'L3.VPS.2C2G.Base','product':'{"en":"LAX-DC1"}','region_name':'{"en":"Los Angeles"}','price':price,'stock_status':status,'num':0}
+            graph=[{}]
+            for k,v in row.items():
+                graph[0][k]=len(graph);graph.append(v)
+            return '<script id="__NUXT_DATA__" type="application/json">'+json.dumps(graph)+'</script>'
         worker=inv.VMRack(self.e)
-        def html(price,label):
-            return f'<table><tr><td>{label} L3.VPS.DC2.2C2G.Base</td><td>洛杉矶</td><td>2 vCPUs</td><td>2GB</td><td>系统盘20GB</td><td>1</td><td>1TB/月500Mbps</td><td>&#36;{price}/月</td><td>立即购买</td></tr></table>'
-        ctx={'mode':'流量计费','dc':'LAX-DC2','route':'三网精品'}
-        p,k,st=worker.parse(html('9.99','已售罄'),ctx)[0]
-        q,j,s=worker.parse(html('12.99',''),ctx)[0]
-        self.assertEqual(k,j);self.assertEqual(p['id'],q['id']);self.assertEqual((st,s),('out','unknown'))
-        self.assertEqual(worker.parse(html('12.99','库存紧张'),ctx)[0][2],'in')
-        other=worker.parse(html('12.99','已售罄'),{**ctx,'mode':'固定带宽'})[0][0]
-        self.assertNotEqual(other['id'],p['id'])
-
-    def test_renderer_public_reads_only(self):
-        self.assertTrue(vmrack_render.allowed_request('https://www.vmrack.net/zh-CN/pricing','GET'))
-        self.assertTrue(vmrack_render.allowed_request('https://api.vmrack.net/v1/product/price/instance','POST'))
-        self.assertFalse(vmrack_render.allowed_request('https://api.vmrack.net/v1/product/set/compute/search','POST'))
-        self.assertFalse(vmrack_render.allowed_request('https://www.vmrack.net/cart/checkout','GET'))
-        self.assertFalse(vmrack_render.allowed_request('http://api.vmrack.net/v1/product/price/instance','POST'))
-        self.assertFalse(vmrack_render.allowed_request('https://example.org/','GET'))
+        p,k,st=worker.parse(html())[0]
+        q,j,other=worker.parse(html('199900',2))[0]
+        self.assertEqual((p['id'],k,st),('vmrack:2034558596044783616','2034558596044783616','out'))
+        self.assertEqual((p['id'],k),(q['id'],j));self.assertEqual(other,'in')
+        for enum in (0,1,4,True,'2'):
+            self.assertEqual(worker.parse(html(status=enum))[0][2],'unknown')
+        self.assertEqual(p['spec_structured'],{'cpu':2,'ram_mb':2048})
+        self.assertEqual(p['datacenter'],'DC1')
+        for malformed in ('<table>Sold out</table>',html()+html(),html().replace('2034558596044783616','1949661827408781312')):
+            with self.assertRaises(ValueError):worker.parse(malformed)
+        special='2032397092393959424'
+        url='https://www.vmrack.net/vps/flash-deals/'+special+'/'
+        self.assertEqual(vmrack_nuxt.parse(html(pid=special,status=0),url,special)[0][2],'unknown')
+        self.assertEqual(vmrack_nuxt.parse(html(),url,special),[])
+        with self.assertRaises(ValueError):vmrack_nuxt.parse(html(),'https://example.org/pricing')
 
     def test_operation_and_coverage_are_independent(self):
         cov=registry.coverage(self.e.products(),[{'name':'dmitea.snapshot','status':'error'}],self.e.config)

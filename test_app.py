@@ -98,9 +98,9 @@ class TestRadar(unittest.TestCase):
         self.assertEqual(inv.whmcs_state('<h2>Just a moment</h2><p>This product is out of stock</p>',url,'186',hosts),'unknown')
         self.assertEqual(inv.whmcs_state('<p>Out of stock</p>',url,'186',hosts),'unknown')
         self.assertEqual(inv.whmcs_state('<p>This product is out of stock</p>','https://example.org/cart.php','186',hosts),'unknown')
-    def test_vmrack_table_not_purchase_button(self):
-        a=inv.VMRack(self.e);html='<table><tr><td>已售罄 L3.VPS.2C2G.Base</td><td>洛杉矶</td><td>2 CPU</td><td>2GB</td><td>$13.99/月</td><td>立即购买</td></tr><tr><td>L3.VPS.2C4G.Base</td><td>洛杉矶</td><td>2 CPU</td><td>4GB</td><td>$19.99/月</td><td>立即购买</td></tr></table>'
-        rows=a.parse(html);self.assertEqual([x[2] for x in rows],['out','unknown']);self.assertNotEqual(rows[0][0]['id'],'vmrack:archive:l3.vps.2c2g.base')
+    def test_vmrack_rejects_table_without_public_nuxt(self):
+        with self.assertRaises(ValueError):
+            inv.VMRack(self.e).parse('<table><tr><td>Sold out L3.VPS.2C2G.Base</td></tr></table>')
     def test_legacy_migration(self):
         with app.db() as c:
             c.execute("DELETE FROM meta WHERE key='inventory_v2'");c.execute("UPDATE products SET status='in',observed=? WHERE id='dmit:186'",(self.n,));c.execute("INSERT INTO subs VALUES(42,'dmit:186')")
