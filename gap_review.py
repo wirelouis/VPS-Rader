@@ -96,8 +96,14 @@ def merge_existing(e, c, origin, target, now, allowed_sources):
         if dest and dest['price'] != q['price']:
             return False
     for k,v in a.items():
-        if k not in ('id','pid','url','name','source','kind') and v and not b.get(k):
+        if k not in ('id','pid','url','name','source','kind','field_evidence') and v and not b.get(k):
             b[k] = v
+    field_evidence=dict(b.get('field_evidence') or {})
+    for k,v in (a.get('field_evidence') or {}).items():
+        av=(a.get('spec_structured') or {}).get(k[5:]) if k.startswith('spec.') else a.get(k)
+        bv=(b.get('spec_structured') or {}).get(k[5:]) if k.startswith('spec.') else b.get(k)
+        if av==bv and k not in field_evidence:field_evidence[k]=v
+    if field_evidence:b['field_evidence']=field_evidence
     c.execute('UPDATE products SET payload=? WHERE id=?', (json.dumps(b,ensure_ascii=False),target))
     c.execute('INSERT OR IGNORE INTO subs SELECT chat,? FROM subs WHERE product=?',(target,origin))
     c.execute('DELETE FROM subs WHERE product=?',(origin,))
