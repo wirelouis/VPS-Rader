@@ -726,8 +726,8 @@ class Handler(BaseHTTPRequestHandler):
      if not row or not bot_link.hmac.compare_digest(row['proof_hash'],subscriptions.digest(proof)):return self.respond({'state':'expired'})
      if not row['approved']:return self.respond({'state':'pending'})
      with db(write=True,priority=True) as c:
-     if not bot_identity_ready(c):return self.respond({'error':'正在核对机器人身份，请稍后重试。'},status=503)
-     result=bot_link.claim(c,key,proof,chat_allowed)
+      if not bot_identity_ready(c):return self.respond({'error':'正在核对机器人身份，请稍后重试。'},status=503)
+      result=bot_link.claim(c,key,proof,chat_allowed)
      token=result.pop('token',None)
      cookie=None
      if token:cookie=self.session_cookie(token,result.pop('remember',True),result['expires_in'])
