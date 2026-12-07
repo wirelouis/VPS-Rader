@@ -1305,10 +1305,13 @@ class WHMCS(Adapter):
                     ttl=max(self.e.ttl,self.interval*3);ts=direct_time(h,now,ttl)
                     if ts is None:st='unknown'
                     with self.e.core.db(write=True) as c:
-                        self.e.ingest(c,self.name,r,m+':'+pid,st,ts,now,ttl=ttl)
+                        self.e.ingest(c,self.name,r,m+':'+pid,st,ts,now,ttl=ttl,check_reason='expired_http_response' if ts is None else 'no_explicit_stock_signal')
                     count+=st!='unknown';stats[m]['valid']+=int(st!='unknown')
                 except Exception as ex:
                     stats[m]['errors']+=1;errors.append(str(ex));self.next_due[m]=time.monotonic()+max(self.gap,getattr(ex,'retry',60))
+                    match=re.fullmatch(r'HTTP (\d{3})',str(ex))
+                    reason='http_'+match.group(1) if match else 'transport_error'
+                    with self.e.core.db(write=True) as c:self.e.check_product(c,r['id'],self.name,reason,int(time.time()))
                     queues.pop(m,None)
 
         for m,s in stats.items():

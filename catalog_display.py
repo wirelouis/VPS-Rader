@@ -459,6 +459,20 @@ def structured_spec(raw):
 def product_specs(p):
     result=dict(specs_for(str(p.get('name') or ''),str(p.get('specs') or ''),str(p.get('traffic') or '')))
     typed=structured_spec(p.get('spec_structured'))
+    # Existing Buhuole NoSLA / VMRack records use exactly three cells:
+    # "1 vCPU · 1.5 GB · 15 GB NVMe" (CPU / memory / disk).
+    # Restrict positional interpretation to that source and complete shape.
+    # Re-read legacy payloads as well as new imports; never infer missing sizes.
+    if p.get('merchant') in ('nosla','vmrack') and (p.get('supplement_key') or ':buhuole:' in str(p.get('id') or '')):
+        m=re.fullmatch(r'\s*(\d{1,3})\s*vCPU\s*·\s*'+SIZE+r'\s*·\s*'+SIZE+r'(?:\s+(?:NVMe|SSD|HDD))?\s*',clean(p.get('specs')),re.I)
+        if m:
+            c,r,ru,d,du=m.groups()
+            ram=mb(r,ru);disk=mb(d,du)
+            positional={'cpu':num(c,1024),'ram_mb':ram,'disk_gb':disk/1024 if disk is not None else None}
+            for k,v in positional.items():
+                if v is not None and result[k] is None and (k not in typed or typed[k]==v):
+                    result[k]=v
+
     for k in ('cpu','ram_mb','disk_gb','traffic_gb','disk_type','bandwidth_mbps'):
         v=typed.get('port_mbps' if k=='bandwidth_mbps' else k)
         if v is None:continue

@@ -59,3 +59,15 @@ class GapRepairs(unittest.TestCase):
         self.assertEqual(discovery.detail_state(h,dest,'dedione',key,{'dedione.com'},u,'20250927-KC-Special-20.99'),'in')
         self.assertEqual(discovery.detail_state(h,dest,'dedione',key,{'dedione.com'},u,'Other VPS'),'unknown')
         self.assertEqual(discovery.detail_state(h.replace('<form id="frmConfigureProduct"></form>',''),dest,'dedione',key,{'dedione.com'},u,'20250927-KC-Special-20.99'),'unknown')
+
+    def test_legacy_supplement_positional_specs(self):
+        old={'id':'nosla:buhuole:legacy','merchant':'nosla','name':'Sample','specs':'1 vCPU · 1.5 GB · 15 GB NVMe','traffic':'300 Mbps / 600 GB/月（双向）','spec_structured':{'cpu':1,'disk_gb':15,'port_mbps':300,'traffic_gb':600,'disk_type':'NVMe'}}
+        s=catalog_display.product_specs(old)
+        self.assertEqual((s['cpu'],s['ram_mb'],s['disk_gb'],s['bandwidth_mbps'],s['traffic_gb']),(1,1536,15,300,600))
+        old.update(id='vmrack:buhuole:legacy',merchant='vmrack',name='L3.VPS.DC2.2C2G.Base',specs='2 vCPU · 2 GB · 20 GB',traffic='500 Mbps / 1 TB/月',spec_structured={'cpu':2,'ram_mb':2048,'port_mbps':500,'traffic_gb':1024})
+        s=catalog_display.product_specs(old)
+        self.assertEqual((s['cpu'],s['ram_mb'],s['disk_gb']),(2,2048,20))
+        old['specs']='2 vCPU · 2 GB · 20 GB · 1 TB'
+        self.assertIsNone(catalog_display.product_specs(old)['disk_gb'])
+        old.update(id='other:official:legacy',merchant='other',name='Sample',specs='2 vCPU · 2 GB · 20 GB',spec_structured={})
+        self.assertIsNone(catalog_display.product_specs(old)['disk_gb'])
