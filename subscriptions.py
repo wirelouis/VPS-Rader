@@ -15,7 +15,8 @@ TOKEN_RE = re.compile(r'[A-Za-z0-9_-]{32,64}\Z')
 
 
 def init(c):
-    c.executescript('''
+    from radar_db import statements
+    statements(c,'''
     CREATE TABLE IF NOT EXISTS web_pairs(hash TEXT PRIMARY KEY, chat INTEGER NOT NULL, expires INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS web_sessions(hash TEXT PRIMARY KEY, chat INTEGER NOT NULL, expires INTEGER NOT NULL);
     CREATE INDEX IF NOT EXISTS web_sessions_chat ON web_sessions(chat);
