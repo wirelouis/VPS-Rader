@@ -1,7 +1,7 @@
 name: Live inventory acceptance
 on:
   push:
-    branches: [main]
+    branches: [main, production-ui-stability]
     paths:
       - "*.py"
       - "data/**"

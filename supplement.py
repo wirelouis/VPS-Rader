@@ -13,7 +13,7 @@ from registry import REGISTRY, hosts_for
 CATALOG='https://www.buhuole.com/vps-catalog.json'
 SNAPSHOT='https://vps.buhuole.com/api/vps-stock'
 DOC='https://www.buhuole.com/api-docs'
-DEFAULT_TARGETS=('vmrack','akile','buyvm','nosla','spartanhost')
+DEFAULT_TARGETS=('vmrack','nosla','spartanhost')
 PROVIDERS={'VMRack':'vmrack','Akile':'akile','BuyVM':'buyvm','Nosla':'nosla','SpartanHost（斯巴达）':'spartanhost'}
 TTL=5400
 

@@ -54,8 +54,8 @@ class SubscriptionWebTests(unittest.TestCase):
         self.assertEqual(self.action(a,'unfollow',product='dmit:186')[1]['items'],[])
     def test_test_notification_uses_bound_chat_and_cooldown(self):
         _,token=self.pair(42)
-        with patch.object(app,'http_json',return_value={'ok':True,'result':{}}) as call:
-            self.assertEqual(self.action(token,'test',chat=999)[0],200)
+        with patch.object(app,'http_json',return_value={'ok':True,'result':{'message_id':123,'chat':{'id':42}}}) as call:
+            code,result=self.action(token,'test',chat=999);self.assertEqual(code,200);self.assertEqual(result['mode'],'test_transport_only');self.assertGreaterEqual(result['transport_ms'],0)
             self.assertEqual(self.action(token,'test')[0],429)
             call.assert_called_once();self.assertTrue(call.call_args.args[0].endswith('/sendMessage'))
             self.assertEqual(call.call_args.args[1]['chat_id'],42);self.assertIn('不是实际补货',call.call_args.args[1]['text'])
