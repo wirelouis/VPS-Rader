@@ -32,14 +32,14 @@ class ReviewedAvailabilityTests(unittest.TestCase):
             app.init();e=app.ENGINE
             with app.db(write=True) as c:e.ingest(c,'catalog',r,r['id'],'unknown',None,now)
             p=next(p for p in e.products(now) if p['id']==r['id'])
-            self.assertEqual((p['status'],p['availability_policy']),('unknown','assumed_out'))
+            self.assertEqual((p['status'],p['stock_verified']),('archived',False))
             with app.db(write=True) as c:
                 self.assertEqual(c.execute('SELECT COUNT(*) FROM observations WHERE product=?',(r['id'],)).fetchone()[0],0)
                 e.ingest(c,'whmcs',r,'bwh:151','in',now+1,now+1)
             p=next(p for p in e.products(now+1) if p['id']==r['id'])
-            self.assertEqual((p['status'],p['availability_policy']),('in',''))
-        self.assertIn('availability_policy',app.BROWSE_FIELDS)
-        self.assertIn('availability_expires_at',app.BROWSE_FIELDS)
+            self.assertEqual((p['status'],p['stock_verified']),('in',True))
+        self.assertIn('stock_verified',app.BROWSE_FIELDS)
+        self.assertIn('archived_at',app.BROWSE_FIELDS)
 
     def test_spartan_explicit_sold_out_exact_slug(self):
         u='https://billing.spartanhost.net/store/ddos-protected-ssd-premium-kvm-vps-seattle/24576mb-seakvm-1'
