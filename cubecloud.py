@@ -119,7 +119,7 @@ def parse_catalogue(html):
 
 class CubeCloud(Adapter):
     def __init__(self, engine):
-        super().__init__(engine, 'cubecloud', env_int('CUBECLOUD_INTERVAL', 180, 120))
+        super().__init__(engine, 'cubecloud', env_int('CUBECLOUD_INTERVAL'))
 
     def snapshot(self):
         requested = int(time.time())
