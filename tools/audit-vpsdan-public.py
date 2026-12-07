@@ -77,8 +77,64 @@ def shape(obj):
     walk(obj)
     return {'timestamp_fields':{k:list(dict.fromkeys(v)) for k,v in timestamps.items() if v},'fields':[k for k,_ in fields.most_common(80)]}
 
+def describe_link(value,merchant):
+    if not isinstance(value,str) or not value:return None
+    u=urllib.parse.urlsplit(urllib.parse.urljoin(BASE,value))
+    if u.scheme!='https' or u.username or u.password or u.port not in (None,443):return None
+    if u.hostname in OFFICIAL[merchant]:
+        q=dict(urllib.parse.parse_qsl(u.query,keep_blank_values=True))
+        public={k:v for k,v in q.items() if k in ('pid','a','id','cmd','action','rp','gid','package_id','pricing_id') and len(v)<=120 and re.fullmatch(r'[A-Za-z0-9_/.-]+',v)}
+        for k in q:
+            if re.fullmatch(r'/cart/[A-Za-z0-9_-]+/?',k):public[k]=''
+        return urllib.parse.urlunsplit(('https',u.netloc,u.path,urllib.parse.urlencode(public),''))
+    return {'host':u.hostname,'path':u.path} if u.hostname in HOSTS else {'host':u.hostname}
+
+def sample_evidence(obj,merchant):
+    candidates=[];visited=0
+    def walk(v,depth=0):
+        nonlocal visited
+        visited+=1
+        if depth>18 or visited>60000:return
+        if isinstance(v,dict):
+            m=v.get('merchant')
+            if isinstance(m,dict):m=m.get('id') or m.get('slug') or m.get('key')
+            if isinstance(m,str) and m.lower()==merchant and isinstance(v.get('name'),str) and ('stock' in v or 'stock_quantity' in v):
+                stock=v.get('stock')
+                evidence={}
+                if isinstance(stock,dict):
+                    evidence={k:x for k,x in stock.items() if k in ('checked_at','observed_at','status','state','in_stock','quantity','stock_quantity','stale','available','value') and isinstance(x,(str,int,float,bool,type(None)))}
+                elif isinstance(stock,(str,int,float,bool,type(None))):evidence={'value':stock}
+                for k in ('checked_at','stock_quantity','stale','changed_at'):
+                    if k in v and isinstance(v[k],(str,int,float,bool,type(None))):evidence[k]=v[k]
+                stamp=evidence.get('checked_at') or evidence.get('observed_at')
+                try:
+                    if isinstance(stamp,(int,float)):
+                        epoch=stamp/1000 if stamp>1e12 else stamp
+                        evidence['checked_at_utc']=datetime.datetime.fromtimestamp(epoch,datetime.timezone.utc).isoformat()
+                        evidence['age_seconds']=round(time.time()-epoch)
+                except (ValueError,OverflowError,OSError):pass
+                candidates.append({'name':v['name'][:160],'source_url':describe_link(v.get('source_url'),merchant),'purchase_url':describe_link(v.get('purchase_url'),merchant),'stock_evidence':evidence})
+            for x in v.values():
+                if isinstance(x,(dict,list)):walk(x,depth+1)
+        elif isinstance(v,list):
+            for x in v[:100]:walk(x,depth+1)
+    walk(obj)
+    # Sample at most three displayed products, with different states if present.
+    def variant(row):
+        s=row['stock_evidence']
+        return str(s.get('status',s.get('state',s.get('in_stock',s.get('available',s.get('value',s.get('stock_quantity')))))))
+    chosen=[];seen=set()
+    for row in candidates:
+        key=variant(row)
+        if key not in seen:chosen.append(row);seen.add(key)
+        if len(chosen)==3:break
+    for row in candidates:
+        if len(chosen)==3:break
+        if row not in chosen:chosen.append(row)
+    return {'sampled_product_rows':len(candidates),'examples':chosen}
+
 def inspect_page(html,url,merchant):
-    p=Page(html);refs=[];assets=[];shapes=[];routes=set()
+    p=Page(html);refs=[];assets=[];shapes=[];routes=set();samples={}
     for a in p.links:
         ref=product_ref(urllib.parse.urljoin(url,a),merchant)
         if ref and ref not in refs:refs.append(ref)
@@ -91,7 +147,10 @@ def inspect_page(html,url,merchant):
         if len(body)>MAX_TEXT:continue
         typ=attrs.get('type','').lower()
         if typ in ('application/json','application/ld+json') or attrs.get('id')=='__NEXT_DATA__':
-            try:shapes.append({'id':attrs.get('id',''),'type':typ,**shape(json.loads(body))})
+            try:
+                value=json.loads(body)
+                shapes.append({'id':attrs.get('id',''),'type':typ,**shape(value)})
+                if attrs.get('id')=='catalog-initial':samples=sample_evidence(value,merchant)
             except (ValueError,RecursionError):pass
         else:
             for match in re.finditer(r'(?:window\.)?(__INITIAL_STATE__|__PRELOADED_STATE__|__NUXT__|__APP_DATA__)\s*=\s*',body):
@@ -100,7 +159,7 @@ def inspect_page(html,url,merchant):
                 except (ValueError,RecursionError):pass
     display=' '.join(w for w in p.words if w)
     snippets=[m.group(0) for m in re.finditer(r'(?:最近同步|最后确认|待更新|Last sync|last confirmation)[^。|\n]{0,65}',display,re.I)]
-    return {'official_product_refs_count':len(refs),'official_product_examples':refs[:3],'inline_json_shapes':shapes[:4],'public_asset_paths':[urllib.parse.urlsplit(a).path for a in assets[:8]],'data_attribute_names':list(p.attrs),'literal_api_paths':sorted(routes)[:20],'freshness_labels':snippets[:5]},assets
+    return {'official_product_refs_count':len(refs),'official_product_examples':refs[:3],'inline_json_shapes':shapes[:4],'public_asset_paths':[urllib.parse.urlsplit(a).path for a in assets[:8]],'data_attribute_names':list(p.attrs),'literal_api_paths':sorted(routes)[:20],'freshness_labels':snippets[:5],'product_evidence':samples},assets
 
 def main():
     ap=argparse.ArgumentParser(description=__doc__);ap.add_argument('--report',type=pathlib.Path,required=True);a=ap.parse_args()
@@ -144,7 +203,7 @@ def main():
                 try:
                     code,_,js,_=get(u,'application/javascript,text/javascript,*/*;q=0.1')
                     if code!=200:continue
-                    out['frontend_assets'].append({'path':urllib.parse.urlsplit(u).path,'literal_api_paths':sorted(set(API_PATH.findall(js)))[:30],'inventory_field_names':sorted(set(re.findall(r'(?i)\b(?:lastCheckedAt|lastConfirmedAt|lastVerifiedAt|stockUpdatedAt|observedAt|checkedAt|updatedAt|syncedAt|last_checked_at|last_confirmed_at|observed_at|stock_updated_at|stockStatus|stock_status)\b',js)))[:30]})
+                    out['frontend_assets'].append({'path':urllib.parse.urlsplit(u).path,'literal_api_paths':sorted(set(API_PATH.findall(js)))[:30],'public_fetch_path_literals':sorted(set(re.findall(r'["\x27](/vps-catalog/[A-Za-z0-9_./-]+)["\x27]',js)))[:35],'inventory_field_names':sorted(set(re.findall(r'(?i)\b(?:lastCheckedAt|lastConfirmedAt|lastVerifiedAt|stockUpdatedAt|observedAt|checkedAt|updatedAt|syncedAt|last_checked_at|last_confirmed_at|observed_at|stock_updated_at|stockStatus|stock_status)\b',js)))[:30]})
                 except Exception as ex:
                     out['frontend_assets'].append({'path':urllib.parse.urlsplit(u).path,'error':str(ex)})
                     if '403' in str(ex) or '429' in str(ex):break
