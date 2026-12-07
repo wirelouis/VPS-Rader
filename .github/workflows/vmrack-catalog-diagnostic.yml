@@ -1,0 +1,112 @@
+name: VMRack read-only catalog diagnostic
+on:
+  push:
+    branches:
+      - diagnostics/vmrack-nuxt-20261208
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Inspect public catalog HTML and Nuxt payload
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import json, re, urllib.request, urllib.error
+          from html.parser import HTMLParser
+
+          SKU = re.compile(r"\bL[123]\.(?:B?VPS)[A-Z0-9]*(?:\.[A-Z0-9]+)+\b", re.I)
+          URLS = [
+              "https://www.vmrack.net/pricing",
+              "https://www.vmrack.net/zh-CN/pricing",
+              "https://www.vmrack.net/zh-CN/vps",
+              "https://www.vmrack.net/zh-CN/deploy-new-instance/vps-hosting",
+              "https://www.vmrack.net/vps/flash-deals/2032397092393959424/",
+              "https://www.vmrack.net/vps/flash-deals/2082383856452928/",
+              "https://vpszdm.com/vmrack.html",
+          ]
+          class Page(HTMLParser):
+              def __init__(self):
+                  super().__init__(convert_charrefs=False)
+                  self.scripts = []
+                  self.current = None
+              def handle_starttag(self, tag, attrs):
+                  if tag == "script":
+                      self.current = [dict(attrs), []]
+              def handle_data(self, data):
+                  if self.current is not None:
+                      self.current[1].append(data)
+              def handle_endtag(self, tag):
+                  if tag == "script" and self.current is not None:
+                      self.scripts.append((self.current[0], "".join(self.current[1])))
+                      self.current = None
+
+          def out(label, val):
+              print(label + " " + json.dumps(val, ensure_ascii=True, default=str)[:16000], flush=True)
+
+          def inspect_payload(raw):
+              try:
+                  payload = json.loads(raw)
+              except Exception as e:
+                  out("PAYLOAD_JSON_ERROR", str(e))
+                  return
+              out("PAYLOAD_TYPE", {"type": type(payload).__name__, "len": len(payload)})
+              flat = isinstance(payload, list)
+              if flat:
+                  # Nuxt's devalue format stores an indexed graph. Resolve single scalar references
+                  # for inspection only; do not infer stock enum semantics.
+                  def scalar(v):
+                      if type(v) is int and 0 <= v < len(payload):
+                          return payload[v] if isinstance(payload[v], (str, int, float, bool, type(None))) else "<structured>"
+                      return v if isinstance(v, (str, int, float, bool, type(None))) else "<structured>"
+                  objs = [(i, x) for i, x in enumerate(payload) if isinstance(x, dict)]
+              else:
+                  def scalar(v):
+                      return v if isinstance(v, (str, int, float, bool, type(None))) else "<structured>"
+                  def walk(v, path="root"):
+                      if isinstance(v, dict):
+                          yield path, v
+                          for k, child in v.items():
+                              yield from walk(child, path + "." + k)
+                      elif isinstance(v, list):
+                          for i, child in enumerate(v):
+                              yield from walk(child, path + "." + str(i))
+                  objs = list(walk(payload))
+              relevant = []
+              for i, obj in objs:
+                  resolved = {k: scalar(v) for k, v in obj.items()}
+                  names = [v for v in resolved.values() if isinstance(v, str) and SKU.search(v)]
+                  stockkeys = [k for k in obj if re.search(r"stock|sold.out|availab|inventory|remain", k, re.I)]
+                  if names or stockkeys:
+                      relevant.append({"index": i, "sku": names[:4], "keys": list(obj.keys())[:60],
+                                       "values": {k: v for k,v in resolved.items() if re.search(r"(?:^id$|sku|name|stock|sold.out|availab|inventory|remain|price|product|region|billing)", k, re.I) and not re.search(r"token|secret|password|email|authorization|cookie|session", k, re.I)}})
+              out("STRUCTURED_CANDIDATE_COUNT", len(relevant))
+              for record in relevant[:50]:
+                  out("CANDIDATE", record)
+              if flat:
+                  out("SKU_SCALARS", sorted(set(x for x in payload if isinstance(x, str) and SKU.fullmatch(x)))[:100])
+              out("STOCK_STATUS_KEY_COUNT", raw.count("stock_status"))
+              out("PAYLOAD_SKUS", sorted(set(SKU.findall(raw)))[:100])
+
+          for url in URLS:
+              out("URL", url)
+              try:
+                  req = urllib.request.Request(url, headers={"User-Agent": "VPS-Rader-catalog-diagnostic/1.0", "Accept": "text/html,application/xhtml+xml"})
+                  with urllib.request.urlopen(req, timeout=15) as resp:
+                      data = resp.read(8 * 1024 * 1024)
+                      html = data.decode("utf-8", errors="replace")
+                      out("HTTP", {"status":resp.status,"url":resp.geturl(),"content_type":resp.headers.get("Content-Type"),"bytes":len(data),"date":resp.headers.get("Date"),"age":resp.headers.get("Age")})
+                  p = Page()
+                  p.feed(html)
+                  out("HTML_MARKERS", {"nuxt_data":html.count("__NUXT_DATA__"),"stock_status":html.count("stock_status"),"card_wrap":html.count("card-wrap"),"sku_matches":sorted(set(SKU.findall(html)))[:100]})
+                  payloads = [(a,b) for a,b in p.scripts if a.get("id") == "__NUXT_DATA__" or "data-nuxt-data" in a or a.get("type") == "application/json"]
+                  out("PAYLOADS", [{"id":a.get("id"),"type":a.get("type"),"src":a.get("src"),"length":len(b)} for a,b in payloads])
+                  out("PUBLIC_SCRIPT_PATHS", [a["src"] for a,b in p.scripts if a.get("src")][:25])
+                  for a,b in payloads:
+                      if b.strip():
+                          inspect_payload(b)
+              except Exception as e:
+                  out("FETCH_ERROR", {"type":type(e).__name__,"message":str(e)})
+          PY
