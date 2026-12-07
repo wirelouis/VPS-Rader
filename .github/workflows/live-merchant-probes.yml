@@ -1,0 +1,34 @@
+name: Live merchant gap probes
+on:
+  pull_request:
+    paths:
+      - 'discovery.py'
+      - 'inventory.py'
+      - 'data/merchants.json'
+      - 'tools/probe-merchant-gaps.py'
+      - '.github/workflows/live-merchant-probes.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  merchant:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    strategy:
+      fail-fast: false
+      max-parallel: 8
+      matrix:
+        merchant: [evoxt, lightlayer, lisahost, nosla, pqs, racknerd, rfchost, vmrack]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Real public inventory probe
+        run: python tools/probe-merchant-gaps.py ${{ matrix.merchant }} --report verification/${{ matrix.merchant }}.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: live-${{ matrix.merchant }}
+          path: verification/${{ matrix.merchant }}.json
+          if-no-files-found: warn
