@@ -113,6 +113,19 @@ def aggregate_spec(r):
   traffic=' · '.join(x for x in (bandwidth,transfer) if x)
  return text,traffic
 
+# Reviewed against both public responses on 2026-12-07. These are live SKU
+# identities, NOT equivalence to any annual discount or historical archive.
+PPF_PUBLIC_PIDS={
+ 'LITE S2':'56','LITE M2':'57','LITE L2':'58',
+ 'PLUS S2':'59','PLUS M2':'60','PLUS L2':'61',
+ 'GLIDE S3':'70','GLIDE M3':'71','GLIDE L3':'72',
+ 'LIFT S3':'73','LIFT S3+':'74','LIFT M3':'75','LIFT L3':'76','LIFT XL3':'77',
+}
+def ppf_public_pid(rid,name):
+ prefix,sep,tail=str(rid).partition(':')
+ if not sep or merchant(prefix)!='ppflight' or not tail.startswith('US.LAX02 ') or tail!=name:return ''
+ return PPF_PUBLIC_PIDS.get(tail[len('US.LAX02 '):],'')
+
 def normalize(r):
  m=merchant(pick(r,'merchant','merchant_id','merchantId','provider','vendor','store'))
  rid=scalar(pick(r,'id','key','product_id','productId','pid'))
@@ -120,6 +133,7 @@ def normalize(r):
  name=scalar(pick(r,'name','model','title','product_name','productName','plan'))
  if not m or not rid or not name:return None
  pid=scalar(pick(r,'pid'))
+ if not pid and m=='ppflight':pid=ppf_public_pid(rid,name)
  if not pid and ':' in rid and merchant(rid.split(':',1)[0])==m and rid.split(':',1)[1].isdigit():pid=rid.split(':',1)[1]
  if pid and not pid.isdigit():pid=''
  key=f'{m}:{pid}' if pid else f'{m}:upstream:{rid}'
@@ -171,7 +185,11 @@ def send(chat,text,buttons=None):
 
 def token_for(key):return hashlib.sha256(key.encode()).hexdigest()[:24]
 
-def resolve(token):return next((r for r in products() if token_for(r['id'])==token),None)
+def resolve(token):
+ if not re.fullmatch(r'[0-9a-f]{24}',token):return None
+ with db() as c:
+  alias=c.execute('SELECT product FROM product_aliases WHERE token=?',(token,)).fetchone()
+ return next((r for r in products() if (alias and r['id']==alias[0]) or token_for(r['id'])==token),None)
 
 def add_sub(chat,key):
  with db() as c:c.execute('INSERT OR IGNORE INTO subs VALUES(?,?)',(chat,key))
@@ -315,6 +333,8 @@ class Handler(BaseHTTPRequestHandler):
   if path=='/api/history':
    key=urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).get('id',[''])[0]
    with db() as c:
+    alias=c.execute('SELECT product FROM product_aliases WHERE old_id=?',(key,)).fetchone()
+    if alias:key=alias[0]
     if not c.execute('SELECT 1 FROM products WHERE id=?',(key,)).fetchone():return self.send_error(404)
     return self.respond(features.history(c,key))
   if path=='/healthz':return self.respond({'ok':True})

@@ -196,6 +196,7 @@ class Engine:
             if row['product'] not in seen and row['observed'] < now:
                 c.execute("UPDATE observations SET status='unknown',observed=?,received=? WHERE product=? AND source=?",(now,now,row['product'],source))
                 c.execute('DELETE FROM pending WHERE product=? AND source=?',(row['product'],source))
+                c.execute('DELETE FROM quotes WHERE product=? AND source=? AND last_seen<?',(row['product'],source,now))
 
     def read_config(self):
         p = Path(os.getenv('MONITOR_CONFIG', str(self.core.ROOT / 'data' / 'monitor.json')))
@@ -223,6 +224,7 @@ class Engine:
             CREATE TABLE IF NOT EXISTS source_cursor(name TEXT PRIMARY KEY, value TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS source_ids(source TEXT NOT NULL, upstream TEXT NOT NULL,
               product TEXT NOT NULL, PRIMARY KEY(source,upstream));
+            CREATE TABLE IF NOT EXISTS product_aliases(old_id TEXT PRIMARY KEY, token TEXT UNIQUE NOT NULL, product TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS seen_events(source TEXT NOT NULL, event TEXT NOT NULL,
               seen INTEGER NOT NULL, PRIMARY KEY(source,event));
             CREATE INDEX IF NOT EXISTS obs_product ON observations(product);
@@ -245,6 +247,7 @@ class Engine:
             # Preserve IDs/deep links/subscriptions from v0.5; normalize the merchant
             # and the aggregate lookup prefix, rather than rewriting archived IDs.
             self.migrate_merchant_aliases(c)
+            self.migrate_ppf_public(c)
 
     def migrate_merchant_aliases(self,c):
         for r in c.execute('SELECT id,payload FROM products').fetchall():
@@ -261,6 +264,44 @@ class Engine:
                 LOG.warning('Alias mapping conflict for %s; retained existing IDs',key);continue
             c.execute('INSERT OR IGNORE INTO source_ids VALUES(?,?,?)',(r['source'],key,r['product']))
             c.execute('DELETE FROM source_ids WHERE source=? AND upstream=?',(r['source'],r['upstream']))
+
+    def migrate_ppf_public(self,c):
+        """Merge reviewed live identities only; preserve archives, explicit bindings,
+        old deep links, subscription targets and historical records. Re-baseline stock
+        instead of fabricating a change during the migration."""
+        bindings=self.config.get('bindings',{})
+        for r in c.execute('SELECT id,payload FROM products WHERE id LIKE ? OR id LIKE ?',('ppflight:upstream:%','ppflight:kunai:%')).fetchall():
+            old_id=r['id'];payload=json.loads(r['payload']);rid=old_id.split(':',2)[2]
+            pid=self.core.ppf_public_pid(rid,payload.get('name',''))
+            if not pid or payload.get('merchant')!='ppflight' or payload.get('pid') not in (None,'',pid):continue
+            new_id='ppflight:'+pid
+            mappings=c.execute('SELECT source,upstream FROM source_ids WHERE product=?',(old_id,)).fetchall()
+            if not mappings or any(m['source'] not in ('stockping','kunai') or m['upstream']!='ppflight:'+rid or m['source']+':'+m['upstream'] in bindings for m in mappings):continue
+            if 'ppflight:'+pid in bindings:continue
+            dest=c.execute('SELECT payload FROM products WHERE id=?',(new_id,)).fetchone()
+            if dest:
+                canonical=json.loads(dest[0])
+                if canonical.get('merchant')!='ppflight' or str(canonical.get('pid'))!=pid or canonical.get('name') not in (payload['name'],payload['name'].split(' ',1)[1]):continue
+            else:canonical=dict(payload,id=new_id,pid=pid)
+            for k,v in payload.items():
+                if k not in ('id','pid') and v and not canonical.get(k):canonical[k]=v
+            canonical.update(id=new_id,pid=pid)
+            c.execute('INSERT INTO products(id,payload) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload',(new_id,json.dumps(canonical,ensure_ascii=False)))
+            c.execute('INSERT OR IGNORE INTO subs SELECT chat,? FROM subs WHERE product=?',(new_id,old_id));c.execute('DELETE FROM subs WHERE product=?',(old_id,))
+            c.execute("UPDATE outbox SET sent=1,delivery_state='cancelled',finished_at=? WHERE sent=0 AND event IN (SELECT id FROM events WHERE product IN (?,?))",(int(time.time()),old_id,new_id))
+            c.execute('UPDATE events SET product=? WHERE product=?',(new_id,old_id))
+            c.execute('UPDATE price_history SET product=? WHERE product=?',(new_id,old_id))
+            for q in c.execute('SELECT * FROM quotes WHERE product=?',(old_id,)).fetchall():
+                current=c.execute('SELECT * FROM quotes WHERE product=? AND source=?',(new_id,q['source'])).fetchone()
+                if not current or current['last_seen']<q['last_seen']:
+                    c.execute('INSERT OR REPLACE INTO quotes VALUES(?,?,?,?,?)',(new_id,q['source'],q['price'],min(q['first_seen'],current['first_seen']) if current else q['first_seen'],q['last_seen']))
+            c.execute('DELETE FROM quotes WHERE product=?',(old_id,))
+            c.execute('UPDATE source_ids SET product=? WHERE product=?',(new_id,old_id))
+            c.execute('UPDATE product_aliases SET product=? WHERE product=?',(new_id,old_id))
+            c.execute('INSERT OR REPLACE INTO product_aliases VALUES(?,?,?)',(old_id,self.core.token_for(old_id),new_id))
+            c.execute('DELETE FROM observations WHERE product IN (?,?)',(old_id,new_id))
+            c.execute('DELETE FROM pending WHERE product IN (?,?)',(old_id,new_id))
+            c.execute('DELETE FROM products WHERE id=?',(old_id,))
 
     def health(self, name, status, detail='', now=None):
         now = int(time.time()) if now is None else now
@@ -612,6 +653,9 @@ class Aggregate(Adapter):
                     count+=1
                 else:
                     state='unknown'
+                key=self.e.identity(c,self.name,item,upstream)
+                if state=='unknown' or not features.price_fields(item.get('price')):
+                    c.execute('DELETE FROM quotes WHERE product=? AND source=? AND last_seen<=?',(key,self.name,ts if ts is not None else requested))
                 self.e.ingest(c,self.name,item,upstream,state,ts if ts is not None else requested,now,ttl=self.ttl,record_quote=(state!='unknown'))
             self.e.reconcile_snapshot(c,self.name,{self.e.identity(c,self.name,item,upstream) for _,item,upstream in good},requested)
         if count==0:
