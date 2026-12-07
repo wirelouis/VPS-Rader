@@ -190,8 +190,11 @@ def extract(payload):
 def sync_once():
  return Aggregate(ENGINE,'stockping',API,INTERVAL).snapshot()
 
-def products(now=None):
- return [catalog_display.decorate(p) for p in ENGINE.products(now=now)]
+def products(now=None,include_normalized=False):
+ rows=[catalog_display.decorate(p) for p in ENGINE.products(now=now)]
+ if include_normalized:
+  for p in rows:p['normalized']=contract.normalized_product(p)
+ return rows
 
 class TelegramError(RuntimeError):
  def __init__(self,code,retry=0):super().__init__('Telegram HTTP '+str(code));self.code=code;self.retry=retry
@@ -485,7 +488,7 @@ def public_product_aliases():
  with db() as c:return {r['old_id']:r['product'] for r in c.execute('SELECT old_id,product FROM product_aliases')}
 
 def dashboard_result(compact=False):
- started=rt.now_s();rows=products(started)
+ started=rt.now_s();rows=products(started,include_normalized=not compact)
  for r in rows:r['subscribe_url']='https://t.me/'+BOT+'?start=sub_'+token_for(r['id']) if BOT and re.fullmatch(r'[A-Za-z0-9_]+',BOT) else ''
  health=dict(ENGINE.status(rows,now=started),delivery=delivery_status(),database=WRITE_GATE.stats(),clock=ENGINE.clock_status(started))
  cov=registry.coverage(rows,health['sources'],ENGINE.config)
@@ -749,7 +752,9 @@ class Handler(BaseHTTPRequestHandler):
    if not row:return self.respond({'error':'套餐不存在。'},status=404)
    p=catalog_display.decorate(json.loads(row['payload']));m=p.get('merchant','')
    if m in registry.RETIRED:return self.respond({'error':'套餐已停止监控。'},status=404)
-   return self.respond({'id':key,'name':p.get('name',''),'merchant_name':registry.REGISTRY.get(m,{}).get('name',m),'display':p['display']})
+   current=next((r for r in ENGINE.products(merchant=m) if r['id']==key),None)
+   if current:p=catalog_display.decorate(current)
+   return self.respond({'id':key,'name':p.get('name',''),'merchant_name':registry.REGISTRY.get(m,{}).get('name',m),'display':p['display'],'normalized':contract.normalized_product(p)})
   if path=='/api/subscription-options':
    return self.respond({'merchants':[{'id':k,'name':v['name']} for k,v in registry.REGISTRY.items()],'regions':[{'id':k,'name':v[1]} for k,v in catalog_display.LOCATIONS.items()]+[{'id':'EU','name':'欧洲'},{'id':'OTHER','name':'其他地区'}],'routes':[x[0] for x in catalog_display.NETWORKS]})
   if path=='/api/brand-assets':return self.respond(brand_assets.manifest(),cache='public, max-age=3600')
@@ -766,7 +771,7 @@ class Handler(BaseHTTPRequestHandler):
    except sqlite3.OperationalError:return self.respond({'error':'数据库暂时繁忙，请稍后重试。'},status=503)
    return self.respond(data)
   if path in ('/api/products','/api/summary'):
-   now=rt.now_s();rows=products(now)
+   now=rt.now_s();rows=products(now,include_normalized=path=='/api/products')
    for r in rows:r['subscribe_url']='https://t.me/'+BOT+'?start=sub_'+token_for(r['id']) if BOT and re.fullmatch(r'[A-Za-z0-9_]+',BOT) else ''
    if path=='/api/summary':
     health=dict(ENGINE.status(rows,now=now),delivery=delivery_status(),database=WRITE_GATE.stats(),clock=ENGINE.clock_status(now))
@@ -801,7 +806,7 @@ class Handler(BaseHTTPRequestHandler):
   if path=='/api/events':
    with db() as c: return self.respond([dict(r) for r in c.execute('SELECT * FROM events ORDER BY id DESC LIMIT 100')])
   if path=='/api/export.csv':
-   rows=products();f=io.StringIO();w=csv.DictWriter(f,fieldnames=sorted({k for r in rows for k in r}));w.writeheader()
+   rows=products(include_normalized=True);f=io.StringIO();w=csv.DictWriter(f,fieldnames=sorted({k for r in rows for k in r}));w.writeheader()
    for r in rows:w.writerow({k:("'"+v if isinstance(v,str) and v.startswith(('=','+','-','@')) else json.dumps(v,ensure_ascii=False) if isinstance(v,(list,dict)) else v) for k,v in r.items()})
    return self.respond(('\ufeff'+f.getvalue()).encode(),'text/csv; charset=utf-8')
   self.send_error(404)
