@@ -414,6 +414,60 @@
       "id_regex": "^vps\\.taxi:archive:sg-mini-isp-10-year$",
       "source": "https://www.nodeseek.com/post-1017125-1",
       "note": "独立历史限量活动档案。"
+    },
+    {
+      "id": "vmrack-reviewed-2028671814398201856",
+      "merchant": "vmrack",
+      "decision": true,
+      "pid_regex": "^2028671814398201856$",
+      "name_regex": "^L3\\.VPS\\.1C1G\\.Base$",
+      "source": "https://t.me/s/hostmonit/46766",
+      "note": "独立促销原始 SKU；不按同名常规套餐或价格推测关联。"
+    },
+    {
+      "id": "vmrack-reviewed-2028678192760225792",
+      "merchant": "vmrack",
+      "decision": true,
+      "pid_regex": "^2028678192760225792$",
+      "name_regex": "^L3\\.VPS\\.1C2G\\.Base$",
+      "source": "https://t.me/s/hostmonit/46766",
+      "note": "独立促销原始 SKU；不按同名常规套餐或价格推测关联。"
+    },
+    {
+      "id": "vmrack-reviewed-2028673038652624896",
+      "merchant": "vmrack",
+      "decision": true,
+      "pid_regex": "^2028673038652624896$",
+      "name_regex": "^L2\\.VPS\\.1C1G\\.Base$",
+      "source": "https://t.me/s/hostmonit/46766",
+      "note": "独立促销原始 SKU；不按同名常规套餐或价格推测关联。"
+    },
+    {
+      "id": "vmrack-reviewed-2003043414594445312",
+      "merchant": "vmrack",
+      "decision": true,
+      "pid_regex": "^2003043414594445312$",
+      "name_regex": "^L1\\.VPS\\.FS\\.1C1G$",
+      "source": "https://www.nodeloc.com/t/71468?view=nested",
+      "note": "独立促销原始 SKU；不按同名常规套餐或价格推测关联。"
+    },
+    {
+      "id": "vmrack-reviewed-2003042972399112192",
+      "merchant": "vmrack",
+      "decision": true,
+      "pid_regex": "^2003042972399112192$",
+      "name_regex": "^L2\\.VPS\\.FS\\.1C1G$",
+      "source": "https://www.nodeloc.com/t/71468?view=nested",
+      "note": "独立促销原始 SKU；不按同名常规套餐或价格推测关联。"
+    },
+    {
+      "id": "vmrack-reviewed-2003062417792241664",
+      "merchant": "vmrack",
+      "decision": true,
+      "pid_regex": "^2003062417792241664$",
+      "name_regex": "^L3\\.VPS\\.FS\\.1C1G$",
+      "source": "https://www.nodeloc.com/t/71468?view=nested",
+      "note": "独立促销原始 SKU；不按同名常规套餐或价格推测关联。"
     }
   ]
 }

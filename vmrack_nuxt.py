@@ -5,7 +5,7 @@ Evidence: actions/runs/47920080705; PR #14 comment 7496315399.
 import json
 import re
 from html.parser import HTMLParser
-from urllib.parse import urlsplit
+from urllib.parse import urlsplit,parse_qs
 
 URL='https://www.vmrack.net/pricing'
 FALLBACK='https://www.vmrack.net/zh-CN/pricing'
@@ -103,9 +103,25 @@ def parse_row(row,url=URL,special=False):
     if re.fullmatch(r'LAX-DC[12]',dc):item['datacenter']=dc.removeprefix('LAX-')
     return item,pid,stock(row)
 
+def offer_identity(url):
+    """Recognize exact public flash or activation routes, never a cart/session index."""
+    try:u=urlsplit(url)
+    except (ValueError,TypeError):return ''
+    try:
+        if u.scheme!='https' or u.hostname not in HOSTS or u.username or u.password or u.port not in (None,443):return ''
+    except ValueError:return ''
+    path=u.path.rstrip('/')
+    m=re.fullmatch(r'/(?:zh-CN/|en/)?vps/flash-deals/(\d{16,22})',path)
+    if m:return m[1]
+    if path in ('/deploy-new-instance/vps-activation-deals','/zh-CN/deploy-new-instance/vps-activation-deals','/en/deploy-new-instance/vps-activation-deals'):
+        ids=parse_qs(u.query).get('id',[])
+        if len(ids)==1 and ID.fullmatch(ids[0]):return ids[0]
+    return ''
+
+
 def parse(html,url=URL,expected_pid=None):
     u=urlsplit(url)
     if u.scheme!='https' or u.hostname not in HOSTS or u.username or u.password:raise ValueError('VMRack untrusted catalogue URL')
     if expected_pid is None and u.path.rstrip('/') not in ('/pricing','/zh-CN/pricing'):raise ValueError('VMRack not pricing page')
-    if expected_pid is not None and u.path.rstrip('/')!='/vps/flash-deals/'+expected_pid:raise ValueError('VMRack flash identity mismatch')
+    if expected_pid is not None and offer_identity(url)!=expected_pid:raise ValueError('VMRack offer identity mismatch')
     return [parse_row(r,url,expected_pid is not None) for r in raw_rows(html,expected_pid)]

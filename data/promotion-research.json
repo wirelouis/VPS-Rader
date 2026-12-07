@@ -39,9 +39,11 @@
       "state": "confirmed",
       "sources": [
         "https://www.vmrack.net/pricing",
-        "https://www.nodeseek.com/post-1093448-1"
+        "https://www.nodeseek.com/post-1093448-1",
+        "https://t.me/s/hostmonit/46766",
+        "https://www.nodeloc.com/t/71468?view=nested"
       ],
-      "note": "既有 Nuxt 闪购身份；无精确 SKU 的社区报价保持独立档案。"
+      "note": "现有 Nuxt 目录及闪购；另核实 35/49/26 年付活动的原始 activation ID 与 3 款圣诞限时 ID。历史 $35/$49 档案精确迁移，保留订阅；原始公开活动地址无明确枚举时不冒充有效库存。"
     },
     "nosla": {
       "state": "confirmed",

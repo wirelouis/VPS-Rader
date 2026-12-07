@@ -465,6 +465,7 @@ class Engine:
             self.migrate_merchant_aliases(c)
             self.migrate_ppf_public(c)
             self.migrate_dmit_special(c)
+            self.migrate_vmrack_promotions(c)
             # Retire only live direct DMIT claims; historical events and prices survive.
             for table in ('observations','pending','product_checks','observation_clock'):
                 c.execute(f"DELETE FROM {table} WHERE source IN ('dmitpid','dmitea','official','detail','whmcs','gap','custom') AND product IN (SELECT id FROM products WHERE json_extract(payload,'$.merchant')='dmit')")
@@ -479,6 +480,30 @@ class Engine:
                 SELECT o.product,o.status,o.observed,o.source FROM observations o
                 JOIN products p ON p.id=o.product WHERE o.status IN ('in','out')
                 AND o.observed>0 AND o.observed<=? ORDER BY o.observed DESC,o.received DESC,o.source""",(int(time.time())+5,))
+
+    def migrate_vmrack_promotions(self,c):
+        """Only the two reviewed historical annual archives now have exact IDs."""
+        from gap_review import merge_existing
+        seeds=json.loads((self.core.ROOT/'data'/'promotion-catalog.json').read_text())
+        for seed in seeds:
+            reviewed=(seed.get('promotion_offer') or {}).get('reviewed_archive')
+            if seed.get('merchant')!='vmrack' or not reviewed:continue
+            old=reviewed['id'];target=seed['id']
+            a=c.execute('SELECT payload FROM products WHERE id=?',(old,)).fetchone()
+            b=c.execute('SELECT payload FROM products WHERE id=?',(target,)).fetchone()
+            if not a or not b:continue
+            p=json.loads(a[0]);q=json.loads(b[0])
+            if p.get('merchant')!='vmrack' or q.get('merchant')!='vmrack' or str(q.get('pid'))!=seed['pid'] or q.get('name')!=seed['name']:continue
+            if p.get('name')!=reviewed['name'] or features.price_fields(p.get('price'))!=features.price_fields(reviewed['price']) or p.get('pid'):continue
+            if c.execute('SELECT 1 FROM observations WHERE product=?',(old,)).fetchone():continue
+            # The reviewed historical quotation is already preserved in promotion_offer.
+            # Do not copy it into current price/spec fields during alias migration.
+            c.execute('SAVEPOINT vmrack_promotion_archive')
+            p.update(price='',specs='',traffic='',spec_structured={},region=seed['region'])
+            c.execute('UPDATE products SET payload=? WHERE id=?',(json.dumps(p,ensure_ascii=False),old))
+            if not merge_existing(self,c,old,target,rt.now_s(),{'catalog'}):
+                c.execute('ROLLBACK TO vmrack_promotion_archive')
+            c.execute('RELEASE vmrack_promotion_archive')
 
     def migrate_promotions(self,c):
         """Reclassify persisted metadata atomically, without inventory replay."""
@@ -1672,6 +1697,23 @@ class Aggregate(Adapter):
                 delay=max(min(delay*2,120),getattr(ex,'retry',0));result='error'
             self.finish_cycle(result,delay,self.name+'.stream')
 
+    def promotion_history_loop(self):
+        """One-time, low-frequency catalogue backfill cannot delay long polling."""
+        prefix=self.name+'.promotion_history'
+        while not self.e.stop.is_set():
+            if self.e.get_cursor(prefix+'.done'):return
+            if self.e.get_cursor(self.name+'.bootstrapped')!='1':
+                if self.e.stop.wait(5):return
+                continue
+            delay=60
+            try:
+                _,_,done=self.promotion_history_batch()
+                if done:return
+            except Exception as ex:
+                delay=max(300,getattr(ex,'retry',0))
+                LOG.warning('promotion history unavailable: %s',type(ex).__name__)
+            if self.e.stop.wait(delay):return
+
     def event_loop(self):
         while not self.ready.wait(1):
             if self.e.stop.is_set():return
@@ -1679,15 +1721,10 @@ class Aggregate(Adapter):
             threading.Thread(target=self.stream_loop,daemon=True,name=self.name+'-stream').start()
         else:
             self.e.health(self.name+'.stream','disabled','SSE 未启用；使用长轮询')
-        delay=3;next_history=0
+        if self.name=='stockping' and not self.e.get_cursor(self.name+'.promotion_history.done'):
+            threading.Thread(target=self.promotion_history_loop,daemon=True,name='stockping-promotion-history').start()
+        delay=3
         while not self.e.stop.is_set():
-            # Existing installations may already have completed the old cursor bootstrap.
-            # At most one metadata-only history page per minute; independent SSE stays live.
-            if self.name=='stockping' and self.e.get_cursor(self.name+'.bootstrapped')=='1' and not self.e.get_cursor(self.name+'.promotion_history.done') and time.monotonic()>=next_history:
-                next_history=time.monotonic()+60
-                try:self.promotion_history_batch()
-                except Exception as ex:
-                    next_history=time.monotonic()+max(300,getattr(ex,'retry',0));LOG.warning('promotion history unavailable: %s',type(ex).__name__)
             if self._is_standby():
                 self.e.health(self.name+'.events','standby','主源事件通道及备用商品覆盖正常；保留备用快照')
                 self.e.stop.wait(15);continue
@@ -2044,7 +2081,7 @@ class VMRack(Adapter):
         return parse(html,final,expected_pid),raw_rows(html,expected_pid),ts
 
     def snapshot(self):
-        from vmrack_nuxt import URL,FALLBACK,FLASH_IDS,ID
+        from vmrack_nuxt import URL,FALLBACK,FLASH_IDS,offer_identity
         errors=[];rows=[];raw=[];ts=None
         for url in (URL,FALLBACK):
             try:rows,raw,ts=self.get_page(url);break
@@ -2067,12 +2104,11 @@ class VMRack(Adapter):
         # a similarly named regular package. A missing record is not sold out.
         if time.monotonic()>=self.flash_due:
             self.flash_due=time.monotonic()+max(600,self.interval)
-            ids=set(FLASH_IDS)
+            urls={pid:'https://www.vmrack.net/vps/flash-deals/'+pid+'/' for pid in FLASH_IDS}
             for p in self.e.products(merchant='vmrack'):
-                m=re.fullmatch(r'https://(?:www\.)?vmrack\.net/vps/flash-deals/(\d{16,22})/?',p.get('url') or '')
-                if m:ids.add(m[1])
-            for pid in sorted(ids)[:12]:
-                url='https://www.vmrack.net/vps/flash-deals/'+pid+'/'
+                url=p.get('url') or '';pid=offer_identity(url)
+                if pid:urls[pid]=url
+            for pid,url in sorted(urls.items())[:12]:
                 try:
                     offers,fields,observed=self.get_page(url,pid)
                     with self.e.core.db(write=True) as c:
@@ -2084,6 +2120,6 @@ class VMRack(Adapter):
                     flash.append({'id':pid,'error':str(ex)[:160]})
                     if getattr(ex,'retry',0):break
         self.last_report={'regular':raw,'regular_observed':ts,'regular_verified':valid,'flash':flash}
-        detail=f'{valid}/{len(rows)} 个常规 SKU 明确库存；{len(flash)} 个闪购页检查'
+        detail=f'{valid}/{len(rows)} 个常规 SKU 明确库存；{len(flash)} 个独立活动页检查'
         if valid!=len(rows):raise (CoverageIncomplete if valid else ValueError)(detail)
         return detail

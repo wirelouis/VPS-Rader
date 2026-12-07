@@ -661,6 +661,9 @@ def product_link_info(p):
     u=urllib.parse.urlsplit(url);q=dict(urllib.parse.parse_qsl(u.query))
     path=q.get('rp',u.path).rstrip('/')
     exact=bool((q.get('pid','').isdigit() and (q.get('a')=='add' or m=='ppflight')) or q.get('planId','').isdigit() or re.search(r'/stores?/[^/]+/[^/]+$',path,re.I) or re.search(r'/order/[^/]+/[^/]+$',path,re.I))
+    if m in ('vmrack','flawlessnode'):
+        from discovery import product_link
+        exact=exact or bool(product_link(url,m,registry.hosts_for(m)))
     return url,home,'product' if exact else 'merchant'
 
 def decorate(row):

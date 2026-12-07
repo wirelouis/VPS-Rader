@@ -101,3 +101,23 @@ class ExpansionTests(unittest.TestCase):
                 self.assertFalse(p.get('price'))
                 self.assertEqual(p['promotion_offer']['published_price'],'USD 19/year')
         finally:app.DB=old
+
+    def test_reviewed_vmrack_archives_upgrade_without_live_claims(self):
+        import app,tempfile
+        from radar_contract import resolve_alias
+        old=app.DB
+        try:
+            with tempfile.TemporaryDirectory() as d:
+                app.DB=d+'/radar.db';app.init()
+                for origin,target in [('vmrack:archive:l3.vps.1c1g.base-($35/year)','vmrack:2028671814398201856'),('vmrack:archive:l3-community-49-year','vmrack:2028678192760225792')]:
+                    with app.db(write=True) as c:
+                        self.assertEqual(resolve_alias(c,origin),target)
+                        self.assertIsNone(c.execute('SELECT id FROM products WHERE id=?',(origin,)).fetchone())
+                        p=json.loads(c.execute('SELECT payload FROM products WHERE id=?',(target,)).fetchone()[0])
+                        self.assertTrue(p['is_special']);self.assertFalse(p.get('price'))
+                        self.assertTrue(p['promotion_offer']['published_price'])
+                        self.assertIsNone(c.execute('SELECT product FROM observations WHERE product=?',(target,)).fetchone())
+                self.assertEqual(len([p for p in app.ENGINE.products(merchant='vmrack') if p.get('pid') in ('2028671814398201856','2028678192760225792')]),2)
+                app.init()
+                with app.db() as c:self.assertEqual(c.execute("SELECT count(*) FROM products WHERE id IN ('vmrack:archive:l3.vps.1c1g.base-($35/year)','vmrack:archive:l3-community-49-year')").fetchone()[0],0)
+        finally:app.DB=old

@@ -106,6 +106,13 @@ def category_url(url, label, hosts):
 def product_link(url, m, hosts):
     if not allowed_url(url,hosts):return None
     p=urllib.parse.urlsplit(url);q=dict(urllib.parse.parse_qsl(p.query));pid=q.get('pid','')
+    if m=='vmrack':
+        from vmrack_nuxt import offer_identity
+        key=offer_identity(url)
+        if key:
+            query=urllib.parse.urlencode({'id':key}) if '/vps-activation-deals' in p.path else ''
+            u=urllib.parse.urlunsplit(('https',p.netloc,p.path,query,''))
+            return m+':'+key,key,u
     if m=='flawlessnode' and p.hostname=='panel.flawlessnode.com':
         match=re.fullmatch(r'/products/([A-Za-z0-9_-]+)/([A-Za-z0-9_-]+)(?:/checkout)?/?',p.path)
         if match:
