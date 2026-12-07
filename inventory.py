@@ -496,13 +496,15 @@ class Engine:
         retired_groups={'/order/main/packages/bf-lax':'57','/order/main/packages/bf-fra':'58','/order/main/packages/bf-sjc':'59','/order/main/packages/bf-tyo':'60','/order/main/packages/lax-promo':'61'}
         for p in rows:
             key=p['id'];m=p['merchant']
-            if key in restored or m in RETIRED:continue
+            if key in restored or m in RETIRED or c.execute('SELECT 1 FROM product_lifecycle WHERE product=?',(key,)).fetchone():continue
             review=matching_review(p)
+            if not (review and review['kind']=='unlisted' or ':archive:' in key or m=='nosla'):continue
             if any(alternate_model(p,q,review) for q in known[m]):continue
             if review and review['kind']=='unlisted':
                 # Reviewed exact original checkout and complete public catalogue.
                 if c.execute("SELECT 1 FROM observations WHERE product=? AND status='in' AND observed+ttl>=?",(key,now)).fetchone():continue
-                self.archive_product(c,key,'reviewed_unlisted',review['url'],now)
+                archived_at=int(dt.datetime.fromisoformat(review['reviewed_on']).replace(tzinfo=dt.timezone.utc).timestamp())
+                self.archive_product(c,key,'reviewed_unlisted',review['url'],min(now,archived_at))
                 continue
             if key in observed:continue
             u=urllib.parse.urlsplit(p.get('url') or '');q=dict(urllib.parse.parse_qsl(u.query))
@@ -800,6 +802,8 @@ class Engine:
         if source in ('stockping','kunai') and state in ('in','out') and fresh(observed,now,ttl):
             for table in ('observations','pending','product_checks'):
                 c.execute('DELETE FROM '+table+' WHERE product=? AND source=?',(key,'gap'))
+        if source=='catalog' and not old and (matching_review(payload) or ':archive:' in key or payload.get('merchant')=='nosla'):
+            self.migrate_lifecycle(c,now)
         if record_quote and row.get('price'):
             if source=='catalog':features.record_quote(c,key,source,row['price'],now)
             elif fresh(observed,now,ttl):features.record_quote(c,key,source,row['price'],observed)
@@ -839,7 +843,7 @@ class Engine:
         # An explicit current positive observation, or an exact official
         # listing with explicit stock, reopens an archived product. Merely
         # reappearing as an old sold-out row in an aggregate does not.
-        if archived and observed>=archived['archived_at'] and (state=='in' or state=='out' and source in ('official','detail','whmcs','gap','akile','cubecloud','ppflight','vmrack','ovh')):
+        if archived and (observed>=archived['archived_at'] or source+':'+upstream in self.config.get('bindings',{})) and (state=='in' or state=='out' and source in ('official','detail','whmcs','gap','akile','cubecloud','ppflight','vmrack','ovh')):
             c.execute('DELETE FROM product_lifecycle WHERE product=?',(key,))
             c.execute('INSERT OR REPLACE INTO lifecycle_restored VALUES(?,?)',(key,now))
             notify=False
@@ -946,7 +950,7 @@ class Engine:
                     h['status']='stale'
                 if h['status']=='ok' and (h['name'].endswith('.snapshot') or h['name'].startswith(('official.','details.','custom-'))) and h['last_success'] and now-h['last_success']>max(self.ttl,env_int('DISCOVERY_INTERVAL',300,180)*3 if h['name'].startswith('official.') else env_int('DETAIL_INTERVAL',180,120)*3 if h['name'].startswith('details.') else 3600 if h['name'].startswith('custom-') else env_int('OVH_INTERVAL',300,120)*3 if h['name'].startswith('ovh.') else env_int('WHMCS_INTERVAL',180,60)*3 if h['name'].startswith('whmcs.') else env_int('VMRACK_INTERVAL',120,60)*2 if h['name'].startswith('vmrack.') else env_int('KUNAI_INTERVAL',60,30)*3 if h['name'].startswith('kunai.') else env_int('BUHUOLE_INTERVAL',600,300)*3 if h['name'].startswith('buhuole.') else env_int('SPACEVPS_INTERVAL',300,120)*3 if h['name'].startswith('spacevps.') else env_int('AKILE_INTERVAL',60,30)*3 if h['name'].startswith('akile.') else env_int('CUBECLOUD_INTERVAL',180,120)*3 if h['name'].startswith('cubecloud.') else self.ttl):
                     h['status']='stale'
-            counts={r['source']:r['n'] for r in c.execute("SELECT source,COUNT(*) n FROM observations WHERE observed+ttl>=? AND observed<=? AND status IN ('in','out') GROUP BY source",(now,now+5))}
+            counts={r['source']:r['n'] for r in c.execute("SELECT source,COUNT(*) n FROM observations WHERE observed+ttl>=? AND observed<=? AND status IN ('in','out') AND product NOT IN (SELECT product FROM product_lifecycle) GROUP BY source",(now,now+5))}
             mapping_count=c.execute('SELECT COUNT(*) FROM source_ids').fetchone()[0]
         rows=self.products(now) if rows is None else rows
         return {'sources':health,'coverage':counts,'total':len(rows),'fresh':sum(bool(r.get('stock_verified')) for r in rows),
@@ -1216,12 +1220,12 @@ class Aggregate(Adapter):
                 if reason=='ok':count+=1
             # A malformed row must not cause unrelated archived identities to be
             # treated as disappeared. Their genuine observations expire normally.
-            if not incomplete:
-                self.e.reconcile_snapshot(c,self.name,seen,requested)
-                if count and time.monotonic()-self._last_gap_reconcile>=900:
-                    from gap_review import reconcile_aggregate
-                    reconcile_aggregate(self.e,c,self.name,good,seen,now)
-                    self._last_gap_reconcile=time.monotonic()
+            if not incomplete:self.e.reconcile_snapshot(c,self.name,seen,requested)
+            if count and time.monotonic()-self._last_gap_reconcile>=900:
+                from gap_review import reconcile_aggregate
+                unique=[(rawrow,item,upstream) for rawrow,item,upstream in good if ids[item['id']]==1 and upstreams[upstream]==1]
+                reconcile_aggregate(self.e,c,self.name,unique,seen,now,allow_name=not incomplete)
+                self._last_gap_reconcile=time.monotonic()
         # Report merchant-specific causes even if every record is unverified.
         # Use a separate namespace; ordinary health cards show only source totals.
         checks=[]
@@ -1510,7 +1514,7 @@ class PPFlight(Adapter):
             raise ValueError('duplicate PPFlight PID')
         with self.e.core.db(write=True) as c:
             for item,pid,state in good:
-                self.e.ingest(c,self.name,item,pid,state,ts,now,record_quote=True)
+                self.e.ingest(c,self.name,item,pid,state,ts,now,record_quote=True,notify=raw['sales_open'])
             self.e.reconcile_snapshot(c,self.name,{self.e.identity(c,self.name,item,pid) for item,pid,_ in good},ts)
         self.etag=h.get('ETag');self.updated=ts
         count=sum(s in ('in','out') for _,_,s in good)
@@ -1741,9 +1745,9 @@ class VMRack(Adapter):
             name=match.group(0);region=row[1];price=row[7] if len(row)>=8 and re.search(r'\d',row[7]) else row[-2]
             if not re.search(r'\d',price):continue
             # “立即购买” appears on sold-out rows too; never use it as a positive signal.
-            first=row[0].lower();st='unknown'
+            first=' '.join(row).lower();st='unknown'
             from discovery import OUT_MARKER,PURCHASE_LABEL
-            if OUT_MARKER.search(first):st='out'
+            if OUT_MARKER.search(first) or re.search(r'已售罄|缺货|无货|sold\s*out|out of stock',first):st='out'
             elif not re.search(r'unavailable|not available|无货|暂无库存|暂不可用|库存紧张',first) and re.search(r'\bin stock\b|\bavailable\b|有货|库存充足|立即购买|立即订购|order now|buy now',first):st='in'
             key='|'.join([name,region,price])
             out.append(({'id':'vmrack:public:'+hashlib.sha256(key.encode()).hexdigest()[:24],'merchant':'vmrack','pid':'','name':name,'region':region,'price':price,'specs':' / '.join([row[2]+' vCPU' if re.fullmatch(r'\d+',row[2]) else row[2],row[3]+' RAM',row[4]+' disk',row[6]]) if len(row)>=8 else ' / '.join(row[2:-2]),'kind':'unclassified','source':self.URL,'url':self.URL,'note':'公开定价表；不同区域或账期不自动合并。'},key,st))
