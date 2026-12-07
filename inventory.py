@@ -196,7 +196,9 @@ class Engine:
                 retry=getattr(ex,'retry',0)
                 if str(ex)=='HTTP 403':retry=max(900,retry)
                 if str(ex) in ('HTTP 403','HTTP 429','HTTP 503') or retry>60:
-                    self._merchant_blocked[merchant]=(time.monotonic()+max(60,retry),str(ex))
+                    until=time.monotonic()+max(60,retry)
+                    self._merchant_due[merchant]=until
+                    self._merchant_blocked[merchant]=(until,str(ex))
                     raise FetchError(str(ex),max(60,retry)) from ex
                 self._merchant_due[merchant] = time.monotonic()+max(env_int('DISCOVERY_GAP',10,6),retry)
                 raise
