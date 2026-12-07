@@ -16,8 +16,8 @@ class Tests(unittest.TestCase):
  def add_rule(self,text,chat=1):
   with app.db() as c:return features.add_rule(c,chat,features.parse_rule(text,app.merchant))
  def test_registry(self):
-  self.assertEqual(len(registry.REGISTRY),51);self.assertNotIn('hostmaid',registry.REGISTRY);self.assertEqual(sum(r['aggregate'] for r in registry.REGISTRY.values()),39)
-  x=registry.coverage(self.e.products(),[],{});self.assertEqual(x['catalogued_merchants'],8);self.assertEqual(x['live_merchants'],0);self.assertEqual(len(x['merchants']),51)
+  self.assertEqual(len(registry.REGISTRY),50);self.assertNotIn('hostmaid',registry.REGISTRY);self.assertEqual(sum(r['aggregate'] for r in registry.REGISTRY.values()),39)
+  x=registry.coverage(self.e.products(),[],{});self.assertEqual(x['catalogued_merchants'],8);self.assertEqual(x['live_merchants'],0);self.assertEqual(len(x['merchants']),50)
  def test_coverage_after_observation(self):
   self.observe('official','in');x=registry.coverage(self.e.products(),[],{});self.assertEqual(x['direct_live_merchants'],1);self.assertEqual(x['live_merchants'],1)
  def test_public_product_card(self):
@@ -75,5 +75,5 @@ class Tests(unittest.TestCase):
  def test_http_new_apis(self):
   server=app.ThreadingHTTPServer(('127.0.0.1',0),app.Handler);t=threading.Thread(target=server.serve_forever,daemon=True);t.start()
   try:
-   base='http://127.0.0.1:'+str(server.server_port);self.assertEqual(json.load(urllib.request.urlopen(base+'/api/merchants'))['target_merchants'],51);self.assertEqual(json.load(urllib.request.urlopen(base+'/api/history?id=dmit%3A186')),{'stock':[],'prices':[]});self.assertIn('delivery',json.load(urllib.request.urlopen(base+'/api/status')))
+   base='http://127.0.0.1:'+str(server.server_port);self.assertEqual(json.load(urllib.request.urlopen(base+'/api/merchants'))['target_merchants'],50);self.assertEqual(json.load(urllib.request.urlopen(base+'/api/history?id=dmit%3A186')),{'stock':[],'prices':[]});self.assertIn('delivery',json.load(urllib.request.urlopen(base+'/api/status')))
   finally:server.shutdown();server.server_close();t.join()

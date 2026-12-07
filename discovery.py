@@ -7,7 +7,7 @@ import catalog_quality
 from collections import defaultdict, deque
 from email.utils import parsedate_to_datetime
 from html.parser import HTMLParser
-from inventory import Adapter, env_int, env_bool, FetchError, fresh, unix
+from inventory import Adapter, env_int, env_bool, FetchError, fresh, unix, stock_refresh_schedule
 from registry import REGISTRY, hosts_for
 
 VOID={'area','base','br','col','embed','hr','img','input','link','meta','param','source','track','wbr'}
@@ -94,7 +94,7 @@ def product_link(url, m, hosts):
         if EXCLUDE_GROUP.search(path):return None
         u=urllib.parse.urlunsplit(('https',p.netloc,p.path,urllib.parse.urlencode({'rp':path}),'') ) if q.get('rp') else urllib.parse.urlunsplit(('https',p.netloc,path,'',''))
         known=REGISTRY[m].get('product_aliases',{}).get(path)
-        if known and p.hostname=='billing.spartanhost.net':return m+':'+known,known,u
+        if known and ((m=='spartanhost' and p.hostname=='billing.spartanhost.net') or (m=='greencloud' and p.hostname in ('greencloudvps.com','www.greencloudvps.com','billing.greencloudvps.com'))):return m+':'+known,known,u
         return m+':official:'+digest(path),'',u
     if m=='nosla' and p.hostname=='ccp.nosla.cloud' and re.fullmatch(r'/order/main/packages/[A-Za-z0-9_-]+/?',p.path) and q.get('group_id','').isdigit() and q.get('package_id','').isdigit():
         pid=q['package_id'];u=urllib.parse.urlunsplit(('https',p.netloc,p.path,urllib.parse.urlencode({'group_id':q['group_id'],'package_id':pid}),''))
@@ -192,7 +192,7 @@ def parse_catalog(html,base,merchant,hosts,allow_stock=True):
                 if len(product_titles)>1:break
                 card=parent;name=h
                 if re.search(r'\b(?:CPU|vCPU|RAM|memory|storage|SSD|NVMe|HDD)\b|内存|硬盘',parent.text(),re.I) and len(parent.text())<3000 and merchant!='dedione':
-                    if merchant!='buyvm' or any(stock_value(x.text(),merchant)!='unknown' for x in children):break
+                    if merchant not in ('buyvm','greencloud') or any(stock_value(x.text(),merchant)!='unknown' for x in children) or re.search(r'\s+\d+\s+(?:available|in stock)\s*$',h,re.I):break
             parent=parent.parent
         # DigitalVirt's public Tokyo storefront uses custom div titles rather
         # than h2/h3. Identify the card by its one exact PID, title and fields.
@@ -361,6 +361,17 @@ def nosla_rows(html,base,hosts):
             card=card.parent
         if not selected:continue
         card,fields=selected
+        # A package's stock marker may be below the hardware-table wrapper.
+        # Only expand while the same single hardware table and package heading
+        # remain in scope; a neighbouring package's stock must never leak.
+        resource_tables={x for x in card.walk() if x.tag=='table'}
+        for _ in range(3):
+            parent=card.parent
+            if not parent or parent.tag in ('body','html','') or len(parent.text())>6500:break
+            descendants=list(parent.walk())
+            headings=[x for x in descendants if x.tag==n.tag and x.text()]
+            if headings!=[n] or {x for x in descendants if x.tag=='table'}!=resource_tables:break
+            card=parent
         package_ids=set()
         for x in card.walk():
             a=x.attrs
@@ -691,18 +702,26 @@ def detail_state(html,url,merchant,expected_key,hosts,requested_url=None,expecte
 class ProductDetails(Adapter):
     """Read public product configuration pages for providers with documented explicit messages."""
     def __init__(self,e,merchant):
-        super().__init__(e,'detail',env_int('DETAIL_INTERVAL',180,120));self.merchant=merchant;self.hosts=hosts_for(merchant);self.health_name='details.'+merchant;self.gap=env_int('DISCOVERY_GAP',10,6);self.index=0;self.last_valid=0;self.last_attempt={}
+        super().__init__(e,'detail',env_int('DETAIL_INTERVAL',180,120));self.merchant=merchant;self.hosts=hosts_for(merchant);self.health_name='details.'+merchant;self.gap=env_int('DISCOVERY_GAP',10,6);self.index=0;self.last_valid=0;self.last_attempt={};self.backlog=False;self.waiting_since={}
     def loop(self):
         delay=self.interval
         while not self.e.stop.is_set():
+            started=time.monotonic()
             try:
                 detail=self.snapshot();self.e.health(self.health_name,'ok' if self.last_valid else 'standby',detail);delay=self.interval
+                # Observe expiring upstream signals before they disappear; keep
+                # checking due queues while preserving the shared HTTP gate.
+                target=self.gap if self.backlog else min(20,self.interval)
+                self.e.stop.wait(max(self.gap,target-(time.monotonic()-started)))
             except Exception as ex:
-                self.e.health(self.health_name,'error',f'{type(ex).__name__}: {ex}');delay=max(self.interval,min(delay*2,3600),getattr(ex,'retry',0))
-            self.e.stop.wait(delay)
+                self.e.health(self.health_name,'error',f'{type(ex).__name__}: {ex}')
+                # The per-product retry window prevents repeated bad pages
+                # monopolizing the queue; explicit HTTP cooldown still wins.
+                delay=max(min(30,self.interval),getattr(ex,'retry',0))
+                self.e.stop.wait(delay)
     def snapshot(self):
         by_link=defaultdict(list)
-        for r in self.e.products():
+        for r in self.e.products(merchant=self.merchant):
             if r['merchant']!=self.merchant or not r.get('url') or r.get('kind')=='historical':continue
             link=product_link(r['url'],self.merchant,self.hosts)
             if not link:continue
@@ -712,31 +731,25 @@ class ProductDetails(Adapter):
             if link[0]==r['id'] or (not link[1] and pid.isdigit() and r['id']==self.merchant+':'+pid):
                 by_link[link[0]].append((r,link[2],link[0]))
         candidates=[items[0] for items in by_link.values() if len(items)==1]
-        if self.merchant in ('dedione','digitalvirt','cloudcone'):
-            gaps=[x for x in candidates if x[0]['status']=='unknown' or x[0].get('inventory_source')=='detail']
-            if gaps:candidates=gaps
         conflicts=sum(len(items)>1 for items in by_link.values())
+        self.backlog=False
         if not candidates:
             self.last_valid=0
             return f'等待唯一官方商品地址；{conflicts} 个身份冲突'
-        # Keep a watched, unverified SKU near the front, without starving the
-        # round-robin scan. A merchant with no live coverage gets a bounded
-        # initial set instead of spending the entire interval on one sweep.
         with self.e.core.db() as c:watched={r[0] for r in c.execute('SELECT DISTINCT product FROM subs')}
-        n=min(len(candidates),env_int('DETAIL_MAX_PRODUCTS',12,1))
-        # Prefer unresolved products over repeatedly revisiting rows already
-        # verified by a listing/aggregate. Keep bounded per-merchant requests.
-        if self.merchant in ('lisahost','spartanhost','racknerd','rfchost','pqs'):
-            unresolved=[x for x in candidates if x[0]['status']=='unknown' or x[0].get('inventory_source')=='detail']
-            if unresolved:candidates=unresolved
-            n=min(len(candidates),env_int('DETAIL_MAX_PRODUCTS',12,1))
-        # Stable oldest-attempt scheduling survives changes in the candidate set.
-        # Only promote a watched product on a tie; never displace older work.
-        candidates.sort(key=lambda x:(self.last_attempt.get(x[0]['id'],0),x[0]['id'] not in watched,x[0]['id']))
-        selected=candidates[:n]
+        indexed={x[0]['id']:x for x in candidates}
+        mono=time.monotonic()
+        order=stock_refresh_schedule([x[0] for x in candidates],int(time.time()),mono,self.last_attempt,self.interval,self.gap,max(self.e.ttl,self.interval*2),watched,self.waiting_since)
+        n=env_int('DETAIL_MAX_PRODUCTS',12,1)
+        selected=[indexed[k] for k in order[:n]]
+        self.backlog=len(order)>n
+        if not selected:
+            self.last_valid=sum(x[0]['status'] in ('in','out') for x in candidates)
+            return f'{len(candidates)} 个商品详情等待下次到期补测；{conflicts} 个身份冲突'
         valid=0;attempted=0;errors=[]
         for r,url,expected_key in selected:
             if attempted and self.e.stop.wait(self.gap):break
+            if not self.e.claim_stock_check(r['id'],mono):continue
             attempted+=1;self.last_attempt[r['id']]=time.monotonic()
             try:
                 code,h,body,final=self.e.merchant_get(self.merchant,url,{'Accept':'text/html','Cache-Control':'no-cache'},timeout=20,allowed_hosts=self.hosts)
@@ -755,7 +768,10 @@ class ProductDetails(Adapter):
                 reason='http_'+match.group(1) if match else 'transport_'+('timeout' if isinstance(ex,TimeoutError) else 'error')
                 with self.e.core.db(write=True) as c:self.e.check_product(c,r['id'],self.name,reason,int(time.time()))
                 if getattr(ex,'retry',0):raise
+            finally:
+                self.e.release_stock_check(r['id'])
         self.last_valid=valid
+        if not attempted:return '商品已由其他直连队列检查，等待重新评估'
         if not valid:
             if errors and len(errors)==attempted:raise errors[-1]
             raise ValueError(f'{attempted} detail pages; no explicit product stock signal; {len(errors)} errors')

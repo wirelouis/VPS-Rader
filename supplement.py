@@ -88,12 +88,23 @@ def bind_exact_product_links(rows,c):
         if not link and item['merchant']=='nosla' and item.get('url'):
             u=urllib.parse.urlsplit(item['url']);q=dict(urllib.parse.parse_qsl(u.query))
             if u.hostname=='ccp.nosla.cloud' and re.fullmatch(r'/order/main/packages/[A-Za-z0-9_-]+/?',u.path) and q.get('group_id','').isdigit():
-                local='nosla:official:'+digest(u.path.rstrip('/')+'|'+q['group_id']+'|'+item['name'])
-                old=c.execute('SELECT payload FROM products WHERE id=?',(local,)).fetchone()
-                if old:
-                    old=json.loads(old[0]);p=product_specs(old,include_reference=False);s=product_specs(item,include_reference=False)
-                    if old.get('name')==item['name'] and old.get('merchant')=='nosla' and all(p[k] is not None and s[k] is not None and p[k]==s[k] for k in ('cpu','ram_mb','disk_gb')):
-                        link=(local,'',old['url'])
+                # A Blesta group URL in the supplement can correspond to an
+                # official package-ID row, not just the older name-hash row.
+                # Match one exact group/name and compatible complete resources.
+                matches=[]
+                incoming=product_specs(item,include_reference=False)
+                for candidate in c.execute("SELECT id,payload FROM products WHERE json_extract(payload,'$.merchant')='nosla'"):
+                    if not candidate['id'].startswith(('nosla:official:','nosla:package:')):continue
+                    old=json.loads(candidate['payload'])
+                    if old.get('name')!=item['name'] or old.get('kind')=='historical':continue
+                    target=urllib.parse.urlsplit(old.get('url') or '')
+                    target_q=dict(urllib.parse.parse_qsl(target.query))
+                    if target.scheme!='https' or target.hostname!='ccp.nosla.cloud' or target.path.rstrip('/')!=u.path.rstrip('/') or target_q.get('group_id')!=q['group_id']:continue
+                    p=product_specs(old,include_reference=False)
+                    if not all(p[k] is not None and incoming[k] is not None and p[k]==incoming[k] for k in ('cpu','ram_mb','disk_gb')):continue
+                    if any(p.get(k) is not None and incoming.get(k) is not None and p[k]!=incoming[k] for k in ('bandwidth_mbps','traffic_gb')):continue
+                    matches.append((candidate['id'],'',old['url']))
+                if len(matches)==1:link=matches[0]
         candidates.append(link)
     counts=Counter(link[0] for link in candidates if link)
     result=[]
@@ -163,6 +174,7 @@ def merge_nosla_exact(e,c,item,upstream,now):
     c.execute('DELETE FROM pending WHERE product=?',(origin,))
     c.execute('UPDATE product_aliases SET product=? WHERE product=?',(target,origin))
     c.execute('INSERT OR REPLACE INTO product_aliases VALUES(?,?,?)',(origin,e.core.token_for(origin),target))
+    e.move_stock_reference(c,origin,target)
     c.execute('DELETE FROM products WHERE id=?',(origin,))
     return True
 

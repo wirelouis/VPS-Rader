@@ -228,7 +228,7 @@ function merchantAny(r){let values=choices('merchant');return !values.length||va
 function routeAny(r){let values=choices('route');return !values.length||values.some(t=>routeMatch(r,t))}
 function assumedOut(r){return r.status==='unknown'&&r.availability_policy==='assumed_out'&&(!r.availability_expires_at||serverEstimate()<r.availability_expires_at)}
 function displayStock(r){return assumedOut(r)?'out':r.status}
-function countStats(rows){let x={total:0,in:0,out:0,unknown:0,assumed:0};for(let r of rows){x.total++;if(assumedOut(r))x.assumed++;x[displayStock(r)==='in'?'in':displayStock(r)==='out'?'out':'unknown']++}return x}
+function countStats(rows){let x={total:0,in:0,out:0,unknown:0,assumed:0,stale:0,check_failed:0,unverified:0,unavailable:0};for(let r of rows){x.total++;if(assumedOut(r))x.assumed++;const state=displayStock(r);x[state==='in'?'in':state==='out'?'out':'unknown']++;if(state==='unknown'){let key=r.inventory_state;if(!['stale','check_failed','unverified','unavailable'].includes(key))key='unverified';x[key]++}}return x}
 function countLabel(c){let el=elem('span','count');if($('stock').value)el.textContent=String(c.total);else{el.append(elem('b','',String(c.in)),document.createTextNode('/'+c.total))}el.title=$('stock').value?'符合当前筛选的套餐数':c.in+' 有货 / '+c.total+' 套餐（'+c.unknown+' 待确认'+(c.assumed?' · '+c.assumed+' 默认缺货':'')+'）';return el}
 const facetGroups=[...document.querySelectorAll('.facet-group')];
 function isCity(code){
@@ -345,6 +345,12 @@ function stockSummary(target,product,detail=false){
   const note=elem('small','stock-reason',detail?description:reason);
   note.dataset.state=product.inventory_state||'';
   target.append(note);
+  const previous=product.last_known_stock;
+  if(previous&&['in','out'].includes(previous.status)&&previous.observed){
+   const history=elem('small','stock-reason','上次'+status[previous.status]+' · '+age(previous.observed));
+   history.title='上次来源：'+(sourceName[previous.source]||'商家来源')+'；仅供参考，不计入实时库存或通知';
+   target.append(history);
+  }
   if(detail&&product.last_checked)target.append(elem('small','','最近检查 '+age(product.last_checked)));
  }else if(product.observed){
   target.append(elem('small','','更新于 '+age(product.observed)));
@@ -425,12 +431,12 @@ async function showHistory(p){let seq=++historySeq;$('history-title').textConten
 $('history-close').onclick=()=>{$('history-dialog').close();historySeq++};$('coverage-query').oninput=drawCoverage;$('coverage-state').onchange=drawCoverage;
 let refreshTimer=0,failCount=0,lastReceived=0,snapshotClock=0,lastHealth=null,lastCoverage=null,renderFailure=false,lastSync='',cachedView=false,lastCompleteDashboard=null;
 // Public inventory only: no session credentials, pairing codes or subscription data in IndexedDB.
-const SNAPSHOT_DB='radar-public-dashboard', SNAPSHOT_KEY='compact-v2-scope51';
+const SNAPSHOT_DB='radar-public-dashboard', SNAPSHOT_KEY='compact-v3-scope50';
 function snapshotDB(){return new Promise((resolve,reject)=>{const request=indexedDB.open(SNAPSHOT_DB,1);request.onupgradeneeded=()=>request.result.createObjectStore('snapshots');request.onsuccess=()=>resolve(request.result);request.onerror=()=>reject(request.error);request.onblocked=()=>reject(new Error('snapshot database blocked'))})}
 function validDashboard(data){return !!data&&Array.isArray(data.products)&&Array.isArray(data.coverage?.merchants)&&!!data.health&&Number.isFinite(data.snapshot_at)}
 async function loadSnapshot(){const db=await snapshotDB();try{return await new Promise((resolve,reject)=>{let r=db.transaction('snapshots','readonly').objectStore('snapshots').get(SNAPSHOT_KEY);r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)})}finally{db.close()}}
 async function saveSnapshot(data){const db=await snapshotDB();try{await new Promise((resolve,reject)=>{const tx=db.transaction('snapshots','readwrite'),store=tx.objectStore('snapshots'),request=store.get(SNAPSHOT_KEY);request.onsuccess=()=>{if(!request.result||request.result.data.snapshot_at<=data.snapshot_at)store.put({data,savedAt:Date.now()},SNAPSHOT_KEY)};tx.oncomplete=()=>resolve();tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error)})}finally{db.close()}}
-async function restoreSnapshot(){try{const saved=await loadSnapshot();if(!loaded&&validDashboard(saved?.data)&&Number.isFinite(saved.savedAt)){{const wasFailed=failed,attempts=failCount;applyDashboard(saved.data,Math.max(0,Date.now()-saved.savedAt),true);if(wasFailed){failed=true;failCount=attempts;connectionMessage()}}}}catch(e){console.debug('Snapshot unavailable',e)}}
+async function restoreSnapshot(){try{const saved=await loadSnapshot();if(!loaded&&validDashboard(saved?.data)&&Number.isFinite(saved.savedAt)){{const wasFailed=failed,attempts=failCount;applyDashboard(saved.data,Math.max(0,Date.now()-saved.savedAt,Date.now()-saved.data.snapshot_at*1000),true);if(wasFailed){failed=true;failCount=attempts;connectionMessage()}}}}catch(e){console.debug('Snapshot unavailable',e)}}
 const followed=new Set(),watchPending=new Set();let followRevision=0,noticeTimer=0,rulePending=false;
 function inventoryNotice(message,error=false,connect=false){let node=$('inventory-notice');if(!node){node=elem('div','inventory-notice');node.id='inventory-notice';node.setAttribute('role','status');node.setAttribute('aria-live','polite');document.body.append(node)}(document.querySelector('dialog[open]')||document.body).append(node);node.classList.toggle('error',error);node.replaceChildren(elem('span','',message));if(connect){let a=elem('a','','连接 Telegram');a.href='/subscriptions';node.append(a)}let close=elem('button','','关闭');close.type='button';close.onclick=()=>{node.hidden=true};node.append(close);node.hidden=false;clearTimeout(noticeTimer);if(!connect)noticeTimer=setTimeout(()=>{node.hidden=true},5000)}
 async function subscriptionRequest(action,extra={}){let token='';try{token=sessionStorage.getItem('radar-session')||''}catch{}const c=new AbortController(),timer=setTimeout(()=>c.abort(),25000);try{const r=await fetch('/api/subscriptions',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json',...(token?{'Authorization':'Bearer '+token}:{})},body:JSON.stringify({action,...extra}),signal:c.signal});const data=await r.json();if(!r.ok){const e=new Error(data.error||'订阅操作失败');e.status=r.status;if(r.status===401){try{sessionStorage.removeItem('radar-session')}catch{}}throw e}return data}finally{clearTimeout(timer)}}
@@ -443,12 +449,38 @@ async function toggleWatch(p){if(watchPending.has(p.id))return;const remove=foll
 function setConnection(state,message){let root=$('status');root.dataset.state=state;root.replaceChildren(elem('span','connection-dot '+state),document.createTextNode(message))}
 function serverEstimate(){return lastReceived?snapshotClock+(performance.now()-lastReceived)/1000:Date.now()/1000}
 function updateCounters(c=countStats(all.filter(visibleCatalog))){let hasKnown=c.in+c.out-c.assumed>0;$('total').textContent=loaded?c.total.toLocaleString('zh-CN'):'—';$('available').textContent=loaded&&(!failed||hasKnown)?c.in.toLocaleString('zh-CN'):'—';$('unavailable-count').textContent=loaded&&(!failed||hasKnown)?c.out.toLocaleString('zh-CN'):'—';$('restock-count').textContent=activity?.restock_24h?.toLocaleString('zh-CN')??'—'}
-function updateQuickCounts(c){for(let [id,k] of [['quick-total','total'],['quick-in-count','in'],['quick-out-count','out'],['unknown','unknown']])$(id).textContent=loaded?c[k].toLocaleString('zh-CN'):'—'}
+function updateQuickCounts(c){for(let [id,k] of [['quick-total','total'],['quick-in-count','in'],['quick-out-count','out'],['unknown','unknown']])$(id).textContent=loaded?c[k].toLocaleString('zh-CN'):'—';$('stat-unknown').title='尚未观测 '+c.unverified+' · 观测已过期 '+c.stale+' · 检查未确认 '+c.check_failed+' · 销售状态未确认 '+c.unavailable}
 function syncNavigation(){let s=$('stock').value,mode=quickPinned?'pinned':quickArchive?'archive':s||'all';let visible=activeTab==='products';
  for(let [id,on] of [['stat-all',visible&&mode==='all'],['stat-in',visible&&mode==='in'],['stat-out',visible&&mode==='out'],['stat-restock',activeTab==='activity'],['quick-all',mode==='all'],['quick-in',mode==='in'],['quick-out',mode==='out'],['stat-unknown',mode==='unknown'],['quick-archive',mode==='archive'],['quick-pinned',mode==='pinned']])$(id).setAttribute('aria-pressed',String(on))
 }
 function recountCoverage(){if(!lastCoverage)return;const groups=new Map(),empty={in:0,out:0,unknown:0,assumed:0,fast:0,slow:0,check_failed:0,unverified:0,stale:0,unavailable:0};for(let p of all){let x=groups.get(p.merchant)||{...empty};if(assumedOut(p))x.assumed++;else x[p.status==='in'?'in':p.status==='out'?'out':'unknown']++;if(p.status==='unknown'&&!assumedOut(p)&&Object.hasOwn(pendingStock,p.inventory_state))x[p.inventory_state]++;if(p.status!=='unknown')['buhuole','spacevps'].includes(p.inventory_source)?x.slow++:x.fast++;groups.set(p.merchant,x)}merchantRows=lastCoverage.merchants.map(m=>{let x=groups.get(m.id)||empty,fresh=x.fast+x.slow;return {...m,check_failed:x.check_failed,unverified:x.unverified,stale:x.stale,unavailable:x.unavailable,in_stock:x.in,out_of_stock:x.out,unknown:x.unknown,assumed:x.assumed,fresh,fast_fresh:x.fast,slow_fresh:x.slow,direct_fresh:fresh===m.fresh?m.direct_fresh:null,monitor_state:m.monitor_state==='disabled'?'disabled':fresh?(x.fast?'live':'low_frequency'):m.monitor_state==='live'||m.monitor_state==='low_frequency'?'catalogued':m.monitor_state}});let fast=merchantRows.filter(m=>m.target&&m.fast_fresh).length;$('merchant-count').textContent=fast+'/'+lastCoverage.target_merchants;$('coverage-summary').textContent='· '+fast+'/'+lastCoverage.target_merchants+' 家已确认'}
-function expireSnapshot(){if(!loaded||cachedView)return;let now=serverEstimate(),changed=false;all=all.map(p=>{let stockExpired=(p.status==='in'||p.status==='out')&&(p.stock_expires_at>0?now>=p.stock_expires_at:failed),quoteExpired=p.quote&&(p.quote_expires_at>0?now>=p.quote_expires_at:failed);let availabilityExpired=p.availability_policy==='assumed_out'&&p.availability_expires_at>0&&now>=p.availability_expires_at;if(!stockExpired&&!quoteExpired&&!availabilityExpired)return p;changed=true;return {...p,...(availabilityExpired?{availability_policy:'',availability_reason:'',availability_reference:'',availability_expires_at:0}:{}),...(stockExpired?{status:'unknown',observed:0,inventory_source:'',inventory_source_label:'',inventory_state:'stale',inventory_reason:'expired'}:{}),...(quoteExpired?{quote:null,price_filter:null}:{})}});if(changed){updateCounters();recountCoverage();if(!$('products-panel').hidden)draw();if(!$('merchants-panel').hidden)drawCoverage();connectionMessage()}}
+function expireSnapshot(){
+ if(!loaded)return;
+ let now=serverEstimate(),changed=false;
+ all=all.map(p=>{
+  let stockExpired=p.stock_expires_at>0&&now>=p.stock_expires_at||!p.stock_expires_at&&failed&&['in','out'].includes(p.status);
+  let quoteExpired=p.quote&&(p.quote_expires_at>0?now>=p.quote_expires_at:failed);
+  let availabilityExpired=p.availability_policy==='assumed_out'&&p.availability_expires_at>0&&now>=p.availability_expires_at;
+  if(!stockExpired&&!quoteExpired&&!availabilityExpired)return p;
+  changed=true;
+  let next={...p};
+  if(stockExpired){
+   if(['in','out'].includes(p.status)&&p.observed)next.last_known_stock={status:p.status,observed:p.observed,source:p.inventory_source};
+   // The server supplies the remaining valid observations in priority order.
+   // Switch sources only if that exact observation is still within its TTL.
+   let fallbacks=(p.stock_fallbacks||[]).filter(o=>o.expires_at>now);
+   const fallback=fallbacks.shift();
+   if(fallback){
+    Object.assign(next,{status:fallback.status,observed:fallback.observed,inventory_source:fallback.source,inventory_source_label:fallback.source_label,stock_expires_at:fallback.expires_at,stock_fallbacks:fallbacks,inventory_state:fallback.status==='unknown'?'unavailable':'fresh',inventory_reason:fallback.status==='unknown'?'source_unavailable':'verified'});
+    if(['in','out'].includes(fallback.status))next.last_known_stock={status:fallback.status,observed:fallback.observed,source:fallback.source};
+   }else Object.assign(next,{status:'unknown',observed:0,inventory_source:'',inventory_source_label:'',stock_expires_at:0,stock_fallbacks:[],inventory_state:'stale',inventory_reason:'expired'});
+  }
+  if(availabilityExpired)Object.assign(next,{availability_policy:'',availability_reason:'',availability_reference:'',availability_expires_at:0});
+  if(quoteExpired)Object.assign(next,{quote:null,price_filter:null});
+  return next
+ });
+ if(changed){updateCounters();recountCoverage();if(!$('products-panel').hidden)draw();if(!$('merchants-panel').hidden)drawCoverage();connectionMessage()}
+}
 function connectionMessage(){const c=countStats(all);if(cachedView){setConnection('retry','上次库存快照 · '+lastSync+' · 非实时 · '+(failed?'连接不稳定，自动重试中':'正在更新'));return}if(renderFailure){setConnection('retry','页面显示异常 · 数据已收到，正在恢复');return}if(failed){let elapsed=lastReceived?Math.max(0,Math.round((performance.now()-lastReceived)/1000)):0;let detail=loaded?' · 上次同步 '+(elapsed<60?elapsed+' 秒':Math.floor(elapsed/60)+' 分钟')+'前'+(c.in+c.out-c.assumed?' · 有效期内库存仍可查看':' · 当前库存待确认'):'';setConnection(navigator.onLine===false?'offline':'retry',(failCount>1||!loaded?'连接中断，自动重连中':'连接不稳定，自动重试中')+detail);return}setConnection('connected',(lastCoverage?merchantRows.filter(m=>m.target&&m.fast_fresh).length+'/'+lastCoverage.target_merchants+' 家 · ':'')+(c.in+c.out-c.assumed?String(c.in+c.out-c.assumed)+' 个套餐库存已确认':'暂无有效库存')+(c.unknown?' · '+c.unknown+' 待确认':'')+(c.assumed?' · '+c.assumed+' 默认缺货':'')+(lastSync?' · '+lastSync+' 同步':''))}
 function scheduleRefresh(delay){clearTimeout(refreshTimer);if(document.hidden)return;refreshTimer=setTimeout(refresh,delay);$('auto-status').textContent=failed?'自动重连 · '+Math.round(delay/1000)+' 秒':'自动刷新'}
 async function readJSON(path,timeout=25000,headers={}){let controller=new AbortController(),timer=setTimeout(()=>controller.abort(),timeout);try{let r=await fetch(path,{signal:controller.signal,cache:'no-store',headers});if(!r.ok)throw new Error('HTTP '+r.status);return await r.json()}finally{clearTimeout(timer)}}

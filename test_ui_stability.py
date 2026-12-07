@@ -21,7 +21,22 @@ class UIStability(unittest.TestCase):
             self.assertTrue(subscriptions.list_for(c,1)['items'][0]['retired'])
         self.assertNotIn('shlii',registry.REGISTRY)
         self.assertFalse(any(r['merchant']=='shlii' for r in self.e.products()))
-        self.assertEqual(registry.coverage(self.e.products(),[],{})['target_merchants'],51)
+        self.assertEqual(registry.coverage(self.e.products(),[],{})['target_merchants'],50)
+    def test_dedione_retirement_keeps_history_and_subscription(self):
+        key='dedione:legacy:1';p=dict(id=key,merchant='dedione',name='Legacy DediOne')
+        with app.db(write=True) as c:
+            c.execute('INSERT INTO products(id,payload) VALUES(?,?)',(key,json.dumps(p)))
+            c.execute('INSERT INTO subs VALUES(?,?)',(1,key))
+            c.execute('INSERT INTO events(product,kind,ts,source) VALUES(?,?,?,?)',(key,'soldout',self.now,'official'))
+            self.assertFalse(self.e.ingest(c,'official',p,key,'in',self.now+1,self.now+1))
+            self.assertFalse(features.eligible_chats(c,p,self.now))
+            self.assertTrue(subscriptions.list_for(c,1)['items'][0]['retired'])
+            self.assertEqual(c.execute('SELECT count(*) FROM events WHERE product=?',(key,)).fetchone()[0],1)
+            self.assertEqual(c.execute('SELECT count(*) FROM products WHERE id=?',(key,)).fetchone()[0],1)
+        self.assertIn('dedione',registry.RETIRED)
+        self.assertNotIn('dedione',registry.REGISTRY)
+        self.assertFalse(any(r['merchant']=='dedione' for r in self.e.products()))
+        self.assertFalse(any(r['id']=='dedione' for r in registry.coverage(self.e.products(),[],{})['merchants']))
     def test_concurrent_writes_and_priority(self):
         order=[];errors=[];go=threading.Event()
         def worker(name,priority=False):

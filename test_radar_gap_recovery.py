@@ -76,13 +76,13 @@ class GapRecoveryTests(unittest.TestCase):
 
     def test_retired_merchants_removed_from_active_scope(self):
         import registry
-        for merchant in ('racknerd','rfchost','pqs','lisahost','evoxt','lightlayer'):
+        for merchant in ('racknerd','rfchost','pqs','lisahost','evoxt','lightlayer','dedione'):
             self.assertIn(merchant,registry.RETIRED)
             self.assertNotIn(merchant,registry.REGISTRY)
-        self.assertEqual(len(registry.REGISTRY),51)
-        rows=[{'id':m+':1','merchant':m,'status':'in'} for m in ('racknerd','rfchost','pqs','lisahost','evoxt','lightlayer')]
+        self.assertEqual(len(registry.REGISTRY),50)
+        rows=[{'id':m+':1','merchant':m,'status':'in'} for m in ('racknerd','rfchost','pqs','lisahost','evoxt','lightlayer','dedione')]
         c=registry.coverage(rows,[],{})
-        self.assertEqual(c['target_merchants'],51)
+        self.assertEqual(c['target_merchants'],50)
         self.assertEqual(c['live_merchants'],0)
 
     def test_snapshot_and_strict_diagnostics(self):
