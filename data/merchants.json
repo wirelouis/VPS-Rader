@@ -432,6 +432,7 @@
     "name": "RackNerd",
     "aggregate": false,
     "pages": [
+      "https://my.racknerd.com/index.php?language=english&rp=%2Fstore%2Fblack-friday-2026",
       "https://my.racknerd.com/cart.php",
       "https://my.racknerd.com/index.php?rp=/store/new-year-specials",
       "https://my.racknerd.com/index.php?rp=/store/special-promos",
@@ -477,12 +478,14 @@
       "akile.ai",
       "akile.io",
       "next.akile.io",
-      "api.akile.io"
+      "api.akile.io",
+      "api.akile.ai"
     ],
-    "adapter": "links",
+    "adapter": "akile",
     "evidence": "official_page_reference",
     "live_verified": false,
-    "api_reference": "https://akile.io/swagger/"
+    "api_reference": "https://api.akile.io/swagger/ui/index.html",
+    "note": "Anonymous GET store returned a successful public catalogue on 2026-12-07. Stock uses documented plan.stock and is_pre_sale. Price/cycle units not inferred."
   },
   {
     "id": "pqs",
@@ -542,6 +545,8 @@
     "name": "HostDare",
     "aggregate": false,
     "pages": [
+      "https://bill.hostdare.com/index.php?rp=%2Fstore%2Fpremium-japan-kvm-vps",
+      "https://bill.hostdare.com/index.php?rp=%2Fstore%2Fcheap-nvme-kvm-vps-japan",
       "https://bill.hostdare.com/store/premium-china-optimized-nvme-kvm",
       "https://bill.hostdare.com/store/premium-china-optimized-kvm-vps",
       "https://bill.hostdare.com/store/los-angeles-ssd-kvm",

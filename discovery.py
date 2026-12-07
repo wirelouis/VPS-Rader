@@ -18,15 +18,18 @@ ORDER_LABEL=re.compile(r'^(?:order(?: now| this package)?|buy(?: now)?|deploy(?:
 VPS_GROUP=re.compile(r'vps|vds|kvm|virtual server|cloud server|cloud instance|cloud vm|cloud hosting|云服务器|雲主機|云主机|轻量|輕量|特价|特價|优惠|優惠|promo|special|black.friday|new.year|\bvm\b|虚拟主机|虛擬主機',re.I)
 EXCLUDE_GROUP=re.compile(r'dedicated|bare.metal|colocation|domain|license|minecraft|shared hosting|web hosting|reseller|物理机|物理機|独立服务器|獨立服務器|域名|授权|授權|托管|託管|虚拟主机|虛擬主機',re.I)
 
+def invisible(tag,attrs):
+    return tag in ('script','style','template','noscript') or 'hidden' in attrs or attrs.get('aria-hidden')=='true' or bool(re.search(r'(?:^|;)\s*(?:display\s*:\s*none|visibility\s*:\s*hidden)\s*(?:!important)?\s*(?:;|$)',attrs.get('style') or '',re.I)) or bool({'d-none','hidden'} & set((attrs.get('class') or '').split()))
+
 class Node:
     def __init__(self,tag='',attrs=None,parent=None):self.tag=tag;self.attrs=attrs or {};self.parent=parent;self.children=[]
     def walk(self):
-        if self.tag in ('script','style','template','noscript') or 'hidden' in self.attrs or self.attrs.get('aria-hidden')=='true':return
+        if invisible(self.tag,self.attrs):return
         yield self
         for c in self.children:
             if isinstance(c,Node):yield from c.walk()
     def text(self):
-        if self.tag in ('script','style','template','noscript') or 'hidden' in self.attrs or self.attrs.get('aria-hidden')=='true':return ''
+        if invisible(self.tag,self.attrs):return ''
         return ' '.join(' '.join(c.text() if isinstance(c,Node) else c for c in self.children).split())
 
 class Tree(HTMLParser):
@@ -59,7 +62,7 @@ def category_url(url, label, hosts):
     if not allowed_url(url,hosts) or not label or EXCLUDE_GROUP.search(label) or not VPS_GROUP.search(label):return ''
     p=urllib.parse.urlsplit(url);q=dict(urllib.parse.parse_qsl(p.query));route=q.get('rp','') or p.path
     if re.fullmatch(r'/store/[a-zA-Z0-9_/-]+/?',route):
-        return urllib.parse.urlunsplit(('https',p.netloc,route,'',''))
+        return urllib.parse.urlunsplit(('https',p.netloc,p.path,urllib.parse.urlencode({'rp':route}),'') ) if q.get('rp') else urllib.parse.urlunsplit(('https',p.netloc,route,'',''))
     if p.path.endswith('/cart.php') and q.get('gid','').isdigit() and 'pid' not in q and 'a' not in q:
         return urllib.parse.urlunsplit(('https',p.netloc,p.path,urllib.parse.urlencode({'gid':q['gid']}),''))
     return ''
@@ -114,7 +117,7 @@ def direct_time(headers,now,ttl):
 
 def heading(node):
     for child in node.walk():
-        if child.tag in ('h2','h3','h4','h5','h6') or re.search(r'product-name|product-title|plan-name|plan-title',child.attrs.get('class','') or '',re.I):
+        if child.tag in ('h2','h3','h4','h5','h6') or re.search(r'product-name|product-title|plan-name|plan-title',child.attrs.get('class','') or '',re.I) or re.fullmatch(r'product\d+-name',child.attrs.get('id','') or '',re.I):
             text=child.text()
             if 1<len(text)<180 and not ORDER_LABEL.fullmatch(text) and stock_value(text)=='unknown':return text
     return ''
@@ -142,6 +145,8 @@ def parse_catalog(html,base,merchant,hosts,allow_stock=True):
             if h:card=parent;name=h;break
             parent=parent.parent
         if not name:name='PID '+pid if pid else '商品 '+key.rsplit(':',1)[-1][:8]
+        # Mixed promotion pages also advertise non-VPS products. Do not index these as VPS.
+        if re.match(r'^(?:DEDICATED|SHARED|RESELLER|COLOCATION|DOMAIN|LICENSE|MINECRAFT)\s*(?:[-:–]|$)',name,re.I):continue
         st='unknown';price='';specs=''
         if card:
             lines=[c.text() for c in card.walk() if c.tag not in ('script','style') and len(c.text())<240]
