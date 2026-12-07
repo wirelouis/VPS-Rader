@@ -114,4 +114,6 @@ docker compose exec -T radar cat /tmp/radar-live.json > radar-live.json
 
 ### 1.0.1-rc.5 · 统一商品信息
 
+品牌图标由独立只读工作流从明确商家域名采集，转为本地 PNG，保留来源及 SHA-256；无法获取或疑似通用控制面板图标时显示首字母标记，不冒充官方 Logo。地区旗标来自固定版本 flag-icons（MIT，版权见 `web/flag-icons-LICENSE.txt`）。所有图标由本实例提供，浏览时无需请求外部 CDN。
+
 商品 API 新增只读 `display` 视图：CPU、内存、硬盘及类型、流量、带宽、地区和线路标签。按既有上游 1024 进位约定做展示换算；原始字段仍保留，缺失或冲突时不猜测。线路标签来自目录明确声明，不是实测线路，不把 BGP 等同于三网优化。现有商品身份和库存规则不变。`python tools/audit-presentation.py export.csv` 检查实际导出结构化覆盖。

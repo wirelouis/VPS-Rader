@@ -4,6 +4,7 @@ from inventory import Engine, Aggregate
 from version import VERSION
 import features
 import catalog_display
+import brand_assets
 import subscriptions
 import registry
 from contextlib import contextmanager, nullcontext
@@ -355,9 +356,9 @@ def outbox_loop():
   time.sleep(1)
 
 class Handler(BaseHTTPRequestHandler):
- def respond(self,data,ctype='application/json; charset=utf-8',status=200):
+ def respond(self,data,ctype='application/json; charset=utf-8',status=200,cache='no-store'):
   if not isinstance(data,bytes):data=json.dumps(data,ensure_ascii=False).encode()
-  self.send_response(status);self.send_header('X-Content-Type-Options','nosniff');self.send_header('Referrer-Policy','no-referrer');self.send_header('X-Frame-Options','DENY');self.send_header('Content-Security-Policy',"default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'");self.send_header('Content-Type',ctype);self.send_header('Content-Length',str(len(data)));self.send_header('Cache-Control','no-store');self.end_headers();self.wfile.write(data)
+  self.send_response(status);self.send_header('X-Content-Type-Options','nosniff');self.send_header('Referrer-Policy','no-referrer');self.send_header('X-Frame-Options','DENY');self.send_header('Content-Security-Policy',"default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'");self.send_header('Content-Type',ctype);self.send_header('Content-Length',str(len(data)));self.send_header('Cache-Control',cache);self.end_headers();self.wfile.write(data)
  def do_POST(self):
   path=urllib.parse.urlsplit(self.path).path
   if path not in ('/api/session','/api/subscriptions'):return self.send_error(404)
@@ -428,6 +429,12 @@ class Handler(BaseHTTPRequestHandler):
   except (TimeoutError,OSError):return self.respond({'error':'请求超时，请重试。'},status=408)
  def do_GET(self):
   path=urllib.parse.urlsplit(self.path).path
+  if path in ('/assets/brand','/assets/flag'):
+   key=urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).get('id',[''])[0]
+   data=brand_assets.icon('brands' if path=='/assets/brand' else 'flags',key)
+   if data is None:return self.send_error(404)
+   return self.respond(data,'image/png',cache='public, max-age=86400')
+  if path=='/api/brand-assets':return self.respond(brand_assets.manifest(),cache='public, max-age=3600')
   if path in ('/','/subscriptions'):
    file='index.html' if path=='/' else 'subscriptions.html'
    return self.respond((ROOT/'web'/file).read_bytes(),'text/html; charset=utf-8')
@@ -437,7 +444,7 @@ class Handler(BaseHTTPRequestHandler):
    if path in ('/api/dashboard','/api/summary'):
     health=dict(ENGINE.status(rows),delivery=delivery_status(),database=WRITE_GATE.stats(),clock=ENGINE.clock_status())
     result={'version':VERSION,'health':health,'coverage':registry.coverage(rows,health['sources'],ENGINE.config)}
-    if path=='/api/dashboard':result['products']=rows;result['activity']=recent_activity()
+    if path=='/api/dashboard':result['products']=rows;result['activity']=recent_activity();result['assets']=brand_assets.manifest()
     return self.respond(result)
    return self.respond(rows)
   if path=='/api/diagnostics':

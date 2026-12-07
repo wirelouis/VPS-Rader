@@ -1,0 +1,26 @@
+name: Public brand icon collection
+on:
+  workflow_dispatch:
+  push:
+    branches: [catalog-visual-system]
+    paths: ['.github/workflows/brand-assets.yml','tools/collect-brand-assets.py','data/brand-domains.json']
+permissions:
+  contents: read
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install 'Pillow==11.3.0' 'CairoSVG==2.8.2' 'defusedxml==0.7.1'
+      - run: python tools/collect-brand-assets.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: public-brand-assets
+          path: verification/brand-assets.json
+          retention-days: 7
