@@ -95,9 +95,16 @@ class DmitSpecial(Adapter):
             if str(ex) not in ('HTTP 404','HTTP 410'):raise
             code=404
         if code==200:
-            parser=urllib.robotparser.RobotFileParser();parser.parse(body.decode('utf-8','replace').splitlines())
+            rules=body.decode('utf-8','replace')
+            # An HTML maintenance page or a challenge returned with HTTP 200
+            # is not an affirmative robots policy. Fail closed instead.
+            if not re.search(r'^\s*User-agent\s*:',rules,re.I|re.M) or CHALLENGE.search(rules[:6000]):
+                raise FetchError('source robots policy unrecognized',900)
+            parser=urllib.robotparser.RobotFileParser();parser.parse(rules.splitlines())
             if not parser.can_fetch(UA,self.url):raise FetchError('source robots policy disallows polling',3600)
             delay=parser.crawl_delay(UA) or parser.crawl_delay('*') or 0
+            rate=parser.request_rate(UA) or parser.request_rate('*')
+            if rate and rate.requests>0:delay=max(delay,(rate.seconds+rate.requests-1)//rate.requests)
             if delay>self.interval:self.interval=delay
         elif code not in (404,410):raise FetchError('source robots policy unavailable',900)
         self.robots_until=time.monotonic()+86400
