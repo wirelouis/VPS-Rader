@@ -27,7 +27,10 @@ def main():
      if width<650:expect(page.locator('.catalog-main table')).to_have_css('display','block')
      page.locator('#tab-merchants').click();expect(page.locator('#coverage')).to_be_visible()
      assert page.locator('#coverage-rows tr').count()>=57,'merchant coverage missing'
-     page.locator('#coverage-rows button').first.click();expect(page.locator('#merchant-dialog')).to_be_visible();page.locator('#merchant-close').click();page.locator('#tab-products').click();expect(page.locator('#products-panel')).to_be_visible();page.locator('#tab-health').click();expect(page.locator('#diagnostics-download')).to_be_visible();page.locator('#tab-products').click();page.locator('#advanced summary').click();expect(page.locator('#source-filter')).to_be_visible();page.locator('#advanced summary').click()
+     page.locator('#coverage-rows button').first.click();expect(page.locator('#merchant-dialog')).to_be_visible();page.locator('#merchant-close').click();page.locator('#tab-products').click();expect(page.locator('#products-panel')).to_be_visible();page.locator('#tab-health').click();expect(page.locator('#diagnostics-download')).to_be_visible();page.locator('#tab-products').click();
+     if width<650 and page.locator('#filters-toggle').get_attribute('aria-expanded')=='false':page.locator('#filters-toggle').click()
+     if not page.locator('#advanced').evaluate('(el)=>el.open'):page.locator('#advanced summary').click()
+     expect(page.locator('#source-filter')).to_be_visible();page.locator('#budget-presets button').filter(has_text='$50 / 年').click();expect(page.locator('#max-price')).to_have_value('50');expect(page.locator('#currency')).to_have_value('USD');expect(page.locator('#cycle')).to_have_value('year');page.locator('#reset-filters').click();page.locator('#advanced summary').click()
      cdp=context.new_cdp_session(page)
      def evaluate(expression):return cdp.send('Runtime.evaluate',{'expression':expression,'returnByValue':True})['result'].get('value')
      assert evaluate('document.documentElement.scrollWidth <= innerWidth+1'),'page horizontal overflow'
