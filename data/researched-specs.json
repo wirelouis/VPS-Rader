@@ -1333,6 +1333,730 @@
       "source": "https://v.ps/locations/amsterdam/",
       "reviewed_on": "2026-12-07",
       "level": "official_reference"
+    },
+    "spartanhost:100": {
+      "name": "2000GB KVM",
+      "fields": {
+        "cpu": 1,
+        "ram_mb": 1024,
+        "disk_gb": 2000,
+        "traffic_gb": 6144,
+        "port_mbps": 10000,
+        "disk_type": "HDD"
+      },
+      "source": "https://billing.spartanhost.net/store/storage-kvm-vps-dallas",
+      "reviewed_on": "2026-12-07",
+      "level": "official_reference"
+    },
+    "spartanhost:88": {
+      "name": "1000GB KVM",
+      "fields": {
+        "cpu": 1,
+        "ram_mb": 1024,
+        "disk_gb": 1000,
+        "traffic_gb": 3072,
+        "port_mbps": 10000,
+        "disk_type": "HDD"
+      },
+      "source": "https://billing.spartanhost.net/store/storage-kvm-vps-dallas",
+      "reviewed_on": "2026-12-07",
+      "level": "official_reference"
+    },
+    "spartanhost:97": {
+      "name": "1250GB KVM",
+      "fields": {
+        "cpu": 1,
+        "ram_mb": 1024,
+        "disk_gb": 1250,
+        "traffic_gb": 3840,
+        "port_mbps": 10000,
+        "disk_type": "HDD"
+      },
+      "source": "https://billing.spartanhost.net/store/storage-kvm-vps-dallas",
+      "reviewed_on": "2026-12-07",
+      "level": "official_reference"
+    },
+    "spartanhost:98": {
+      "name": "1500GB KVM",
+      "fields": {
+        "cpu": 1,
+        "ram_mb": 1024,
+        "disk_gb": 1500,
+        "traffic_gb": 4608,
+        "port_mbps": 10000,
+        "disk_type": "HDD"
+      },
+      "source": "https://billing.spartanhost.net/store/storage-kvm-vps-dallas",
+      "reviewed_on": "2026-12-07",
+      "level": "official_reference"
+    },
+    "spartanhost:99": {
+      "name": "1750GB KVM",
+      "fields": {
+        "cpu": 1,
+        "ram_mb": 1024,
+        "disk_gb": 1750,
+        "traffic_gb": 5376,
+        "port_mbps": 10000,
+        "disk_type": "HDD"
+      },
+      "source": "https://billing.spartanhost.net/store/storage-kvm-vps-dallas",
+      "reviewed_on": "2026-12-07",
+      "level": "official_reference"
+    },
+    "spartanhost:official:00193f92618d352cc8b9ae2e": {
+      "name": "2560MB DALBKVM",
+      "fields": {
+        "cpu": 2,
+        "ram_mb": 2560,
+        "disk_gb": 38,
+        "traffic_gb": 3584,
+        "port_mbps": 10000,
+        "disk_type": "NVMe"
+      },
+      "source": "https://billing.spartanhost.net/store/ddos-protected-ssd-e5-kvm-vps-dallas",
+      "reviewed_on": "2026-12-07",
+      "level": "official_reference"
+    },
+    "spartanhost:official:02e87bc9f3629c4ee26d12b6": {
+      "name": "4096MB DALBKVM",
+      "fields": {
+        "cpu": 4,
+        "ram_mb": 4096,
+        "disk_gb": 60,
+        "traffic_gb": 5120,
+        "port_mbps": 10000,
+        "disk_type": "NVMe"
+      },
+      "source": "https://billing.spartanhost.net/store/ddos-protected-ssd-e5-kvm-vps-dallas",
+      "reviewed_on": "2026-12-07",
+      "level": "official_reference"
+    },
+    "spartanhost:official:08171523144091da319dae28": {
+      "name": "DAL",
+      "fields": {
+        "cpu": 5,
+        "ram_mb": 8192,
+        "disk_gb": 120,
+        "traffic_gb": 9216,
+        "port_mbps": 10000,
+        "disk_type": "NVMe"
+      },
+      "source": "https://billing.spartanhost.net/store/ddos-protected-ssd-e5-kvm-vps-dallas",
+      "reviewed_on": "2026-12-07",
+      "level": "official_reference"
+    },
+    "spartanhost:official:0a6a970c1762ae1a0eed8c90": {
+      "name": "ASH",
+      "fields": {
+        "cpu": 4,
+        "ram_mb": 6144,
+        "disk_gb": 150,
+        "traffic_gb": 7168,
+        "port_mbps": 10000,
+        "disk_type": "NVMe"
+      },
+      "source": "https://billing.spartanhost.net/store/ddos-protected-ssd-premium-kvm-vps-ashburn",
+      "reviewed_on": "2026-12-07",
+      "level": "official_reference"
+    },
+    "spartanhost:official:165b76071ab3f7aa6639ea06": {
+      "name": "DAL",
+      "fields": {
+        "cpu": 8,
+        "ram_mb": 23552,
+        "disk_gb": 345,
+        "traffic_gb": 24576,
+        "port_mbps": 10000,
+        "disk_type": "NVMe"
+      },
+      "source": "https://billing.spartanhost.net/store/ddos-protected-ssd-e5-kvm-vps-dallas",
+      "reviewed_on": "2026-12-07",
+      "level": "official_reference"
+    },
+    "spartanhost:official:18e36b8369715c30299ba7a6": {
+      "name": "1024MB DALBKVM",
+      "fields": {
+        "cpu": 2,
+        "ram_mb": 1024,
+        "disk_gb": 15,
+        "traffic_gb": 2048,
+        "port_mbps": 10000,
+        "disk_type": "NVMe"
+      },
+      "source": "https://billing.spartanhost.net/store/ddos-protected-ssd-e5-kvm-vps-dallas",
+      "reviewed_on": "2026-12-07",
+      "level": "official_reference"
+    },
+    "spartanhost:official:21780c4a8b32359e60ff7ba2": {
+      "name": "20480MB ASHKVM",
+      "fields": {
+        "cpu": 6,
+        "ram_mb": 20480,
+        "disk_gb": 500,
+        "traffic_gb": 21504,
+        "port_mbps": 10000,
+        "disk_type": "NVMe"
+      },
+      "source": "https://billing.spartanhost.net/store/ddos-protected-ssd-premium-kvm-vps-ashburn",
+      "reviewed_on": "2026-12-07",
+      "level": "official_reference"
+    },
+    "spartanhost:official:2190121561c8b6faa35a3488": {
+      "name": "2560MB DALKVM",
+      "fields": {
+        "cpu": 2,
+        "ram_mb": 2560,
+        "disk_gb": 62,
+        "traffic_gb": 3584,
+        "port_mbps": 10000,
+        "disk_type": "NVMe"
+      },
+      "source": "https://billing.spartanhost.net/store/dallas-premium-vps",
+      "reviewed_on": "2026-12-07",
+      "level": "official_reference"
+    },
+    "spartanhost:official:2428d79caa99118ba500d9c4": {
+      "name": "DAL",
+      "fields": {
+        "cpu": 7,
+        "ram_mb": 20480,
+        "disk_gb": 300,
+        "traffic_gb": 21504,
+        "port_mbps": 10000,
+        "disk_type": "NVMe"
+      },
+      "source": "https://billing.spartanhost.net/store/ddos-protected-ssd-e5-kvm-vps-dallas",
+      "reviewed_on": "2026-12-07",
+      "level": "official_reference"
+    },
+    "spartanhost:official:25ae8b271ca0bd883c52a972": {
+      "name": "15000GB KVM",
+      "fields": {
+        "cpu": 4,
+        "ram_mb": 4096,
+        "disk_gb": 15000,
+        "traffic_gb": 46080,
+        "port_mbps": 10000,
+        "disk_type": "HDD"
+      },
+      "source": "https://billing.spartanhost.net/store/storage-kvm-vps-dallas",
+      "reviewed_on": "2026-12-07",
+      "level": "official_reference"
+    },
+    "spartanhost:official:29b8ce63deb3f216bf3f024c": {
+      "name": "ASH",
+      "fields": {
+        "cpu": 6,
+        "ram_mb": 16384,
+        "disk_gb": 400,
+        "traffic_gb": 17408,
+        "port_mbps": 10000,
+        "disk_type": "NVMe"
+      },
+      "source": "https://billing.spartanhost.net/store/ddos-protected-ssd-premium-kvm-vps-ashburn",
+      "reviewed_on": "2026-12-07",
+      "level": "official_reference"
+    },
+    "spartanhost:official:2c7e1f12e1786153422ae00c": {
+      "name": "2560MB ASHKVM",
+      "fields": {
+        "cpu": 2,
+        "ram_mb": 2560,
+        "disk_gb": 62,
+        "traffic_gb": 3584,
+        "port_mbps": 10000,
+        "disk_type": "NVMe"
+      },
+      "source": "https://billing.spartanhost.net/store/ddos-protected-ssd-premium-kvm-vps-ashburn",
+      "reviewed_on": "2026-12-07",
+      "level": "official_reference"
+    },
+    "spartanhost:official:2e91e71cd040980b7b5bd8d0": {
+      "name": "3072MB DALBKVM",
+      "fields": {
+        "cpu": 3,
+        "ram_mb": 3072,
+        "disk_gb": 45,
+        "traffic_gb": 4096,
+        "port_mbps": 10000,
+        "disk_type": "NVMe"
+      },
+      "source": "https://billing.spartanhost.net/store/ddos-protected-ssd-e5-kvm-vps-dallas",
+      "reviewed_on": "2026-12-07",
+      "level": "official_reference"
+    },
+    "spartanhost:official:3177042b5debb313e6344bd6": {
+      "name": "2048MB DALBKVM",
+      "fields": {
+        "cpu": 2,
+        "ram_mb": 2048,
+        "disk_gb": 30,
+        "traffic_gb": 3072,
+        "port_mbps": 10000,
+        "disk_type": "NVMe"
+      },
+      "source": "https://billing.spartanhost.net/store/ddos-protected-ssd-e5-kvm-vps-dallas",
+      "reviewed_on": "2026-12-07",
+      "level": "official_reference"
+    },
+    "spartanhost:official:35e2f8324c4b5f43ce0b616f": {
+      "name": "DAL",
+      "fields": {
+        "cpu": 6,
+        "ram_mb": 16384,
+        "disk_gb": 240,
+        "traffic_gb": 17408,
+        "port_mbps": 10000,
+        "disk_type": "NVMe"
+      },
+      "source": "https://billing.spartanhost.net/store/ddos-protected-ssd-e5-kvm-vps-dallas",
+      "reviewed_on": "2026-12-07",
+      "level": "official_reference"
+    },
+    "spartanhost:official:3621d2bea5b55e7132edf952": {
+      "name": "DAL",
+      "fields": {
+        "cpu": 5,
+        "ram_mb": 10240,
+        "disk_gb": 150,
+        "traffic_gb": 11264,
+        "port_mbps": 10000,
+        "disk_type": "NVMe"
+      },
+      "source": "https://billing.spartanhost.net/store/ddos-protected-ssd-e5-kvm-vps-dallas",
+      "reviewed_on": "2026-12-07",
+      "level": "official_reference"
+    },
+    "spartanhost:official:36b613f7862b780d4a5858c8": {
+      "name": "8192MB SEAKVM AS9929-CMIN2",
+      "fields": {
+        "cpu": 5,
+        "ram_mb": 8192,
+        "disk_gb": 200,
+        "traffic_gb": 4096,
+        "disk_type": "NVMe"
+      },
+      "source": "https://billing.spartanhost.net/store/cmin2-premium-kvm-vps-seattle",
+      "reviewed_on": "2026-12-07",
+      "level": "official_reference"
+    },
+    "spartanhost:official:3afc5cd481976b1a34efd0d5": {
+      "name": "SEA",
+      "fields": {
+        "cpu": 8,
+        "ram_mb": 23552,
+        "disk_gb": 345,
+        "traffic_gb": 24576,
+        "port_mbps": 10000,
+        "disk_type": "NVMe"
+      },
+      "source": "https://billing.spartanhost.net/store/ddos-protected-ssd-e5-kvm-vps-seattle",
+      "reviewed_on": "2026-12-07",
+      "level": "official_reference"
+    },
+    "spartanhost:official:3ee27f622254d97ca9e9089c": {
+      "name": "2048MB DALKVM",
+      "fields": {
+        "cpu": 2,
+        "ram_mb": 2048,
+        "disk_gb": 50,
+        "traffic_gb": 3072,
+        "port_mbps": 10000,
+        "disk_type": "NVMe"
+      },
+      "source": "https://billing.spartanhost.net/store/dallas-premium-vps",
+      "reviewed_on": "2026-12-07",
+      "level": "official_reference"
+    },
+    "spartanhost:official:3f67b1152420fc25acb7383c": {
+      "name": "32768MB SEABKVM",
+      "fields": {
+        "cpu": 10,
+        "ram_mb": 32768,
+        "disk_gb": 480,
+        "traffic_gb": 33792,
+        "port_mbps": 10000,
+        "disk_type": "NVMe"
+      },
+      "source": "https://billing.spartanhost.net/store/ddos-protected-ssd-e5-kvm-vps-seattle",
+      "reviewed_on": "2026-12-07",
+      "level": "official_reference"
+    },
+    "spartanhost:official:40993cbccd94b782187dee6e": {
+      "name": "DAL",
+      "fields": {
+        "cpu": 5,
+        "ram_mb": 8192,
+        "disk_gb": 200,
+        "traffic_gb": 9216,
+        "port_mbps": 10000,
+        "disk_type": "NVMe"
+      },
+      "source": "https://billing.spartanhost.net/store/dallas-premium-vps",
+      "reviewed_on": "2026-12-07",
+      "level": "official_reference"
+    },
+    "spartanhost:official:4b69f8a01b8682090ac528c9": {
+      "name": "4096MB DALKVM",
+      "fields": {
+        "cpu": 4,
+        "ram_mb": 4096,
+        "disk_gb": 100,
+        "traffic_gb": 5120,
+        "port_mbps": 10000,
+        "disk_type": "NVMe"
+      },
+      "source": "https://billing.spartanhost.net/store/dallas-premium-vps",
+      "reviewed_on": "2026-12-07",
+      "level": "official_reference"
+    },
+    "spartanhost:official:6cb3fd01c60881424ebe1bd4": {
+      "name": "4096MB ASHKVM",
+      "fields": {
+        "cpu": 4,
+        "ram_mb": 4096,
+        "disk_gb": 100,
+        "traffic_gb": 5120,
+        "port_mbps": 10000,
+        "disk_type": "NVMe"
+      },
+      "source": "https://billing.spartanhost.net/store/ddos-protected-ssd-premium-kvm-vps-ashburn",
+      "reviewed_on": "2026-12-07",
+      "level": "official_reference"
+    },
+    "spartanhost:official:6f689d08c61c0ab72bb4db24": {
+      "name": "10240MB SEAKVM AS9929-CMIN2",
+      "fields": {
+        "cpu": 5,
+        "ram_mb": 10240,
+        "disk_gb": 250,
+        "traffic_gb": 5120,
+        "disk_type": "NVMe"
+      },
+      "source": "https://billing.spartanhost.net/store/cmin2-premium-kvm-vps-seattle",
+      "reviewed_on": "2026-12-07",
+      "level": "official_reference"
+    },
+    "spartanhost:official:7341d3d9f439b22b71573813": {
+      "name": "16384MB SEAKVM AS9929-CMIN2",
+      "fields": {
+        "cpu": 6,
+        "ram_mb": 16384,
+        "disk_gb": 400,
+        "traffic_gb": 8192,
+        "disk_type": "NVMe"
+      },
+      "source": "https://billing.spartanhost.net/store/cmin2-premium-kvm-vps-seattle",
+      "reviewed_on": "2026-12-07",
+      "level": "official_reference"
+    },
+    "spartanhost:official:7a64c0e73d523973988a9366": {
+      "name": "4096MB SEABKVM",
+      "fields": {
+        "cpu": 4,
+        "ram_mb": 4096,
+        "disk_gb": 60,
+        "traffic_gb": 5120,
+        "port_mbps": 10000,
+        "disk_type": "NVMe"
+      },
+      "source": "https://billing.spartanhost.net/store/ddos-protected-ssd-e5-kvm-vps-seattle",
+      "reviewed_on": "2026-12-07",
+      "level": "official_reference"
+    },
+    "spartanhost:official:7e400778989c3d28b280aaa6": {
+      "name": "1024MB ASHKVM",
+      "fields": {
+        "cpu": 1,
+        "ram_mb": 1024,
+        "disk_gb": 25,
+        "traffic_gb": 2048,
+        "port_mbps": 10000,
+        "disk_type": "NVMe"
+      },
+      "source": "https://billing.spartanhost.net/store/ddos-protected-ssd-premium-kvm-vps-ashburn",
+      "reviewed_on": "2026-12-07",
+      "level": "official_reference"
+    },
+    "spartanhost:official:851efa7a3985e9777230e995": {
+      "name": "ASH",
+      "fields": {
+        "cpu": 5,
+        "ram_mb": 10240,
+        "disk_gb": 250,
+        "traffic_gb": 11264,
+        "port_mbps": 10000,
+        "disk_type": "NVMe"
+      },
+      "source": "https://billing.spartanhost.net/store/ddos-protected-ssd-premium-kvm-vps-ashburn",
+      "reviewed_on": "2026-12-07",
+      "level": "official_reference"
+    },
+    "spartanhost:official:888e55468750470107a670e0": {
+      "name": "3072MB DALKVM",
+      "fields": {
+        "cpu": 3,
+        "ram_mb": 3072,
+        "disk_gb": 75,
+        "traffic_gb": 4096,
+        "port_mbps": 10000,
+        "disk_type": "NVMe"
+      },
+      "source": "https://billing.spartanhost.net/store/dallas-premium-vps",
+      "reviewed_on": "2026-12-07",
+      "level": "official_reference"
+    },
+    "spartanhost:official:8be145d57af09088bb2d31b8": {
+      "name": "3000GB KVM",
+      "fields": {
+        "cpu": 1,
+        "ram_mb": 1024,
+        "disk_gb": 3000,
+        "traffic_gb": 9216,
+        "port_mbps": 10000,
+        "disk_type": "HDD"
+      },
+      "source": "https://billing.spartanhost.net/store/storage-kvm-vps-dallas",
+      "reviewed_on": "2026-12-07",
+      "level": "official_reference"
+    },
+    "spartanhost:official:96db5e789a9d07f2bb7b0c14": {
+      "name": "32768MB DALBKVM",
+      "fields": {
+        "cpu": 10,
+        "ram_mb": 32768,
+        "disk_gb": 400,
+        "traffic_gb": 33792,
+        "port_mbps": 10000,
+        "disk_type": "NVMe"
+      },
+      "source": "https://billing.spartanhost.net/store/ddos-protected-ssd-e5-kvm-vps-dallas",
+      "reviewed_on": "2026-12-07",
+      "level": "official_reference"
+    },
+    "spartanhost:official:9ca5eac2fce2725d9e0a010f": {
+      "name": "5000GB KVM",
+      "fields": {
+        "cpu": 2,
+        "ram_mb": 2048,
+        "disk_gb": 5000,
+        "traffic_gb": 15360,
+        "port_mbps": 10000,
+        "disk_type": "HDD"
+      },
+      "source": "https://billing.spartanhost.net/store/storage-kvm-vps-dallas",
+      "reviewed_on": "2026-12-07",
+      "level": "official_reference"
+    },
+    "spartanhost:official:9cd1324af229af251dfe92b4": {
+      "name": "ASH",
+      "fields": {
+        "cpu": 5,
+        "ram_mb": 8192,
+        "disk_gb": 200,
+        "traffic_gb": 9216,
+        "port_mbps": 10000,
+        "disk_type": "NVMe"
+      },
+      "source": "https://billing.spartanhost.net/store/ddos-protected-ssd-premium-kvm-vps-ashburn",
+      "reviewed_on": "2026-12-07",
+      "level": "official_reference"
+    },
+    "spartanhost:official:a7da74e2db232e4c9c1ed270": {
+      "name": "1536MB DALBKVM",
+      "fields": {
+        "cpu": 2,
+        "ram_mb": 1536,
+        "disk_gb": 22,
+        "traffic_gb": 2560,
+        "port_mbps": 10000,
+        "disk_type": "NVMe"
+      },
+      "source": "https://billing.spartanhost.net/store/ddos-protected-ssd-e5-kvm-vps-dallas",
+      "reviewed_on": "2026-12-07",
+      "level": "official_reference"
+    },
+    "spartanhost:official:a8f2ae37500831ec7c7d4363": {
+      "name": "3072MB ASHKVM",
+      "fields": {
+        "cpu": 3,
+        "ram_mb": 3072,
+        "disk_gb": 75,
+        "traffic_gb": 4096,
+        "port_mbps": 10000,
+        "disk_type": "NVMe"
+      },
+      "source": "https://billing.spartanhost.net/store/ddos-protected-ssd-premium-kvm-vps-ashburn",
+      "reviewed_on": "2026-12-07",
+      "level": "official_reference"
+    },
+    "spartanhost:official:a9b23b037e295f2600ab12cb": {
+      "name": "1024MB DALKVM",
+      "fields": {
+        "cpu": 1,
+        "ram_mb": 1024,
+        "disk_gb": 25,
+        "traffic_gb": 2048,
+        "port_mbps": 10000,
+        "disk_type": "NVMe"
+      },
+      "source": "https://billing.spartanhost.net/store/dallas-premium-vps",
+      "reviewed_on": "2026-12-07",
+      "level": "official_reference"
+    },
+    "spartanhost:official:ab9734f8956f8c21a162b64b": {
+      "name": "DAL",
+      "fields": {
+        "cpu": 4,
+        "ram_mb": 6144,
+        "disk_gb": 150,
+        "traffic_gb": 7168,
+        "port_mbps": 10000,
+        "disk_type": "NVMe"
+      },
+      "source": "https://billing.spartanhost.net/store/dallas-premium-vps",
+      "reviewed_on": "2026-12-07",
+      "level": "official_reference"
+    },
+    "spartanhost:official:b7bffe49b6e992d038253d12": {
+      "name": "DAL",
+      "fields": {
+        "cpu": 4,
+        "ram_mb": 6144,
+        "disk_gb": 90,
+        "traffic_gb": 7168,
+        "port_mbps": 10000,
+        "disk_type": "NVMe"
+      },
+      "source": "https://billing.spartanhost.net/store/ddos-protected-ssd-e5-kvm-vps-dallas",
+      "reviewed_on": "2026-12-07",
+      "level": "official_reference"
+    },
+    "spartanhost:official:ca381c9cbb563cc55007050a": {
+      "name": "24576MB ASHKVM",
+      "fields": {
+        "cpu": 7,
+        "ram_mb": 24576,
+        "disk_gb": 600,
+        "traffic_gb": 25600,
+        "port_mbps": 10000,
+        "disk_type": "NVMe"
+      },
+      "source": "https://billing.spartanhost.net/store/ddos-protected-ssd-premium-kvm-vps-ashburn",
+      "reviewed_on": "2026-12-07",
+      "level": "official_reference"
+    },
+    "spartanhost:official:cf391f9b176068437016869b": {
+      "name": "SEA",
+      "fields": {
+        "cpu": 5,
+        "ram_mb": 10240,
+        "disk_gb": 150,
+        "traffic_gb": 11264,
+        "port_mbps": 10000,
+        "disk_type": "NVMe"
+      },
+      "source": "https://billing.spartanhost.net/store/ddos-protected-ssd-e5-kvm-vps-seattle",
+      "reviewed_on": "2026-12-07",
+      "level": "official_reference"
+    },
+    "spartanhost:official:db7f44e3970b75745f0381af": {
+      "name": "2048MB ASHKVM",
+      "fields": {
+        "cpu": 2,
+        "ram_mb": 2048,
+        "disk_gb": 50,
+        "traffic_gb": 3072,
+        "port_mbps": 10000,
+        "disk_type": "NVMe"
+      },
+      "source": "https://billing.spartanhost.net/store/ddos-protected-ssd-premium-kvm-vps-ashburn",
+      "reviewed_on": "2026-12-07",
+      "level": "official_reference"
+    },
+    "spartanhost:official:dcac18d4df453f72a7f3f023": {
+      "name": "SEA",
+      "fields": {
+        "cpu": 7,
+        "ram_mb": 20480,
+        "disk_gb": 300,
+        "traffic_gb": 21504,
+        "port_mbps": 10000,
+        "disk_type": "NVMe"
+      },
+      "source": "https://billing.spartanhost.net/store/ddos-protected-ssd-e5-kvm-vps-seattle",
+      "reviewed_on": "2026-12-07",
+      "level": "official_reference"
+    },
+    "spartanhost:official:dfd150672a262f748575341c": {
+      "name": "SEA",
+      "fields": {
+        "cpu": 6,
+        "ram_mb": 16384,
+        "disk_gb": 240,
+        "traffic_gb": 17408,
+        "port_mbps": 10000,
+        "disk_type": "NVMe"
+      },
+      "source": "https://billing.spartanhost.net/store/ddos-protected-ssd-e5-kvm-vps-seattle",
+      "reviewed_on": "2026-12-07",
+      "level": "official_reference"
+    },
+    "spartanhost:official:f055a47ad2822d18a90d5d21": {
+      "name": "6144MB SEAKVM AS9929-CMIN2",
+      "fields": {
+        "cpu": 4,
+        "ram_mb": 6144,
+        "disk_gb": 150,
+        "traffic_gb": 3072,
+        "disk_type": "NVMe"
+      },
+      "source": "https://billing.spartanhost.net/store/cmin2-premium-kvm-vps-seattle",
+      "reviewed_on": "2026-12-07",
+      "level": "official_reference"
+    },
+    "spartanhost:official:f9f6d7c91747d194f1b2195e": {
+      "name": "SEA",
+      "fields": {
+        "cpu": 4,
+        "ram_mb": 6144,
+        "disk_gb": 90,
+        "traffic_gb": 7168,
+        "port_mbps": 10000,
+        "disk_type": "NVMe"
+      },
+      "source": "https://billing.spartanhost.net/store/ddos-protected-ssd-e5-kvm-vps-seattle",
+      "reviewed_on": "2026-12-07",
+      "level": "official_reference"
+    },
+    "spartanhost:official:fe341f8d33e9469a645c7e28": {
+      "name": "2500GB KVM",
+      "fields": {
+        "cpu": 1,
+        "ram_mb": 1024,
+        "disk_gb": 2500,
+        "traffic_gb": 7680,
+        "port_mbps": 10000,
+        "disk_type": "HDD"
+      },
+      "source": "https://billing.spartanhost.net/store/storage-kvm-vps-dallas",
+      "reviewed_on": "2026-12-07",
+      "level": "official_reference"
+    },
+    "spartanhost:official:ff48f70c70c8c99de6fc7859": {
+      "name": "SEA",
+      "fields": {
+        "cpu": 5,
+        "ram_mb": 8192,
+        "disk_gb": 120,
+        "traffic_gb": 9216,
+        "port_mbps": 10000,
+        "disk_type": "NVMe"
+      },
+      "source": "https://billing.spartanhost.net/store/ddos-protected-ssd-e5-kvm-vps-seattle",
+      "reviewed_on": "2026-12-07",
+      "level": "official_reference"
     }
   }
 }
