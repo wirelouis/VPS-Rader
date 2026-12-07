@@ -114,7 +114,7 @@ def apply_rows(engine,c,rows,now):
 
 class SpaceVPS(Adapter):
     def __init__(self,e):
-        super().__init__(e,'spacevps',env_int('SPACEVPS_INTERVAL',300,120))
+        super().__init__(e,'spacevps',env_int('SPACEVPS_INTERVAL'))
         self.targets=[m for m in TARGETS if m in REGISTRY and m not in e.config.get('disabled_merchants',[])]
     def snapshot(self):
         valid=total=0;failures=0
