@@ -618,7 +618,7 @@ def product_specs(p, *, include_reference=True):
 try:BRAND_DOMAINS=json.loads((Path(__file__).resolve().parent/'data'/'brand-domains.json').read_text())
 except (ValueError,OSError):BRAND_DOMAINS={}
 def merchant_hosts(merchant):
-    return set(BRAND_DOMAINS.get(merchant,[]))|registry.hosts_for(merchant)
+    return registry.link_hosts_for(merchant)
 
 def clean_product_url(url,merchant):
     if not isinstance(url,str) or not url:return ''
