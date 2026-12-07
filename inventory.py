@@ -21,7 +21,7 @@ from registry import REGISTRY, hosts_for
 LOG = logging.getLogger('radar.inventory')
 UA = 'VPS-Radar/0.4 (self-hosted public stock monitor)'
 MAX_BODY = 24 * 1024 * 1024
-PRIORITY = {'ppflight': 400, 'vmrack': 400, 'stockping': 300, 'kunai': 200, 'whmcs': 100, 'official': 350, 'ovh': 400, 'custom': 340, 'detail': 360}
+PRIORITY = {'ppflight': 400, 'vmrack': 400, 'stockping': 300, 'kunai': 200, 'whmcs': 100, 'official': 150, 'ovh': 400, 'custom': 340, 'detail': 160}
 LABELS = {'ppflight': 'PPFlight 官方 API', 'vmrack': 'VMRack 官方定价页', 'stockping': 'StockPing', 'kunai': 'KunAI', 'whmcs': '商家商品页', 'official': '官方公开目录', 'ovh': 'OVH 官方 API', 'custom': '自定义公开接口', 'catalog': '商品发现', 'detail': '官方商品详情'}
 HOSTS = {'bwh': {'bandwagonhost.com', 'www.bandwagonhost.com'}, 'dmit': {'dmit.io', 'www.dmit.io'}, 'greencloud': {'greencloudvps.com', 'www.greencloudvps.com', 'greencloudvps.com'}}
 
@@ -164,7 +164,7 @@ class Engine:
         self.client = client or Client()
         self.ttl = core.TTL
         self.stop = threading.Event()
-        self.risky = {x.strip().lower() for x in os.getenv('CONFIRM_MERCHANTS', 'panstar').split(',') if x.strip()}
+        self.risky = {core.merchant(x) for x in os.getenv('CONFIRM_MERCHANTS', 'panstar').split(',') if x.strip()}
         self.confirm_gap = env_int('CONFIRM_GAP', 20, 3)
         self.cooldown = env_int('RESTOCK_COOLDOWN', 20, 0)
         self.config = self.read_config()
@@ -204,6 +204,7 @@ class Engine:
         obj = json.loads(p.read_text())
         if not isinstance(obj, dict) or not isinstance(obj.get('bindings', {}), dict) or not isinstance(obj.get('custom_json',[]),list) or not isinstance(obj.get('disabled_merchants',[]),list):
             raise ValueError('invalid monitor config')
+        obj['disabled_merchants']=[self.core.merchant(x) for x in obj.get('disabled_merchants',[])]
         return obj
 
     def init(self):
@@ -241,6 +242,25 @@ class Engine:
                 c.execute("UPDATE products SET status='unknown', observed=0")
                 c.execute("DELETE FROM outbox WHERE sent=0")
                 c.execute("INSERT INTO meta VALUES('inventory_v2','1')")
+            # Preserve IDs/deep links/subscriptions from v0.5; normalize the merchant
+            # and the aggregate lookup prefix, rather than rewriting archived IDs.
+            self.migrate_merchant_aliases(c)
+
+    def migrate_merchant_aliases(self,c):
+        for r in c.execute('SELECT id,payload FROM products').fetchall():
+            payload=json.loads(r['payload']);old=payload.get('merchant','');new=self.core.merchant(old)
+            if old==new:continue
+            payload['merchant']=new
+            c.execute('UPDATE products SET payload=? WHERE id=?',(json.dumps(payload,ensure_ascii=False),r['id']))
+        for r in c.execute("SELECT * FROM source_ids WHERE source IN ('stockping','kunai')").fetchall():
+            prefix,sep,tail=r['upstream'].partition(':');new=self.core.merchant(prefix)
+            if not sep or new==prefix:continue
+            key=new+':'+tail
+            target=c.execute('SELECT product FROM source_ids WHERE source=? AND upstream=?',(r['source'],key)).fetchone()
+            if target and target['product']!=r['product']:
+                LOG.warning('Alias mapping conflict for %s; retained existing IDs',key);continue
+            c.execute('INSERT OR IGNORE INTO source_ids VALUES(?,?,?)',(r['source'],key,r['product']))
+            c.execute('DELETE FROM source_ids WHERE source=? AND upstream=?',(r['source'],r['upstream']))
 
     def health(self, name, status, detail='', now=None):
         now = int(time.time()) if now is None else now
@@ -283,6 +303,15 @@ class Engine:
                 if old['merchant'] != row['merchant'] or (old_pid and row.get('pid') and old_pid != row['pid']):
                     raise ValueError('upstream identity conflict; review binding')
             return mapped[0]
+        # The two public aggregates returned the same 1,784 IDs/names in the
+        # 2026-12-07 contract probe. Do not merge on a similar name alone.
+        if source in ('stockping','kunai'):
+            other='kunai' if source=='stockping' else 'stockping'
+            linked=c.execute('SELECT p.id,p.payload FROM source_ids s JOIN products p ON p.id=s.product WHERE s.source=? AND s.upstream=?',(other,upstream)).fetchone()
+            if linked:
+                old=json.loads(linked['payload'])
+                if old['merchant']==row['merchant'] and (old.get('pid') and old.get('pid')==row.get('pid') or (not old.get('pid') and not row.get('pid') and old.get('name','').strip().casefold()==row.get('name','').strip().casefold())):
+                    return linked['id']
         return row['id']
 
     def ingest(self, c, source, row, upstream, state, observed, now, ttl=None, notify=True, record_quote=False):
@@ -304,6 +333,8 @@ class Engine:
                     payload[k] = v
             if row.get('url') and not payload.get('url'):
                 payload['url'] = row['url']
+            if source in ('stockping','kunai') and row.get('upstream_delay_s') is not None:
+                payload['upstream_delay_s']=row['upstream_delay_s']
         else:
             payload = row
         payload.pop('status', None)
@@ -346,7 +377,10 @@ class Engine:
             last_alert = c.execute("SELECT MAX(ts) FROM events WHERE product=? AND kind='restock' AND id<>?", (key, eid)).fetchone()[0]
             if last_alert is not None and observed-last_alert < self.cooldown:
                 return True
-            msg = '\n'.join(x for x in ['补货提醒', payload['merchant']+' · '+payload['name'], ('参考价：'+payload['price']) if payload.get('price') else '', payload.get('specs',''), payload.get('traffic',''), '库存来源：'+LABELS.get(source,source)+'（以商家结算页为准）'] if x)
+            quote=features.current_quote(c,key,now,source)
+            price_line=('报价：'+quote['price']+' · '+LABELS.get(quote['source'],quote['source'])) if quote else ('历史参考价：'+payload['price']) if payload.get('price') else ''
+            delay=payload.get('upstream_delay_s') if source in ('stockping','kunai') else None
+            msg = '\n'.join(x for x in ['补货提醒', REGISTRY.get(payload['merchant'],{}).get('name',payload['merchant'])+' · '+payload['name'], price_line, payload.get('region',''), payload.get('specs',''), payload.get('traffic',''), '库存来源：'+LABELS.get(source,source)+'（以商家结算页为准）', f'上游声明缓存约 {delay} 秒' if delay else ''] if x)
             for chat in features.eligible_chats(c,payload,now,source):
                 c.execute('INSERT OR IGNORE INTO outbox(event,chat,message,url) VALUES(?,?,?,?)', (eid,chat,msg,payload.get('url','')))
         return True
@@ -469,6 +503,7 @@ class Aggregate(Adapter):
         super().__init__(engine,name,interval)
         self.base=base.rstrip('/')
         self.merchants={}
+        self.merchant_delay={}
         self.merchant_received=0
         self.lock=threading.Lock()
         self.ready=threading.Event()
@@ -479,7 +514,7 @@ class Aggregate(Adapter):
         if not rows:
             raise ValueError('empty merchants response')
         check_complete(raw,rows)
-        result={}
+        result={};delays={}
         for r in rows:
             m=self.e.core.merchant(pick(r,'slug','merchant','merchant_id','id','name'))
             if not m:
@@ -492,10 +527,12 @@ class Aggregate(Adapter):
                 ts=stamp(r,'last_checked_at','lastCheckedAt','last_fetch_at','lastFetchAt','last_scrape_at','lastScrapeAt','last_checked','lastChecked','last_poll_at','lastPollAt')
             # Require explicit freshness (not a catalog's generic updated_at).
             result[m]=(online,offline,ts)
+            delay=r.get('source_delay_s');delays[m]=int(delay) if isinstance(delay,(int,float)) and not isinstance(delay,bool) and 0<=delay<=86400 else None
         if not result:
             raise ValueError('no merchant identities recognized')
         with self.lock:
             self.merchants=result
+            self.merchant_delay=delays
             self.merchant_received=now
         for m,(_,offline,_) in result.items():
             if offline:
@@ -507,6 +544,7 @@ class Aggregate(Adapter):
         if not item:
             return None
         item['source']=self.base+'/products'
+        with self.lock:item['upstream_delay_s']=self.merchant_delay.get(item['merchant'])
         item['note']='第三方库存档案；实际库存以商家结算页为准。'
         upstream=self.e.core.scalar(pick(r,'id','key','product_id','productId','pid'))
         if not upstream:
@@ -532,7 +570,7 @@ class Aggregate(Adapter):
             health_received=self.merchant_received
         if offline or not fresh(health_received,now,self.ttl) or (merchant_ts is not None and not fresh(merchant_ts,now,self.ttl)):
             return None
-        ts=stamp(r,'observed_at','observedAt','checked_at','checkedAt','last_checked_at','lastCheckedAt','last_success','lastSuccess','stock_updated_at','stockUpdatedAt','stock_checked_at','stockCheckedAt','last_seen_at','lastSeenAt')
+        ts=stamp(r,'observed_at','observedAt','checked_at','checkedAt','last_checked_at','lastCheckedAt','last_checked','lastChecked','last_success','lastSuccess','stock_updated_at','stockUpdatedAt','stock_checked_at','stockCheckedAt','last_seen_at','lastSeenAt')
         if event:
             ts=stamp(r,'ts','timestamp','created_at','createdAt','occurred_at','occurredAt','event_time','time') or ts
             # An explicitly fresh event still needs a recently healthy merchant.
@@ -552,6 +590,7 @@ class Aggregate(Adapter):
         now=int(time.time())
         rows=payload_rows(raw,('products','data','items','results'))
         check_complete(raw,rows)
+        if isinstance(raw,dict) and isinstance(raw.get('count'),int) and raw['count']!=len(rows):raise ValueError('product snapshot count mismatch')
         good=[]
         for r in rows:
             n=self.normalize(r)
@@ -596,6 +635,7 @@ class Aggregate(Adapter):
             product['merchant']=pick(event,'merchant','merchant_id','merchantId','provider','vendor')
         # Resolve event-only IDs through a previously mapped snapshot; do not invent names.
         n=self.normalize(product)
+        event_has_quote=bool(n and n[0].get('price'))
         if not n:
             m=self.e.core.merchant(pick(product,'merchant','merchant_id','merchantId','provider','vendor','store'))
             rid=self.e.core.scalar(pick(product,'id','key','product_id','productId','pid'))
@@ -616,7 +656,7 @@ class Aggregate(Adapter):
         digest=hashlib.sha256(f'{upstream}|{state}|{ts}'.encode()).hexdigest()
         if c.execute('INSERT OR IGNORE INTO seen_events VALUES(?,?,?)',(self.name,digest,now)).rowcount==0:
             return True
-        self.e.ingest(c,self.name,item,upstream,state,ts,now,ttl=self.ttl,notify=notify)
+        self.e.ingest(c,self.name,item,upstream,state,ts,now,ttl=self.ttl,notify=notify,record_quote=event_has_quote)
         return True
 
     def poll_events(self, wait=0):

@@ -4,7 +4,7 @@ from decimal import Decimal,InvalidOperation
 from registry import REGISTRY
 
 RULE_KEYS={'merchant','keyword','region','kind','route','currency','cycle','max_price'}
-CYCLES={'month':'month','monthly':'month','mo':'month','月':'month','月付':'month','每月':'month','quarter':'quarter','quarterly':'quarter','季':'quarter','季付':'quarter','year':'year','yearly':'year','annual':'year','annually':'year','yr':'year','年':'year','年付':'year','每年':'year','半年':'halfyear','半年付':'halfyear','halfyear':'halfyear'}
+CYCLES={'month':'month','monthly':'month','mo':'month','月':'month','月付':'month','每月':'month','quarter':'quarter','quarterly':'quarter','季':'quarter','季付':'quarter','year':'year','yearly':'year','annual':'year','annually':'year','yr':'year','年':'year','年付':'year','每年':'year','半年':'halfyear','半年付':'halfyear','halfyear':'halfyear','semiannual':'halfyear','semiannually':'halfyear'}
 CURRENCIES={'$':'USD','US$':'USD','USD':'USD','CNY':'CNY','RMB':'CNY','¥':'CNY','￥':'CNY','元':'CNY','EUR':'EUR','€':'EUR','GBP':'GBP','£':'GBP','HKD':'HKD','JPY':'JPY','TWD':'TWD','CAD':'CAD','AUD':'AUD','SGD':'SGD'}
 # Bare symbols are interpreted as conventional catalogue display units; explicit currencies win.
 # Avoid matching approximate, discounted, multi-price, or multiple-billing-period text.
@@ -61,7 +61,9 @@ def attach_quotes(c,rows,now,ttl=900):
         quotes=all_quotes.get(p['id'],[]);p['quotes']=quotes
         fresh=[q for q in quotes if now-ttl<=q['last_seen']<=now+5]
         # Use recent quote from winning stock source if available; otherwise label observed quote source.
-        q=next((q for q in fresh if q['source']==p.get('inventory_source')),fresh[0] if fresh else None)
+        q=next((q for q in fresh if q['source']==p.get('inventory_source') and price_fields(q['price'])),None)
+        if q is None:q=next((q for q in fresh if q['source']!='catalog' and price_fields(q['price'])),None)
+        if q is None:q=fresh[0] if fresh else None
         p['quote']=q or None
         p['price_filter']=price_fields(q['price']) if q else {}
         p['reference_price_filter']=price_fields(p.get('price'))
@@ -117,10 +119,17 @@ def match(rule,p):
         if 'max_price' in rule and price['amount']>rule['max_price']:return False
     return True
 
+def current_quote(c,key,now,source=None):
+    # Same canonical product only, observed within 15 minutes. A direct inventory
+    # API can omit price (PPFlight); a recent labelled aggregate quote is usable.
+    # Directory-only quotes are excluded from alert matching.
+    rows=c.execute("SELECT * FROM quotes WHERE product=? AND source NOT IN ('catalog') AND last_seen>=? AND last_seen<=? ORDER BY (source=?) DESC,last_seen DESC,source",(key,now-900,now+5,source or '')).fetchall()
+    return next((r for r in rows if price_fields(r['price'])),None)
+
 def eligible_chats(c,p,now,source=None):
     chats={r['chat'] for r in c.execute('SELECT chat FROM subs WHERE product=?',(p['id'],))}
     # Conditions are only checked against actual recently observed quotes, not historic reference prices.
-    p=dict(p);q=c.execute('SELECT * FROM quotes WHERE product=? AND source=? AND last_seen>=? AND last_seen<=?',(p['id'],source,now-900,now+5)).fetchone() if source else None
+    p=dict(p);q=current_quote(c,p['id'],now,source) if source in ('ppflight','ovh','vmrack','official','detail','whmcs') else c.execute('SELECT * FROM quotes WHERE product=? AND source=? AND last_seen>=? AND last_seen<=?',(p['id'],source,now-900,now+5)).fetchone() if source else None
     p['price_filter']=price_fields(q['price']) if q else {}
     for r in c.execute('SELECT chat,filters FROM rules'):
         try:

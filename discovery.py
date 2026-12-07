@@ -233,9 +233,9 @@ class OVH(Adapter):
     def snapshot(self):
         _,headers,catalog=self.e.client.json(self.base+'/order/catalog/public/vps?ovhSubsidiary='+self.subsidiary)
         if not isinstance(catalog,dict) or not isinstance(catalog.get('plans'),list):raise ValueError('invalid OVH catalog')
-        plans={p['planCode']:p for p in catalog['plans'] if isinstance(p,dict) and isinstance(p.get('planCode'),str) and p['planCode'].startswith('vps-')}
+        plans={p['planCode']:p for p in catalog['plans'] if isinstance(p,dict) and isinstance(p.get('planCode'),str) and re.fullmatch(r'vps-\d{4}-model\d+(?:\.LZ)?',p['planCode'])}
         if not plans or len(plans)>100:raise ValueError('unexpected OVH VPS plan count')
-        now=int(time.time());ttl=max(self.e.ttl,self.interval*2);count=0;total=0
+        now=int(time.time());requested=now;ttl=max(self.e.ttl,self.interval*2);count=0;total=0;all_seen=set()
         for i in range(0,len(plans),20):
             if i and self.e.stop.wait(2):break
             codes=list(plans)[i:i+20];q=urllib.parse.urlencode({'ovhSubsidiary':self.subsidiary,'planCodes':','.join(codes)})
@@ -250,7 +250,7 @@ class OVH(Adapter):
                     region=dc.get('datacenter');dc_code=dc.get('code') or region
                     if not isinstance(region,str) or not isinstance(dc_code,str) or not region:continue
                     for osname in ('linux','windows'):
-                        status=dc.get(osname+'Status');st={'available':'in','unavailable':'out','outOfStock':'out','soldOut':'out','out_of_stock':'out','sold_out':'out'}.get(status,'unknown')
+                        status=dc.get(osname+'Status');st={'available':'in','unavailable':'out','outOfStock':'out','out-of-stock':'out','soldOut':'out','out_of_stock':'out','sold_out':'out'}.get(status,'unknown')
                         # Include remote storage variant; never merge Linux, Windows or regions.
                         uid='|'.join((self.subsidiary,code,dc_code,region,osname,str(dc.get('remoteStorage',''))));key='ovh:official:'+digest(uid)
                         if key in seen:raise ValueError('duplicate OVH plan/location/OS variant')
@@ -261,6 +261,9 @@ class OVH(Adapter):
                 for item,uid,st in items:
                     total+=1;count+=int(st!='unknown' and ts is not None)
                     self.e.ingest(c,self.name,item,uid,st if ts is not None else 'unknown',ts,now,ttl=ttl,record_quote=True)
+                    all_seen.add(self.e.identity(c,self.name,item,uid))
+        if not self.e.stop.is_set():
+            with self.e.core.db() as c:self.e.reconcile_snapshot(c,self.name,all_seen,requested)
         if not count:raise ValueError(f'{total} OVH variants imported, no recognized fresh stock')
         return f'{count}/{total} 型号 × 机房 × 系统组合具备有效库存（法国站）'
 

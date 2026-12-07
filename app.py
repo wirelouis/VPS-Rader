@@ -13,7 +13,7 @@ TTL=max(INTERVAL*3,int(os.getenv('OBSERVATION_TTL','120')))
 TOKEN=os.getenv('TG_BOT_TOKEN','').strip(); BOT=os.getenv('TG_BOT_USERNAME','').lstrip('@')
 PORT=int(os.getenv('PORT','8080'))
 ENGINE=None
-ALIASES={'bandwagonhost':'bwh','bandwagon':'bwh','搬瓦工':'bwh','bwg':'bwh','ppf':'ppflight','v.ps':'vps','绿云':'greencloud','greencloudvps':'greencloud','咸鱼云':'saltyfish','saltyfish':'saltyfish','vmrack':'vmrack','ppflight':'ppflight','vps.taxi':'vps.taxi','vpstaxi':'vps.taxi','qqpw':'qq.pw','sa.net':'sa.net','sanet':'sa.net','blossomhost':'blossom host','bugnet':'bug net','pittqiao':'pqs','akilecloud':'akile','nosla cloud':'nosla','spartan host':'spartanhost','ovhcloud':'ovh','zgo cloud':'zgovps','zgo':'zgovps'}
+ALIASES={'bandwagonhost':'bwh','bandwagon':'bwh','搬瓦工':'bwh','bwg':'bwh','ppf':'ppflight','v.ps':'vps','绿云':'greencloud','greencloudvps':'greencloud','咸鱼云':'saltyfish','saltyfish':'saltyfish','vmrack':'vmrack','ppflight':'ppflight','vps.taxi':'vps.taxi','vpstaxi':'vps.taxi','qqpw':'qq.pw','sa.net':'sa.net','sanet':'sa.net','blossomhost':'blossom host','bugnet':'bug net','pittqiao':'pqs','akilecloud':'akile','nosla cloud':'nosla','spartan host':'spartanhost','ovhcloud':'ovh','zgo cloud':'zgovps','zgo':'zgovps','akko':'akkocloud','blossom':'blossom host','bugpw':'bug net','clouds666':'666clouds','flawless':'flawlessnode','highend':'highendnetwork','novix':'novixlink','salty':'saltyfish','zoro':'zorocloud'}
 
 @contextmanager
 def db():
@@ -79,6 +79,40 @@ def clean_url(s):
   return urllib.parse.urlunsplit((u.scheme,u.netloc,u.path,urllib.parse.urlencode(q),''))
  except ValueError:return ''
 
+def aggregate_price(r):
+ p=r.get('price')
+ if isinstance(p,dict):
+  amount=p.get('amount');currency=scalar(p.get('currency')).upper();cycle=features.CYCLES.get(scalar(p.get('cycle')).lower())
+  if isinstance(amount,bool) or not isinstance(amount,(int,float)) or currency not in features.CURRENCIES.values() or not cycle:return ''
+  try:
+   from decimal import Decimal
+   value=Decimal(str(amount))
+   if not value.is_finite() or value<0 or value>10000000:return ''
+   candidate=currency+' '+format(value,'f')+' '+cycle
+   return candidate if features.price_fields(candidate) else ''
+  except (ValueError,ArithmeticError):return ''
+ return scalar(pick(r,'price_text','priceText','price_display','price'))
+
+# Location hints are search aids, not a claim that the selected datacenter is available.
+REGION_HINTS=(('US-LAX',r'洛杉矶|洛杉磯|los[ -]angeles|\blax\b'),('US-SJC',r'圣何塞|聖荷西|san[ -]jose|\bsjc\b'),('US-SEA',r'西雅图|西雅圖|seattle|\bsea\b'),('US-NYC',r'纽约|紐約|new[ -]york|\bnyc\b'),('HK',r'香港|hong[ -]kong|\bhkg?\b'),('JP',r'日本|东京|東京|大阪|japan|tokyo|osaka|\b(?:jp|nrt|tyo|kix)\b'),('SG',r'新加坡|singapore|\b(?:sg|sin|sgp)\b'),('TW',r'台湾|臺灣|台灣|taiwan|\b(?:tw|tpe)\b'),('KR',r'韩国|韓國|首尔|首爾|seoul|korea|\b(?:kr|icn)\b'),('DE',r'德国|德國|germany|frankfurt|\b(?:de|fra)\b'),('UK',r'英国|英國|伦敦|倫敦|london|\b(?:uk|gb|lon)\b'),('AU',r'澳大利亚|澳大利亞|澳洲|悉尼|australia|sydney|\b(?:au|syd)\b'),('NL',r'荷兰|荷蘭|netherlands|amsterdam|\b(?:nl|ams)\b'),('US',r'美国|美國|united states|\busa?\b'))
+
+def region_hint(name,line):
+ hay=(name+' '+line).replace('_',' ')
+ hits=[code for code,pat in REGION_HINTS if re.search(pat,hay,re.I)]
+ if any(x.startswith('US-') for x in hits):hits=[x for x in hits if x!='US']
+ return hits[0] if len(hits)==1 else ''
+
+def aggregate_spec(r):
+ spec=r.get('spec');spec=spec if isinstance(spec,dict) else {}
+ text=scalar(pick(r,'spec_text','specs','description'))
+ traffic=scalar(pick(r,'traffic','transfer','bandwidth'))
+ if not traffic:
+  gb=spec.get('traffic_gb');port=spec.get('port_mbps')
+  transfer='不限流量' if spec.get('traffic_unlimited') is True else (str(gb)+' GB/月' if isinstance(gb,(int,float)) and not isinstance(gb,bool) and gb>0 else '')
+  bandwidth=str(port)+' Mbps' if isinstance(port,(int,float)) and not isinstance(port,bool) and port>0 else ''
+  traffic=' · '.join(x for x in (bandwidth,transfer) if x)
+ return text,traffic
+
 def normalize(r):
  m=merchant(pick(r,'merchant','merchant_id','merchantId','provider','vendor','store'))
  rid=scalar(pick(r,'id','key','product_id','productId','pid'))
@@ -90,10 +124,12 @@ def normalize(r):
  if pid and not pid.isdigit():pid=''
  key=f'{m}:{pid}' if pid else f'{m}:upstream:{rid}'
  url=clean_url(pick(r,'url','order_url','orderUrl','purchase_url','buy_url','link','direct_url'))
- price=scalar(pick(r,'price_text','priceText','price_display','price'))
- if isinstance(r.get('price'),(int,float)):
+ price=aggregate_price(r)
+ if isinstance(r.get('price'),(int,float)) and not isinstance(r.get('price'),bool):
   price=' '.join(x for x in (scalar(r.get('currency')),str(r['price']),scalar(pick(r,'billing_cycle','cycle','period'))) if x)
- return dict(id=key,merchant=m,name=name,pid=pid,kind='unclassified',region=scalar(pick(r,'region','location','city')),price=price,specs=scalar(pick(r,'specs','description')),traffic=scalar(pick(r,'traffic','transfer','bandwidth')),route=scalar(pick(r,'route','network','line','routing')),url=url,source=API+'/products',status=state(r),note='StockPing observation; checkout remains authoritative.')
+ line=scalar(r.get('line'));region=scalar(pick(r,'region','location','city'));hint=region_hint(name,line) if not region else ''
+ specs,traffic=aggregate_spec(r)
+ return dict(id=key,merchant=m,name=name,pid=pid,kind='unclassified',region=region or hint,region_inferred=bool(hint),price=price,specs=specs,traffic=traffic,route=scalar(pick(r,'route','network','routing')) or (line if not line.isdigit() else ''),url=url,source=API+'/products',status=state(r),note='StockPing observation; checkout remains authoritative.')
 
 def extract(payload):
  # Accept arrays, common wrappers and keyed product dictionaries. Unknown schema fails closed.

@@ -41,7 +41,7 @@ docker compose logs -f radar
 
 `/watch merchant=dmit keyword=MALIBU|CORONA`：同一条件内 `|` 表示 OR；不同字段之间 AND。
 
-`/watch merchant=ppflight currency=USD cycle=year max_price=50`：只匹配当前获胜库存来源的近期可解析报价；参考价、未知价格和不同币种/账期均不匹配。不换算货币。
+`/watch merchant=ppflight currency=USD cycle=year max_price=50`：优先匹配当前库存来源的近期可解析报价；官方接口不含价格时，可使用同一商品 ID 的其他近期有效来源报价（通知注明来源）。参考价、目录报价、未知价格和不同币种/账期不参与通知价格匹配。不换算货币。
 
 支持 `merchant`、`keyword`、`region`、`kind`、`route`、`currency`、`cycle`、`max_price`；含空格的值使用引号。`/rules` 查看并点击取消，`/unwatch 编号` 删除，`/subscriptions` 管理单品订阅，`/stop` 清空所有订阅。默认零订阅，单品与条件订阅命中同一事件只发一次。通知有效期默认 120 秒，发送前重新检查订阅、库存和报价。Telegram 429 尊重退避，永久错误停止重试，网页显示队列聚合计数，不暴露 chat ID。
 
@@ -110,3 +110,7 @@ sh tools/probe-sources.sh
 - Panstar 抖动排查：<https://www.nodeseek.com/post-1102224-1>
 
 未复制第三方完整目录、未绕过访问限制。进一步对外发布需确认第三方数据再发布许可、真实接口契约、实际购买链接和运行稳定性。P4 首要验收目标是获得真实来源样本、明确库存信号及独立覆盖；尚未通过该门槛。
+
+### P6 联网合同修复
+
+2026-12-07 GitHub 公网探针实际返回 39 家、1,784 个聚合商品，StockPing 与 KunAI 的商品 ID、商家和名称完全一致。修复九个商家别名，使用结构化 `price.amount/currency/cycle`、`spec_text` 和 `last_checked`；仅同一来源 ID 与商家/名称相符时共用商品。旧数据库保留商品主键和订阅。OVH 法国站只请求实际型号代码（含 Local Zone），不把价格折扣、附加项当成商品。地域推断仅为检索提示，带有 `region_inferred` 标记；上游声明延迟不等于秒级库存。详细的正式回归结果以 GitHub Actions 为准。
