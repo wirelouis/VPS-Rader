@@ -564,6 +564,17 @@ def product_specs(p, *, include_reference=True):
         match=re.search(r'(?<![\w.])([0-9]+(?:\.[0-9]+)?)\s*(T|TB|G|GB)\s*$',clean(p.get('name')),re.I)
         if match:
             result['traffic_gb']=num(float(match.group(1))*(1024 if match.group(2).upper().startswith('T') else 1),1024**4)
+    # These named product families explicitly advertise Unlimited transfer.
+    # Do not interpret a generic Unlimited label for arbitrary merchants.
+    name=clean(p.get('name'))
+    explicit_unlimited=(p.get('merchant')=='backwaves' and re.fullmatch(r'(?:HKG|LAX|SG)\s*\|\s*(?:BGP|SIN)\s*\|\s*(?:Global|9929) Unlimited',name,re.I)) or (p.get('merchant')=='radonet' and name.casefold()=='ucom unlimited')
+    if explicit_unlimited and not result['traffic_gb'] and not typed.get('traffic_gb'):
+        # A conflict can produce a null display: only accept a pure port
+        # specification and no explicit transfer quota in the raw text.
+        raw_traffic=clean(p.get('traffic'))
+        raw_specs=clean(p.get('specs'))
+        if BW.fullmatch(raw_traffic) and not any(pattern.search(raw_specs) for pattern in (TRAFFIC,TRAFFIC_FIRST,AFTER_AT)):
+            result['traffic_unlimited']=True
     return result
 
 try:BRAND_DOMAINS=json.loads((Path(__file__).resolve().parent/'data'/'brand-domains.json').read_text())
