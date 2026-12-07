@@ -1,0 +1,23 @@
+name: Catalogue metadata evidence
+on:
+  workflow_dispatch:
+  push:
+    branches: [public-bot-catalog]
+    paths: ['catalog_display.py','network_profiles.py','tools/audit-catalog-live.py','.github/workflows/catalog-audit.yml']
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: |
+          git show 7b0fb66ab1547726b42f74c64346009255ec50e7:catalog_display.py > /tmp/baseline_display.py
+          python tools/audit-catalog-live.py /tmp/baseline_display.py

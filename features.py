@@ -5,7 +5,8 @@ import catalog_display
 from decimal import Decimal,InvalidOperation
 from registry import REGISTRY, RETIRED
 
-RULE_KEYS={'merchant','keyword','region','kind','route','currency','cycle','max_price'}
+RESOURCE_KEYS={'min_cpu','min_ram','min_disk','min_traffic','min_bandwidth'}
+RULE_KEYS={'merchant','keyword','keyword_all','region','kind','route','currency','cycle','max_price'}|RESOURCE_KEYS
 CYCLES={'month':'month','monthly':'month','mo':'month','月':'month','月付':'month','每月':'month','quarter':'quarter','quarterly':'quarter','季':'quarter','季付':'quarter','year':'year','yearly':'year','annual':'year','annually':'year','yr':'year','年':'year','年付':'year','每年':'year','半年':'halfyear','半年付':'halfyear','halfyear':'halfyear','semiannual':'halfyear','semiannually':'halfyear'}
 CURRENCIES={'$':'USD','US$':'USD','USD':'USD','CNY':'CNY','RMB':'CNY','¥':'CNY','￥':'CNY','元':'CNY','EUR':'EUR','€':'EUR','GBP':'GBP','£':'GBP','HKD':'HKD','JPY':'JPY','TWD':'TWD','CAD':'CAD','AUD':'AUD','SGD':'SGD'}
 # Bare symbols are interpreted as conventional catalogue display units; explicit currencies win.
@@ -74,7 +75,7 @@ def attach_quotes(c,rows,now,ttl=900):
 
 def parse_rule(text,canonical=lambda x:x.lower()):
     parts=shlex.split(text)
-    if not parts or len(parts)>8:raise ValueError('至少填写一个条件，最多 8 项。')
+    if not parts or len(parts)>len(RULE_KEYS):raise ValueError('请填写有效订阅条件。')
     obj={}
     for part in parts:
         k,sep,v=part.partition('=');k=k.lower();v=v.strip()
@@ -83,7 +84,7 @@ def parse_rule(text,canonical=lambda x:x.lower()):
             vals=sorted(set(canonical(x.strip()) for x in v.split('|') if x.strip()))
             if not vals or any(x not in REGISTRY for x in vals):raise ValueError('商家未收录；请使用 /merchants 查看商家标识。')
             obj[k]=vals
-        elif k in ('keyword','region','route'):
+        elif k in ('keyword','keyword_all','region','route'):
             vals=sorted(set(x.strip().casefold() for x in v.split('|') if x.strip()))
             if not vals or len(vals)>10:raise ValueError('每项最多 10 个候选值。')
             obj[k]=vals
@@ -98,6 +99,11 @@ def parse_rule(text,canonical=lambda x:x.lower()):
         elif k=='cycle':
             if v.lower() not in CYCLES:raise ValueError('账期使用 month、quarter、year 或 halfyear。')
             obj[k]=CYCLES[v.lower()]
+        elif k in RESOURCE_KEYS:
+            try:n=Decimal(v)
+            except InvalidOperation:raise ValueError('配置下限必须为数字。') from None
+            if not n.is_finite() or n<=0 or n>100000000:raise ValueError('配置下限超出范围。')
+            obj[k]=float(n)
         elif k=='max_price':
             try:n=Decimal(v)
             except InvalidOperation:raise ValueError('价格必须为数字。') from None
@@ -116,8 +122,16 @@ def match(rule,p):
     for k in ('merchant','kind'):
         if k in rule and p.get(k) not in rule[k]:return False
     searchable=' '.join(str(p.get(x,'') or '') for x in ('name','id','merchant','region','specs','traffic','route')).casefold()
-    for k,hay in (('keyword',searchable),('route',catalog_display.route_search(p))):
-        if k in rule and not any(term in hay for term in rule[k]):return False
+    if 'keyword' in rule and not any(term in searchable for term in rule['keyword']):return False
+    if 'keyword_all' in rule and not all(term in searchable for term in rule['keyword_all']):return False
+    if 'route' in rule and not any(catalog_display.route_match(term,p) for term in rule['route']):return False
+    if RESOURCE_KEYS & rule.keys():
+        specs=catalog_display.product_specs(p)
+        for k,field in [('min_cpu','cpu'),('min_ram','ram_mb'),('min_disk','disk_gb'),('min_traffic','traffic_gb'),('min_bandwidth','bandwidth_mbps')]:
+            if k not in rule:continue
+            if k=='min_traffic' and specs['traffic_unlimited']:continue
+            value=specs[field]
+            if value is None or value<rule[k]:return False
     if {'currency','cycle','max_price'} & rule.keys():
         price=p.get('price_filter') or {}
         if not price:return False

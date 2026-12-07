@@ -1,5 +1,8 @@
 """Presentation only: preserve original identity, stock, raw text and prices."""
-import re,unicodedata
+import re,unicodedata,urllib.parse,json
+from pathlib import Path
+import registry
+import network_profiles
 from functools import lru_cache
 
 NUM=r'(\d+(?:\.\d+)?)'
@@ -7,7 +10,7 @@ SIZE=NUM+r'\s*(TiB|GiB|MiB|TB|GB|MB|T|G|M)'
 COMPACT=re.compile(r'(?<![A-Za-z0-9])(\d{1,3})\s*C\s*(?:[/,·]\s*)?'+SIZE+r'\s*(?:[/,·]\s*)?'+SIZE+r'(?![A-Za-z0-9])',re.I)
 SLASH=re.compile(r'(?<![\w.])(\d{1,3})\s*(?:vCPU(?:\s*cores?)?|CPU\s*cores?|核)\s*/\s*'+SIZE+r'\s*/\s*'+SIZE+r'(?![A-Za-z0-9])',re.I)
 CPU=re.compile(r'(?<![\w.])(\d{1,3})\s*(?:vCPU(?:\s*(?:cores?|vcores?))?|CPU\s*(?:vcores?|cores?)|cores?|核(?:\s*CPU)?)(?![A-Za-z0-9])',re.I)
-PAIR=re.compile(r'(?<!\d)(\d{1,3})C\s*(\d+(?:\.\d+)?)\s*(GiB|MiB|GB|MB|G|M)(?![A-Za-z0-9])',re.I)
+PAIR=re.compile(r'(?<!\d)(\d{1,3})\s*(?:C|核)\s*(?:[/·]\s*)?(\d+(?:\.\d+)?)\s*(GiB|MiB|GB|MB|G|M)(?![A-Za-z0-9])',re.I)
 RAM=re.compile(SIZE+r'\s*(?:(?:DDR[345]|dedicated|ECC)\s*){0,3}(?:RAM|memory|内存|內存)(?![A-Za-z])',re.I)
 RAM_FIRST=re.compile(r'(?:RAM|memory|内存|內存)\s*[:：]\s*'+SIZE+r'(?![A-Za-z0-9])',re.I)
 DISK=re.compile(SIZE+r'\s*(?:(?:NVMe|SSD|HDD|SATA|pure|dedicated|高性能|固态|固態)\s*){0,5}(?:disk|storage|drive|硬盘|硬碟|NVMe|SSD|HDD)(?![A-Za-z])',re.I)
@@ -44,7 +47,7 @@ def specs_for(name,specs,traffic):
     rams += sizes(RAM,s)+sizes(RAM_FIRST,s)
     disks += sizes(DISK,s,1024)+sizes(DISK_FIRST,s,1024)
     # Only explicit C/G name suffixes supplement absent fields.
-    pairs=list(PAIR.finditer(n))
+    pairs=list(PAIR.finditer(n))+list(PAIR.finditer(s))
     if not cpus:cpus=[num(m.group(1),1024) for m in pairs]
     if not rams:rams=[mb(m.group(2),m.group(3)) for m in pairs]
     def rates(text):return [v*(1000 if m.group(2)[0].lower()=='g' else 1) for m in BW.finditer(text) if (v:=num(m.group(1),1000000)) is not None]
@@ -67,19 +70,19 @@ def specs_for(name,specs,traffic):
         'traffic_direction':'both' if re.search(r'双向|雙向|bidirectional',combined,re.I) else 'one' if re.search(r'单向|單向|unidirectional',combined,re.I) else ''}
 
 NETWORKS=[
- ('CN2 GIA',r'CN2[\s._-]*GIA(?:[- ]?E)?'),('CN2 GT',r'CN2[\s._-]*GT'),
- ('CMIN2',r'CMIN[\s._-]*2'),('9929',r'(?:AS[\s._-]*)?9929'),('4837',r'(?:AS[\s._-]*)?4837'),
+ ('CN2 GIA',r'CN2[\s._-]*GIA(?:[\s._-]*E(?=\b|\d))?'),('CN2 GT',r'CN2[\s._-]*GT'),
+ ('CMIN2',r'CMI(?:N)?[\s._-]*2'),('9929',r'(?:AS[\s._-]*)?9929'),('4837',r'(?:AS[\s._-]*)?4837'),
  ('CUGVIP',r'CUGVIP'),('CUII',r'CUII'),('CTGNet',r'CTG[\s._-]*NET'),
- ('AS4809',r'AS[\s._-]*4809'),('AS10099',r'AS[\s._-]*10099'),('AS4134',r'AS[\s._-]*4134'),('AS58453',r'AS[\s._-]*58453'),
- ('CMI',r'CMI(?!N)'),('IIJ',r'IIJ'),('SoftBank',r'SOFT[\s._-]*BANK'),('NTT',r'NTT'),('PCCW',r'PCCW'),('HGC',r'HGC'),('HKT',r'HKT'),('HKBN',r'HKBN'),
+ ('AS4809',r'AS[\s._-]*4809'),('AS10099',r'AS[\s._-]*10099'),('AS4134',r'AS[\s._-]*4134'),('AS58453',r'AS[\s._-]*58453'),('AS58807',r'AS[\s._-]*58807'),
+ ('CMI',r'CMI(?!N|[\s._-]*2)'),('IIJ',r'IIJ'),('SoftBank',r'SOFT[\s._-]*BANK|软银|軟銀'),('NTT',r'NTT'),('PCCW',r'PCCW'),('HGC',r'HGC'),('HKT',r'HKT'),('HKBN',r'HKBN'),
  ('HiNet',r'HI[\s._-]*NET'),('APOL',r'APOL'),('GTT',r'GTT'),('Cogent',r'COGENT'),('NetLab',r'NET[\s._-]*LAB'),
- ('IPLC',r'IPLC'),('IEPL',r'IEPL'),('BGP',r'BGP'),('三网优化',r'三[网網][优優]化|电联移全优化'),
+ ('IPLC',r'IPLC'),('IEPL',r'IEPL'),('BGP',r'BGP'),('三网优化',r'三[网網]\s*(?:(?:各自|分别|分別|双[程向]|雙[程向]|回程|去程|直[连連])?\s*[优優]化|精品|(?:回程|统一|統一|同走|均走|全走)?\s*(?:CN2(?:[\s._-]*GIA)?|9929|CMIN?2|CMI|SoftBank|IIJ))|[电電][联聯]移\s*(?:全)?[优優]化|三大[运营營商]+\s*[优優]化|three[- ](?:carrier|network)[- ](?:optimized|optimization)'),('三网各自优化',r'三[网網]\s*(?:各自|分别|分別)\s*[优優]化'),('三网直连',r'三[网網]\s*直[连連]'),
  ('电信直连',r'电信直[连連]|電信直連'),('联通直连',r'[联聯]通直[连連]'),('移动直连',r'移动直[连連]|移動直連'),
  ('双ISP',r'[双雙]\s*ISP|DUAL[\s._-]*ISP'),('家宽',r'家[宽寬]|住宅\s*(?:IP|线路|線路)?|RESIDENTIAL'),
  ('国际线路',r'(?<![A-Za-z])(?:GLOBAL|INTL|INTERNATIONAL)(?![A-Za-z])|国际线路|國際線路'),('普通线路',r'普通[线線]路'),('CN2',r'CN2(?![\s._-]*(?:GIA|GT))')]
 def bound(p):
     if p.startswith(('(?:AS','AS')):return r'(?<!\d)'+p+r'(?!\d)'
-    if p.startswith('CN2'):return r'(?<![A-Za-z0-9])'+p+r'(?![A-Za-z0-9])'
+    if p.startswith('CN2'):return r'(?<![A-Za-z0-9])'+p+r'(?=$|[^A-Za-z0-9]|(?:AS)?9929|CMI(?:N)?2)'
     return r'(?<![A-Za-z])'+p+r'(?![A-Za-z])' if p.isascii() else p
 PATTERNS=[(k,re.compile(bound(p),re.I)) for k,p in NETWORKS]
 @lru_cache(maxsize=16384)
@@ -90,7 +93,7 @@ def route_labels(name,route,raw):
 LOCATIONS={
  'US-LAX':('US','洛杉矶','LAX','Los Angeles','洛杉矶','洛杉磯'),'US-SJC':('US','圣何塞','SJC','San Jose','圣何塞','聖荷西'),'US-SEA':('US','西雅图','SEA','Seattle','西雅图','西雅圖'),
  'US-NYC':('US','纽约','NYC','New York','纽约','紐約'),'US-LAS':('US','拉斯维加斯','LAS','Las Vegas','拉斯维加斯'),'US-DAL':('US','达拉斯','DAL','Dallas','达拉斯'),'US-CHI':('US','芝加哥','CHI','Chicago','芝加哥'),'US-BUF':('US','布法罗','BUF','Buffalo','布法罗'),'US-SLC':('US','盐湖城','SLC','Salt Lake City'),
- 'US':('US','美国','US','USA','United States','美国','美國'),'HK':('HK','香港','HK','HKG','Hong Kong','香港','中国香港','中國香港'),
+ 'US':('US','美国','US','USA','United States','美国','美國','美西','美东','美國西部','美國東部'),'HK':('HK','香港','HK','HKG','Hong Kong','HongKong','香港','中国香港','中國香港'),
  'JP-TYO':('JP','东京','TYO','TKY','NRT','Tokyo','东京','東京'),'JP-OSA':('JP','大阪','OSA','KIX','Osaka','大阪'),'JP':('JP','日本','JP','JPN','Japan','日本'),
  'SG':('SG','新加坡','SG','SGP','SIN','Singapore','新加坡'),'TW':('TW','台湾','TW','TPE','Taiwan','台湾','臺灣','台灣','中国台湾','中國台湾','中國台灣'),
  'DE-FRA':('DE','法兰克福','FRA','Frankfurt','法兰克福','法蘭克福'),'DE':('DE','德国','DE','Germany','德国','德國'),
@@ -105,6 +108,12 @@ LOCATIONS={
  'ES-MAD':('ES','马德里','EU-SOUTH-LZ-MAD','Madrid'),'IE-DLN':('IE','都柏林','EU-WEST-LZ-DLN','Dublin'),'SE-STO':('SE','斯德哥尔摩','EU-NORTH-LZ-STO','Stockholm'),'BG-SOF':('BG','索菲亚','EU-CENTRAL-LZ-SOF','Sofia'),
  'IN':('IN','印度','IN','India','印度','YNM'),'VN':('VN','越南','VN','Vietnam','越南'),'MO':('MO','澳门','MO','Macau','Macao','澳门','澳門','中国澳门')}
 LOCATIONS.update({
+ 'LU':('LU','卢森堡','LUX','Luxembourg','卢森堡','Roost'),
+ 'EE-TLL':('EE','塔林','Tallinn','TLL','塔林'),'EE':('EE','爱沙尼亚','Estonia','爱沙尼亚'),
+ 'DE-FSN':('DE','法尔肯施泰因','Falkenstein','FSN','法尔肯施泰因'),
+ 'US-NJ':('US','新泽西','New Jersey','New-Jersey','Piscataway','新泽西'),
+ 'US-FMT':('US','弗里蒙特','Fremont','FMT2','FMT8','弗里蒙特'),
+ 'AE-DXB':('AE','迪拜','Dubai','DXB','迪拜'),
  'US-OGD':('US','奥格登','Ogden','奥格登'),'US-NY-STATE':('US','纽约州','New York State','纽约州'),'UK-COV':('GB','考文垂','Coventry','考文垂'),'VN-HAN':('VN','河内','Hanoi','HAN','河内'),'VN-SGN':('VN','胡志明市','Ho Chi Minh','HCM','胡志明市'),
  'US-KC':('US','堪萨斯城','Kansas City','KC','堪萨斯城'),
  'US-IAD':('US','阿什本','Ashburn','IAD','阿什本'),
@@ -148,7 +157,7 @@ ALIASES={clean(v).casefold():k for k,vals in LOCATIONS.items() for v in (k,*vals
 ALIASES.update({'tpe':'TW-TPE','ynm':'IN-MUM','eu-west-lz-ams':'NL-AMS','hongkong':'HK',
                 '美西':'US','美东':'US','美國西部':'US','美国西部':'US','美国东部':'US',
                 '洛杉矶':'US-LAX','圣何塞':'US-SJC','la':'US-LAX','lv':'US-LAS'})
-EUROPE=frozenset('GB DE FR NL PL IT BE CH AT CZ ES IE SE BG FI NO DK RO PT IS'.split())
+EUROPE=frozenset('GB DE FR NL PL IT BE CH AT CZ ES IE SE BG FI NO DK RO PT IS LU EE'.split())
 PRIMARY=frozenset('US HK JP SG TW KR'.split())
 COUNTRY_CODES={v[0] for v in LOCATIONS.values()}
 def country_group(country):
@@ -164,8 +173,11 @@ for k,vals in LOCATIONS.items():
         pattern=re.escape(alias)
         if alias.isascii():pattern=r'(?<![A-Za-z0-9])'+pattern+r'(?![A-Za-z0-9])'
         NAME_LOCATIONS.append((k,re.compile(pattern,re.I)))
+def location_hints(name):
+    text=clean(name);return {k for k,p in NAME_LOCATIONS if p.search(text)}
+
 def infer_location(name):
-    text=clean(name);hits={k for k,p in NAME_LOCATIONS if p.search(text)}
+    hits=location_hints(name)
     countries={LOCATIONS[k][0] for k in hits}
     if len(countries)!=1:return ''
     cities={k for k in hits if '-' in k}
@@ -177,8 +189,8 @@ def infer_location(name):
 def location_for(region,raw,name):
     r=clean(raw or region);k=ALIASES.get(r.casefold()) or ALIASES.get(clean(region).casefold())
     if not k:k=ALIASES.get(re.split(r'\s*[·|/]\s*',r)[0].casefold())
-    if not k and not r:k=infer_location(name)
-    if not k:return ('',r or clean(region),'')
+    if not k:k=infer_location(r) or infer_location(name)
+    if not k:return ('','','')
     country,city,*_=LOCATIONS[k]
     if '-' not in k and k not in ('HK','SG','MO'):
         hits=set()
@@ -197,23 +209,78 @@ def location_for(region,raw,name):
 # standard San Jose AS4837. No generic inference from "premium" at other providers.
 SALTYFISH_ROUTES={'fra-premium':('CN2 GIA',),'sjc-premium':('CN2 GIA',),'ams-premium':('CN2 GIA',),
     'fra-elite':('9929','AS10099'),'sjc-elite':('9929','AS10099'),'sjc-standard':('4837',)}
+def product_group(p):
+    # Only URL path/category, never infer a datacenter from a provider domain.
+    try:
+        u=urllib.parse.urlsplit(str(p.get('url') or ''))
+        q=urllib.parse.parse_qs(u.query)
+        path=q.get('rp',[u.path])[0]
+        hit=re.search(r'/stores?/([^/?#]+)',path,re.I)
+        slug=urllib.parse.unquote(hit.group(1)) if hit else ''
+        # Include the product slug as evidence; WHMCS paths may encode the
+        # region in the product rather than the generic category.
+        leaf=urllib.parse.unquote(path.rstrip('/').rsplit('/',1)[-1]) if hit else ''
+    except (TypeError,ValueError):slug=leaf=''
+    return ' / '.join(str(x) for x in (p.get('category'),p.get('route_raw'),p.get('route'),slug,leaf) if x)
+
+def route_profile(p):
+    return network_profiles.resolve(str(p.get('merchant') or ''),clean(p.get('name')),product_group(p),str(p.get('url') or ''),str(p.get('region_raw') or p.get('region') or ''))
+
 def networks_for(p):
     labels=list(route_labels(str(p.get('name') or ''),str(p.get('route') or ''),str(p.get('route_raw') or '')))
-    if p.get('merchant')=='saltyfish':
+    m=p.get('merchant');n=clean(p.get('name'));group=product_group(p)
+    # Include actual provider category descriptions without promoting bare IDs.
+    for x in route_labels('',str(p.get('category') or ''),product_group(p)):
+        if x not in labels:labels.append(x)
+    if m=='ppflight' and re.search(r'(?<![A-Za-z0-9])GLOBAL(?![A-Za-z0-9])',n,re.I):
+        labels.append('国际线路')
+    if m=='dmit' and re.search(r'^(?:LAX|HKG|TYO)[.](?:(?:AN|AS)\d+[.])?T1[.]',n,re.I):
+        labels.append('国际线路')
+    if m=='bytevirt':
+        if re.search(r'\bla9929\b',group,re.I):labels.append('9929')
+        if re.search(r'\bla4837\b',group,re.I):labels.append('4837')
+    if m=='cloudsilk':
+        if 'bgp9929' in group.casefold():labels.extend(('BGP','9929'))
+        if 'bgp4837' in group.casefold():labels.extend(('BGP','4837'))
+    if m=='saltyfish':
         category=str(p.get('category') or p.get('route_raw') or p.get('route') or '').casefold()
         mapped=SALTYFISH_ROUTES.get(category,())
-        # Avoid overriding inconsistent explicit directory labels.
         if not labels or all(x in mapped for x in labels):labels=list(dict.fromkeys([*labels,*mapped]))
-    # A declared AS number inside a full network description is meaningful,
-    # unlike a generic feature "BGP Sessions Available" in a sales description.
+    # Only extract explicit network claims from specs, not feature advertisements.
     s=clean(p.get('specs'))
-    if re.search(r'China\s+(?:Direct\s+)?Optimized|大陆优化|大陸優化|线路[:：]|線路[:：]',s,re.I):
+    if re.search(r'China\s+(?:Direct\s+)?Optimized|大陆优化|大陸優化|线路[:：]|線路[:：]|三[网網]',s,re.I):
         for v in route_labels('',s,''):
-            if v in ('CN2 GIA','CN2 GT','CMIN2','9929','4837','AS4809','AS10099','AS4134','AS58453','CUII','CUGVIP') and v not in labels:labels.append(v)
-    return labels
+            if v in ('CN2 GIA','CN2 GT','CMIN2','CMI','9929','4837','AS4809','AS10099','AS4134','AS58453','AS58807','CUII','CUGVIP','三网优化','三网各自优化','三网直连') and v not in labels:labels.append(v)
+    profile=route_profile(p)
+    if profile:
+        if profile['suppress_family_line']:
+            labels=[x for x in labels if x not in ('CN2','CN2 GIA','CN2 GT','三网优化','三网各自优化','三网直连')]
+        labels.extend(profile['labels'])
+    # A coverage claim and a carrier technology are different dimensions.
+    # Three distinct named premium backbones in ONE non-alternative route
+    # description establish a China-optimized combination, not its exact
+    # per-carrier allocation. Require explicit assignments or a sourced
+    # family claim for the stronger separate-carrier label.
+    claim=' / '.join(map(clean,(p.get('route'),p.get('route_raw'),p.get('category'),n)))
+    for desc in (p.get('route'),p.get('route_raw'),p.get('category')):
+        text=clean(desc)
+        if re.search(r'\bor\b|可选|可選|任选|任選|或者|不[是含]|无[优優]化|無[优優]化',text,re.I):continue
+        direct=set(route_labels('',text,''))
+        if {'CN2 GIA','CTGNet'} & direct and {'9929','CUII','CUGVIP','AS10099'} & direct and {'CMIN2','AS58807'} & direct:
+            labels.append('三网优化')
+            pairs=(r'(?:电信|電信|China Telecom)\s*(?:回程|去程|走|采用|[:：])*\s*(?:CN2[\s._-]*GIA|CTGNet)',r'(?:联通|聯通|China Unicom)\s*(?:回程|去程|走|采用|[:：])*\s*(?:AS)?(?:9929|CUII|CUGVIP|10099)',r'(?:移动|移動|China Mobile)\s*(?:回程|去程|走|采用|[:：])*\s*(?:CMI(?:N)?2|AS58807)')
+            if all(re.search(pattern,text,re.I) for pattern in pairs):labels.append('三网各自优化')
+            break
+    if '三网各自优化' in labels:labels.append('三网优化')
+    if re.search(r'(?:非|不保证|不保證|不支持|无|無)\s*三[网網](?:各自|回程|双程)?\s*[优優]化|三[网網]\s*(?:无|無|不)[优優]化',claim,re.I):
+        labels=[x for x in labels if x not in ('三网优化','三网各自优化')]
+    # Ordinary direct connectivity is not automatically a premium/optimized claim.
+    if 'CN2 GIA' in labels or 'CN2 GT' in labels:labels=[x for x in labels if x!='CN2']
+    return list(dict.fromkeys(labels))
 
 def compact_name(p):
     n=re.sub(r'\s+',' ',clean(p.get('name')))
+    n=re.sub(r'\s*[（(]论坛档案[）)]$','',n)
     if p.get('merchant')=='bwh':
         # The long BandwagonHost listing names repeat the exact same product
         # family wording and facility name; retain size, V-version, network
@@ -234,21 +301,76 @@ GREEN_CODES={'TX':'US-DAL','VA':'US-IAD','ASH':'US-IAD','IL':'US-CHI','IL2':'US-
  'JP':'JP-TYO','JPVF':'JP-TYO','JPSB':'JP-TYO','HN':'VN-HAN','HNVF':'VN-HAN','HCM':'VN-SGN'}
 GREEN_FAMILY=re.compile(r'^(?:BudgetKVM|EPYCVDS|EPYC|RyzenKVM|Ryzen|KVM)([A-Z0-9]+)-\d+(?:\s|$)',re.I)
 def product_location(p):
-    raw=str(p.get('region_raw') or '');region=str(p.get('region') or '');name=str(p.get('name') or '')
-    # Explicit provider-supplied region wins. Only fill missing region.
-    if not raw and not region and p.get('merchant')=='greencloud':
+    raw=str(p.get('region_raw') or '');region=str(p.get('region') or '');name=str(p.get('name') or '');m=p.get('merchant')
+    # Placeholder/unknown/other is not an actual location. Try the structured
+    # country/city, then product/category evidence. Explicit location wins.
+    explicit=location_for(region,raw,'')
+    if explicit[0]:
+        return location_for(region,raw,name)
+    if m=='greencloud':
+        # Verified exact BudgetKVMCA catalogue (Toronto, ON), not other CA families.
+        if re.match(r'^BudgetKVMCA-[23](?:\s|$)',name,re.I):return ('CA','多伦多','CA-YTO')
         hit=GREEN_FAMILY.search(clean(name))
         if hit and (code:=GREEN_CODES.get(hit.group(1).upper())):
             return (LOCATIONS[code][0],LOCATIONS[code][1],code)
         hit=re.match(r'^(JP|SG|IL|UT|NY)10Gbps?Storage',clean(name),re.I)
         if hit and (code:=GREEN_CODES.get(hit.group(1).upper())):
             return (LOCATIONS[code][0],LOCATIONS[code][1],code)
-    if not raw and not region and p.get('merchant')=='buyvm':
+    if m=='buyvm':
         hit=re.match(r'^(LV|NY|LUX|MIA)\s+RYZEN\s+KVM\b',clean(name),re.I)
         if hit:
-            code={'LV':'US-LAS','NY':'US-NYC','MIA':'US-MIA'}.get(hit.group(1).upper())
+            code={'LV':'US-LAS','NY':'US-NYC','MIA':'US-MIA','LUX':'LU'}.get(hit.group(1).upper())
             if code:return (LOCATIONS[code][0],LOCATIONS[code][1],code)
-    return location_for(region,raw,name)
+    # Public merchant family identifiers and exact regional prefix aliases.
+    # Do not assume every SKU of a multinational merchant is in its HQ country.
+    if m=='vmiss':
+        hit=re.match(r'^(US[.]LA|JP[.](?:TKY|TYO)|JP[.]OSA|HK|KR[.]SEL)(?:[.]|$)',clean(name),re.I)
+        if hit:
+            code={'US.LA':'US-LAX','JP.TKY':'JP-TYO','JP.TYO':'JP-TYO','JP.OSA':'JP-OSA','HK':'HK','KR.SEL':'KR-SEL'}[hit.group(1).upper()]
+            return LOCATIONS[code][0],LOCATIONS[code][1],code
+    if m=='ppflight' and re.search(r'(?<![A-Za-z0-9])(?:LIFT|GLIDE|GLOBAL)(?![A-Za-z0-9])',name,re.I):
+        return ('US','洛杉矶','US-LAX')
+    if m=='bytevirt':
+        # Official categories /store/vps-tr-kvm, /store/vps-jp-kvm,
+        # /store/tw-isp-vps and merchant-specific location suffixes.
+        text=clean(name+' / '+product_group(p));codes=set()
+        mapping={'TR':'TR-IST','JP':'JP-TYO','TW':'TW-TPE','HK':'HK','SG':'SG','LA':'US-LAX','DE':'DE','US':'US'}
+        for token in re.findall(r'(?<![A-Za-z0-9])(TR|JP|TW|HK|SG|LA|DE|US)(?![A-Za-z0-9])',text,re.I):codes.add(mapping[token.upper()])
+        if len({LOCATIONS[x][0] for x in codes})==1:
+            cities={x for x in codes if '-' in x};code=next(iter(cities)) if len(cities)==1 else sorted(codes)[0]
+            return LOCATIONS[code][0],LOCATIONS[code][1],code
+    if m=='vps.taxi' and re.match(r'^LA ISP\b',name,re.I):return ('US','洛杉矶','US-LAX')
+    if m=='cloudsilk' and 'mei-guo-sheng-he-sai' in product_group(p).casefold():return ('US','圣何塞','US-SJC')
+    if m=='bwh':
+        if re.match(r'^HK85 LE\b',name,re.I):return ('HK','香港','HK')
+        if re.fullmatch(r'(?:MINIBOX|BIGGERBOX(?:-PRO)?|MEGABOX(?:-PRO)?|POWERBOX)',name,re.I):return ('US','洛杉矶','US-LAX')
+        if re.fullmatch(r'(?:MINICHICKEN|THE CHICKEN)',name,re.I):return ('US','弗里蒙特','US-FMT')
+        if re.fullmatch(r'SAKURABOX',name,re.I):return ('JP','东京','JP-TYO')
+        # DC6/DC9 are Los Angeles; only fixed named plans here. Multi-location
+        # KVM promos and migratable BOX plans are not assigned a single city.
+        if re.fullmatch(r'The DC[69] Plan',clean(name),re.I):return ('US','洛杉矶','US-LAX')
+    # Structured region embedded in merchant category/store slug or product
+    # prefix. Require unambiguous location across the available hints.
+    group=product_group(p)
+    hints=location_hints(name)|location_hints(group)
+    # Reject contradictory evidence, including multi-location product titles.
+    if len({LOCATIONS[x][0] for x in hints})>1:return ('','','')
+    prefixes={'HKG':'HK','HK':'HK','JPN':'JP','JP':'JP','TYO':'JP-TYO','TKY':'JP-TYO','NRT':'JP-TYO','OSA':'JP-OSA','KIX':'JP-OSA','SG':'SG','SGP':'SG','SIN':'SG','TW':'TW','TPE':'TW-TPE','KR':'KR','ICN':'KR-SEL','DE':'DE','FRA':'DE-FRA','NL':'NL','AMS':'NL-AMS','UK':'UK','GB':'UK','AU':'AU','US':'US','USA':'US','LAX':'US-LAX','SJC':'US-SJC','SEA':'US-SEA','DAL':'US-DAL','NYC':'US-NYC','LAS':'US-LAS','LUX':'LU','FR':'FR','TH':'TH','VN':'VN','ID':'ID','MY':'MY','PH':'PH','CA':'CA','TR':'TR'}
+    for field in (name,*group.split(' / ')):
+        # A standalone region prefix followed by a separator or digit and
+        # network identifier, not a substring of arbitrary words.
+        hit=re.match(r'^([A-Z]{2,3})(?:[._ -]|(?=9929|4837|CN2|CMIN2))',clean(field),re.I)
+        if hit and hit.group(1).upper() in prefixes:hints.add(prefixes[hit.group(1).upper()])
+    # Explicit location labels in specifications, excluding sales copy.
+    for match in re.finditer(r'(?:datacenter|data center|server location|机房|機房|地区|地區|位置)\s*[:：]\s*([^/\n;；|]{1,80})',clean(p.get('specs')),re.I):
+        v=match.group(1);code=ALIASES.get(v.casefold()) or infer_location(v)
+        if code:hints.add(code)
+    countries={LOCATIONS[k][0] for k in hints}
+    if len(countries)==1:
+        country=next(iter(countries));cities={k for k in hints if '-' in k}
+        code=next(iter(cities)) if len(cities)==1 else next((k for k,v in LOCATIONS.items() if '-' not in k and v[0]==country),'')
+        if code:return LOCATIONS[code][0],LOCATIONS[code][1],code
+    return ('','','')
 
 def region_match(term,p):
     """Canonical country/city/group filters; None means custom raw search."""
@@ -264,12 +386,108 @@ def region_match(term,p):
         return country==LOCATIONS[key][0]
     return None
 
+# A normalized search key is not a claim about an individual AS path.
+# Preserve literal display labels while matching well-known carrier-family
+# aliases. AS4809 does not imply the higher CN2 GIA tier.
+ROUTE_ALIASES={'as9929':'9929','as4837':'4837','cn2-gia':'cn2 gia','cn2gia':'cn2 gia','cn2-gia-e':'cn2 gia','cn2 gia-e':'cn2 gia','cn2giae':'cn2 gia','cn2-gt':'cn2 gt','cn2gt':'cn2 gt','三網優化':'三网优化','三網各自優化':'三网各自优化','三網直連':'三网直连','cmi2':'cmin2','as58807':'as58807','软银':'softbank','軟銀':'softbank'}
+ROUTE_KEYS=frozenset(k.casefold() for k,_ in NETWORKS)
+def route_filter_keys(labels):
+    keys={x.casefold() for x in labels}
+    if keys & {'cn2 gia','cn2 gt','cn2','as4809'}:keys.add('cn2')
+    if keys & {'9929','cuii','cugvip','as10099'}:keys.add('9929')
+    if keys & {'cmin2','as58807'}:keys.add('cmin2')
+    return sorted(keys)
+
+def structured_spec(raw):
+    if not isinstance(raw,dict):return {}
+    out={}
+    for k,maximum in (('cpu',1024),('ram_mb',1024**3),('disk_gb',1024**4),('port_mbps',1000000),('traffic_gb',1024**4)):
+        v=raw.get(k)
+        if not isinstance(v,(int,float)) or isinstance(v,bool):continue
+        v=num(v,maximum)
+        if v is not None and (k!='cpu' or v.is_integer()):out[k]=int(v) if v.is_integer() else v
+    typ=str(raw.get('disk_type') or '').upper()
+    if typ in ('SSD','HDD','NVME'):out['disk_type']='NVMe' if typ=='NVME' else typ
+    if raw.get('traffic_unlimited') is True:out['traffic_unlimited']=True
+    return out
+
+def product_specs(p):
+    result=dict(specs_for(str(p.get('name') or ''),str(p.get('specs') or ''),str(p.get('traffic') or '')))
+    typed=structured_spec(p.get('spec_structured'))
+    for k in ('cpu','ram_mb','disk_gb','traffic_gb','disk_type','bandwidth_mbps'):
+        v=typed.get('port_mbps' if k=='bandwidth_mbps' else k)
+        if v is None:continue
+        if result[k] is None or result[k]=='':result[k]=v
+        elif result[k]!=v:result[k]=None if k!='disk_type' else ''
+    if typed.get('traffic_unlimited') and not result['traffic_gb']:
+        result['traffic_unlimited']=True
+    elif typed.get('traffic_gb') and result['traffic_unlimited']:
+        result['traffic_unlimited']=False;result['traffic_gb']=None
+    # DataWave plan names explicitly encode the transfer allowance, e.g. 4T.
+    # Do not extrapolate other hardware or infer a value from the BF code.
+    if p.get('merchant')=='datawave' and result['traffic_gb'] is None and not result['traffic_unlimited'] and not p.get('traffic') and not typed.get('traffic_gb'):
+        match=re.search(r'(?<![\w.])([0-9]+(?:\.[0-9]+)?)\s*(T|TB|G|GB)\s*$',clean(p.get('name')),re.I)
+        if match:
+            result['traffic_gb']=num(float(match.group(1))*(1024 if match.group(2).upper().startswith('T') else 1),1024**4)
+    return result
+
+try:BRAND_DOMAINS=json.loads((Path(__file__).resolve().parent/'data'/'brand-domains.json').read_text())
+except (ValueError,OSError):BRAND_DOMAINS={}
+def merchant_hosts(merchant):
+    return set(BRAND_DOMAINS.get(merchant,[]))|registry.hosts_for(merchant)
+
+def clean_product_url(url,merchant):
+    if not isinstance(url,str) or not url:return ''
+    try:
+        u=urllib.parse.urlsplit(url)
+        if u.scheme!='https' or not u.hostname or u.username or u.password or u.port not in (None,443):return ''
+        if u.hostname not in merchant_hosts(merchant):return ''
+        q=urllib.parse.parse_qsl(u.query,keep_blank_values=True)
+        tracking={'aff','affid','ref','affiliate','referral','refid','ref_code','refcode','affiliate_id','aff_id','referral_code','invite','invite_code'}
+        clean=[(k,v) for k,v in q if k.lower() not in tracking and not k.lower().startswith('utm_')]
+        if len(clean)!=len(q):
+            pid=next((v for k,v in clean if k=='pid' and v.isdigit()),None)
+            if u.path.endswith('/aff.php'):
+                if not pid:return ''
+                return urllib.parse.urlunsplit(('https',u.netloc,u.path[:-7]+'cart.php',urllib.parse.urlencode({'a':'add','pid':pid}),''))
+            if not clean and u.path in ('','/'):return ''
+        return urllib.parse.urlunsplit(('https',u.netloc,u.path,urllib.parse.urlencode(clean),''))
+    except (ValueError,TypeError):return ''
+
+def product_link_info(p):
+    m=str(p.get('merchant') or '')
+    url=clean_product_url(p.get('url'),m)
+    if not url and m=='ppflight' and str(p.get('pid') or '') in {'56','57','58','59','60','61','70','71','72','73','74','75','76','77'}:
+        # Public SKU IDs; official landing-page PID, no referral code.
+        url='https://www.ppflight.com/?pid='+str(p['pid'])
+    official=BRAND_DOMAINS.get(m,[])
+    home='https://'+official[0]+'/' if official else ''
+    if m=='datawave' and 'datawave.sh' in merchant_hosts(m):home='https://datawave.sh/console/product/createServer'
+    if not home:
+        hosts=sorted(registry.hosts_for(m))
+        if hosts:home='https://'+hosts[0]+'/'
+    # A generic provider page is useful, but must not be sold as a SKU order link.
+    if not url:return '',home,'merchant' if home else ''
+    u=urllib.parse.urlsplit(url);q=dict(urllib.parse.parse_qsl(u.query))
+    path=q.get('rp',u.path).rstrip('/')
+    exact=bool((q.get('pid','').isdigit() and (q.get('a')=='add' or m=='ppflight')) or q.get('planId','').isdigit() or re.search(r'/stores?/[^/]+/[^/]+$',path,re.I) or re.search(r'/order/[^/]+/[^/]+$',path,re.I))
+    return url,home,'product' if exact else 'merchant'
+
 def decorate(row):
     p=dict(row);n,s,t=map(str,(p.get('name') or '',p.get('specs') or '',p.get('traffic') or ''))
     country,city,code=product_location(p)
-    labels=networks_for(p)
-    p['display']={'name':compact_name(p),'specs':dict(specs_for(n,s,t)),'route_labels':list(labels),'country':country,'location':city,'location_code':code,'region_group':country_group(country)}
+    labels=networks_for(p);specs=product_specs(p);url,home,link_kind=product_link_info(p)
+    has_specs=any(specs.get(k) is not None for k in ('cpu','ram_mb','disk_gb','traffic_gb','bandwidth_mbps')) or specs['traffic_unlimited']
+    has_price=bool((p.get('quote') or {}).get('price') or p.get('price'))
+    # Keep every identity, subscription and observation; thin, unverified rows
+    # are opt-in in the browser. An actual observation always stays visible.
+    browseable=bool(p.get('status') in ('in','out') or has_specs or has_price or link_kind=='product')
+    p['display']={'name':compact_name(p),'specs':specs,'route_labels':list(labels),'route_keys':route_filter_keys(labels),'product_url':url,'merchant_url':home,'link_kind':link_kind,'has_specs':has_specs,'browseable':browseable,'route_scope':(route_profile(p) or {}).get('scope','fixed'),'country':country,'location':city,'location_code':code,'region_group':country_group(country)}
     return p
+def route_match(term,p):
+    q=clean(term).casefold();q=ROUTE_ALIASES.get(q,q)
+    keys=route_filter_keys(networks_for(p))
+    if q in ROUTE_KEYS:return q in keys
+    return q in route_search(p)
 def route_search(p):
-    labels=networks_for(p)
-    return (' '.join((str(p.get('route') or ''),*labels))).casefold()
+    return (' '.join(networks_for(p))).casefold()

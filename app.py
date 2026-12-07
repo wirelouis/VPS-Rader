@@ -6,6 +6,8 @@ import features
 import catalog_display
 import brand_assets
 import subscriptions
+import bot_link
+from http.cookies import SimpleCookie, CookieError
 import registry
 from contextlib import contextmanager, nullcontext
 from db_gate import WriteGate
@@ -44,7 +46,7 @@ def init():
   c.executescript('''CREATE TABLE IF NOT EXISTS products(id TEXT PRIMARY KEY, payload TEXT NOT NULL, status TEXT DEFAULT 'unknown', observed INTEGER DEFAULT 0); CREATE TABLE IF NOT EXISTS subs(chat INTEGER, product TEXT, PRIMARY KEY(chat,product)); CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY AUTOINCREMENT, product TEXT, kind TEXT, ts INTEGER); CREATE TABLE IF NOT EXISTS outbox(event INTEGER, chat INTEGER, message TEXT, url TEXT, sent INTEGER DEFAULT 0, PRIMARY KEY(event,chat)); CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT);''')
   for r in json.loads((ROOT/'data/seed.json').read_text())+json.loads((ROOT/'data/official-seed.json').read_text())+json.loads((ROOT/'data/archive-extra.json').read_text()): c.execute('INSERT OR IGNORE INTO products(id,payload) VALUES(?,?)',(r['id'],json.dumps(r,ensure_ascii=False)))
  ENGINE=Engine(sys.modules[__name__]); ENGINE.init()
- with db() as c:subscriptions.init(c)
+ with db() as c:subscriptions.init(c);bot_link.init(c)
 
 def http_json(url,data=None,timeout=15):
  headers={'Accept':'application/json','User-Agent':f'VPS-Radar/{VERSION} (self-hosted; public API)'}
@@ -78,8 +80,10 @@ def state(r):
   elif vtext in ('0','1') and key in ('in_stock','inStock','available','is_available'):states.append('in' if vtext=='1' else 'out')
  return states[0] if states and len(set(states))==1 else 'unknown'
 
-def clean_url(s):
- # Never expose third-party redirect/affiliate links as direct purchase links.
+def clean_url(s,merchant=''):
+ # For known merchants, use a verified provider host and strip tracking
+ # without discarding the SKU identity, billing cycle, or datacenter option.
+ if merchant and catalog_display.merchant_hosts(merchant):return catalog_display.clean_product_url(s,merchant)
  if not isinstance(s,str):return ''
  try:
   u=urllib.parse.urlsplit(s)
@@ -98,7 +102,11 @@ def aggregate_price(r):
  p=r.get('price')
  if isinstance(p,dict):
   amount=p.get('amount');currency=scalar(p.get('currency')).upper();cycle=features.CYCLES.get(scalar(p.get('cycle')).lower())
-  if isinstance(amount,bool) or not isinstance(amount,(int,float)) or currency not in features.CURRENCIES.values() or not cycle:return ''
+  # Unknown billing period does not invalidate the displayed amount.
+  # It remains unfilterable by price until a currency+cycle is confirmed.
+  if isinstance(amount,bool) or not isinstance(amount,(int,float)) or currency not in features.CURRENCIES.values() or not cycle:
+   text=scalar(p.get('text')).strip()
+   return text[:250] if text else ''
   try:
    from decimal import Decimal
    value=Decimal(str(amount))
@@ -152,13 +160,13 @@ def normalize(r):
  if not pid and ':' in rid and merchant(rid.split(':',1)[0])==m and rid.split(':',1)[1].isdigit():pid=rid.split(':',1)[1]
  if pid and not pid.isdigit():pid=''
  key=f'{m}:{pid}' if pid else f'{m}:upstream:{rid}'
- url=clean_url(pick(r,'url','order_url','orderUrl','purchase_url','buy_url','link','direct_url'))
+ url=clean_url(pick(r,'url','order_url','orderUrl','purchase_url','buy_url','link','direct_url'),m)
  price=aggregate_price(r)
  if isinstance(r.get('price'),(int,float)) and not isinstance(r.get('price'),bool):
   price=' '.join(x for x in (scalar(r.get('currency')),str(r['price']),scalar(pick(r,'billing_cycle','cycle','period'))) if x)
  line=scalar(r.get('line'));region=scalar(pick(r,'region','location','city'));hint=region_hint(name,line) if not region else ''
  specs,traffic=aggregate_spec(r)
- return dict(id=key,merchant=m,name=name,pid=pid,kind='unclassified',region=region or hint,region_inferred=bool(hint),price=price,specs=specs,traffic=traffic,route=scalar(pick(r,'route','network','routing')) or (line if not line.isdigit() else ''),url=url,source=API+'/products',status=state(r),note='StockPing observation; checkout remains authoritative.')
+ return dict(id=key,merchant=m,name=name,pid=pid,kind='unclassified',region=region or hint,region_inferred=bool(hint),price=price,specs=specs,traffic=traffic,spec_structured=catalog_display.structured_spec(r.get('spec')),route_raw=line,category=scalar(pick(r,'category','group')) or line,route=scalar(pick(r,'route','network','routing')) or (line if not line.isdigit() else ''),url=url,source=API+'/products',status=state(r),note='StockPing observation; checkout remains authoritative.')
 
 def extract(payload):
  # Accept arrays, common wrappers and keyed product dictionaries. Unknown schema fails closed.
@@ -210,16 +218,115 @@ def add_sub(chat,key):
  with db(write=True) as c:c.execute('INSERT OR IGNORE INTO subs VALUES(?,?)',(chat,key))
 
 def chat_allowed(chat):
- ids=os.getenv('TG_ALLOWED_CHAT_IDS','').strip()
- return not ids or str(chat) in {x.strip() for x in ids.split(',')}
+ ids={x.strip() for x in os.getenv('TG_ALLOWED_CHAT_IDS','').split(',') if x.strip()}
+ mode=os.getenv('TG_MODE','legacy').strip().lower()
+ # Legacy installations retain their previous policy. New installs can
+ # explicitly opt into public or allowlist-only operation.
+ if mode=='private':return str(chat) in ids
+ return not ids or str(chat) in ids
+
+def bot_username():
+ return BOT if TOKEN and re.fullmatch(r'[A-Za-z0-9_]{5,32}',BOT or '') else ''
+
+def public_url():
+ raw=os.getenv('RADAR_PUBLIC_URL','').strip().rstrip('/')
+ try:
+  u=urllib.parse.urlsplit(raw)
+  if u.scheme=='https' and u.hostname and not u.username and not u.password and not u.path and not u.query and not u.fragment:return raw
+ except ValueError:pass
+ return ''
+
+def bot_menu(chat):
+ with db() as c:
+  n=c.execute('SELECT count(*) FROM subs WHERE chat=?',(chat,)).fetchone()[0]
+  r=c.execute('SELECT count(*) FROM rules WHERE chat=? AND enabled=1',(chat,)).fetchone()[0]
+ buttons=[[{'text':'我的订阅','callback_data':'menu:subs'},{'text':'订阅商家','callback_data':'menu:merchants'}],
+          [{'text':'当前库存','callback_data':'menu:stock'},{'text':'测试通知','callback_data':'menu:test'}]]
+ if public_url():buttons.append([{'text':'打开库存网站','url':public_url()},{'text':'管理提醒','url':public_url()+'/subscriptions'}])
+ else:buttons.append([{'text':'连接网页','callback_data':'menu:web'}])
+ return send(chat,'VPS Radar\n找到想要的套餐，订阅后有货时自动提醒。\n\n已关注 '+str(n)+' 个套餐 · '+str(r)+' 组条件',buttons)
+
+def bot_pair(chat):
+ with db(write=True) as c:code=subscriptions.create_pair(c,chat)
+ return send(chat,'网页配对码（5 分钟有效）：\n\n'+code)
+
+def discover_bot():
+ global BOT
+ try:
+  me=tg('getMe',{})
+  name=me.get('username','') if isinstance(me,dict) and me.get('is_bot') else ''
+  if not re.fullmatch(r'[A-Za-z0-9_]{5,32}',name):raise ValueError('invalid bot identity')
+  BOT=name
+  meta('tg_identity_status','ok')
+ except Exception:
+  meta('tg_identity_status','unavailable')
+
+def bot_menu_action(cid,arg):
+ if arg=='home':return bot_menu(cid)
+ if arg=='web':return bot_pair(cid)
+ if arg=='subs':
+  with db() as c:data=subscriptions.list_for(c,cid)
+  buttons=[]
+  for r in data['items'][:20]:buttons.append([{'text':('取消 · '+r['name'])[:60],'callback_data':'unsub:'+token_for(r['id'])}])
+  for r in data['rules'][:20]:buttons.append([{'text':('暂停/启用 · '+features.rule_text(r['filters']))[:60],'callback_data':'toggle:'+str(r['id'])}])
+  buttons.append([{'text':'返回','callback_data':'menu:home'}])
+  if public_url():buttons.insert(0,[{'text':'网页管理全部订阅','url':public_url()+'/subscriptions'}])
+  return send(cid,'已关注 '+str(len(data['items']))+' 个套餐 · '+str(len(data['rules']))+' 组条件',buttons)
+ if arg=='merchants':
+  return bot_merchant_page(cid,0)
+ if arg=='stock':
+  rows=products();n=sum(p['status']=='in' for p in rows)
+  buttons=[[{'text':'查看库存','url':public_url()}]] if public_url() else []
+  buttons.append([{'text':'返回','callback_data':'menu:home'}])
+  return send(cid,'当前 '+str(n)+' 个套餐有货。',buttons)
+ if arg=='test':
+  with db(write=True) as c:allowed=subscriptions.reserve_test(c,cid)
+  return send(cid,'VPS Radar · 测试通知' if allowed else '请稍后再测试。')
+ return bot_menu(cid)
+
+def bot_merchant_page(cid,page):
+ merchants=sorted(registry.REGISTRY)
+ page=max(0,min((len(merchants)-1)//12,page))
+ with db() as c:
+  existing={tuple(json.loads(r['filters']).get('merchant',[])):r['id'] for r in c.execute('SELECT id,filters FROM rules WHERE chat=? AND enabled=1',(cid,)) if set(json.loads(r['filters']))=={'merchant'}}
+ buttons=[]
+ for m in merchants[page*12:(page+1)*12]:
+  label=('✓ ' if (m,) in existing else '+ ')+registry.REGISTRY[m]['name']
+  buttons.append([{'text':label,'callback_data':'merchant:'+m}])
+ nav=[]
+ if page:nav.append({'text':'上一页','callback_data':'mp:'+str(page-1)})
+ if (page+1)*12<len(merchants):nav.append({'text':'下一页','callback_data':'mp:'+str(page+1)})
+ if nav:buttons.append(nav)
+ buttons.append([{'text':'返回','callback_data':'menu:home'}])
+ return send(cid,'选择想关注的商家（点击即可订阅或取消）',buttons)
 
 def handle(update):
  cb=update.get('callback_query')
  if cb:
   chat=cb.get('message',{}).get('chat',{});data=cb.get('data','')
-  if chat.get('type')!='private' or not chat_allowed(chat.get('id')):return
+  if chat.get('type')!='private' or not chat_allowed(chat.get('id')) or (cb.get('from',{}).get('id') is not None and cb['from']['id']!=chat.get('id')):return
   tg('answerCallbackQuery',{'callback_query_id':cb['id']})
   op,_,tok=data.partition(':')
+  cid=chat['id']
+  if op=='link':
+   with db(write=True) as c:ok=bot_link.approve(c,tok,cid)
+   return send(cid,'连接成功，返回原网页即可。' if ok else '连接已失效，请返回网页重试。')
+  if op=='menu':return bot_menu_action(cid,tok)
+  if op=='mp' and tok.isdigit():return bot_merchant_page(cid,int(tok[:4]))
+  if op=='toggle' and tok.isdigit() and len(tok)<=18:
+   with db(write=True) as c:n=c.execute('UPDATE rules SET enabled=1-enabled WHERE id=? AND chat=?',(int(tok),cid)).rowcount
+   return send(cid,'订阅已更新。' if n else '订阅不存在。',[[{'text':'我的订阅','callback_data':'menu:subs'}]])
+  if op=='merchant' and tok in registry.REGISTRY:
+   encoded=json.dumps({'merchant':[tok]},ensure_ascii=False,sort_keys=True,separators=(',',':'))
+   try:
+    with db(write=True) as c:
+     row=c.execute('SELECT id,enabled FROM rules WHERE chat=? AND filters=?',(cid,encoded)).fetchone()
+     if row:
+      enabled=not row['enabled'];c.execute('UPDATE rules SET enabled=? WHERE id=? AND chat=?',(int(enabled),row['id'],cid))
+     else:
+      features.add_rule(c,cid,{'merchant':[tok]});enabled=True
+    return send(cid,('已订阅 ' if enabled else '已暂停 ')+registry.REGISTRY[tok]['name'],[[{'text':'继续选择商家','callback_data':'menu:merchants'}]])
+   except ValueError:return send(cid,'订阅数量已达上限。')
   if op=='ruleoff' and tok.isdigit():
    with db(write=True) as c:n=c.execute('DELETE FROM rules WHERE id=? AND chat=?',(int(tok),chat['id'])).rowcount
    return send(chat['id'],'已取消条件订阅。' if n else '未找到该条件订阅。')
@@ -233,17 +340,20 @@ def handle(update):
  msg=update.get('message',{});chat=msg.get('chat',{});text=msg.get('text','').strip()
  if chat.get('type')!='private' or not text or not chat_allowed(chat.get('id')):return
  cid=chat['id'];cmd,_,arg=text.partition(' ');cmd=cmd.split('@')[0];arg=arg.strip()
- if cmd=='/web':
-  with db(write=True) as c:code=subscriptions.create_pair(c,cid)
-  return send(cid,'网页订阅管理：打开你自己的 VPS Radar 网页，选择「订阅管理」，粘贴以下一次性配对码。5 分钟内有效，不要转发。\n\n'+code)
+ if cmd=='/web':return bot_pair(cid)
  if cmd=='/webstop':
   with db(write=True) as c:subscriptions.revoke(c,cid)
   return send(cid,'网页会话已撤销。现有订阅保留。')
  if cmd=='/start':
+  if arg.startswith('link_'):
+   key=arg[5:]
+   with db() as c:ok=bot_link.pending(c,key)
+   if not ok:return send(cid,'连接已失效，请返回网页重新连接。')
+   return send(cid,'连接 VPS Radar 网页\n\n核对网页上的连接码：'+bot_link.challenge(key)+'\n确认是你刚发起的连接后再继续。',[[{'text':'确认连接','callback_data':'link:'+key}],[{'text':'取消','callback_data':'menu:home'}]])
   if arg.startswith('sub_'):
    r=resolve(arg[4:]);
    if r:return send(cid,'确认订阅 '+r['name']+'？',[[{'text':'订阅','callback_data':'sub:'+token_for(r['id'])}]])
-  return send(cid,'VPS 雷达\n默认没有任何订阅。\n/search MALIBU — 搜索商品\n/subscriptions — 管理单品订阅\n/watch — 条件订阅\n/rules — 管理条件订阅\n/web — 网页订阅管理\n/stop — 取消所有订阅')
+  return bot_menu(cid)
  if cmd=='/search':
   if not arg:return send(cid,'请输入商品名称，例如 /search MALIBU')
   matches=[r for r in products() if arg.lower() in (r['name']+' '+r['merchant']+' '+r['id']).lower()][:12]
@@ -282,9 +392,11 @@ def handle(update):
  send(cid,'使用 /search 搜索套餐，或 /subscriptions 管理订阅。')
 
 def bot_loop():
+ discover_bot()
  with db() as c: row=c.execute("SELECT value FROM meta WHERE key='tg_offset'").fetchone();offset=int(row[0]) if row else 0
  while True:
   try:
+   if not bot_username():discover_bot()
    for u in tg('getUpdates',{'offset':offset,'timeout':25,'allowed_updates':['message','callback_query']}):
     try:handle(u)
     except TelegramError as e:
@@ -376,7 +488,7 @@ def accepts_gzip(header):
  return False
 
 class Handler(BaseHTTPRequestHandler):
- def respond(self,data,ctype='application/json; charset=utf-8',status=200,cache='no-store'):
+ def respond(self,data,ctype='application/json; charset=utf-8',status=200,cache='no-store',cookie=None):
   if not isinstance(data,bytes):data=json.dumps(data,ensure_ascii=False,separators=(',',':')).encode()
   compress=len(data)>1024 and (ctype.startswith('application/json') or ctype.startswith('text/')) and accepts_gzip(self.headers.get('Accept-Encoding'))
   if compress:data=gzip.compress(data,compresslevel=3,mtime=0)
@@ -384,6 +496,7 @@ class Handler(BaseHTTPRequestHandler):
    self.connection.settimeout(30)
    self.send_response(status);self.send_header('X-Content-Type-Options','nosniff');self.send_header('Referrer-Policy','no-referrer');self.send_header('X-Frame-Options','DENY');self.send_header('Content-Security-Policy',"default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'");self.send_header('Content-Type',ctype);self.send_header('Content-Length',str(len(data)));self.send_header('Cache-Control',cache)
    self.send_header('Vary','Accept-Encoding')
+   if cookie is not None:self.send_header('Set-Cookie',cookie)
    if compress:self.send_header('Content-Encoding','gzip')
    self.end_headers();self.wfile.write(data)
   except (BrokenPipeError,ConnectionResetError,socket.timeout):
@@ -391,15 +504,42 @@ class Handler(BaseHTTPRequestHandler):
    self.close_connection=True
  def do_POST(self):
   path=urllib.parse.urlsplit(self.path).path
-  if path not in ('/api/session','/api/subscriptions'):return self.send_error(404)
+  if path not in ('/api/session','/api/subscriptions','/api/connect'):return self.send_error(404)
   try:
    origin=self.headers.get('Origin')
-   if origin and urllib.parse.urlsplit(origin).netloc!=self.headers.get('Host',''):return self.respond({'error':'不允许跨站请求。'},status=403)
+   if origin and (origin!=public_url() if public_url() else urllib.parse.urlsplit(origin).netloc!=self.headers.get('Host','')):return self.respond({'error':'不允许跨站请求。'},status=403)
    length=int(self.headers.get('Content-Length','0'))
    if not 0<length<=16384 or self.headers.get('Content-Type','').split(';')[0].strip()!='application/json':raise ValueError('请求格式无效。')
    self.connection.settimeout(10)
    obj=json.loads(self.rfile.read(length))
    if not isinstance(obj,dict):raise ValueError('请求格式无效。')
+   if path=='/api/connect':
+    if not bot_username():return self.respond({'error':'Telegram 暂不可用，请稍后重试。'},status=503)
+    action=obj.get('action')
+    if action=='create':
+     # Socket peer only; never trust client-supplied forwarding headers.
+     peer=hashlib.sha256(self.client_address[0].encode()).hexdigest()
+     with db(write=True) as c:result=bot_link.create(c,peer)
+     if not result:return self.respond({'error':'连接请求过多，请稍后重试。'},status=429)
+     result['url']='https://t.me/'+bot_username()+'?start=link_'+result['request']
+     return self.respond(result)
+    if action=='cancel':
+     with db(write=True) as c:bot_link.cancel(c,obj.get('request'),obj.get('proof'))
+     return self.respond({'ok':True})
+    if action=='status':
+     # Pending checks use a read transaction; only approved requests acquire
+     # the writer gate, so polling users cannot starve inventory.
+     key=obj.get('request');proof=obj.get('proof')
+     if not bot_link.key_valid(key) or not subscriptions.valid(proof):return self.respond({'state':'expired'})
+     with db() as c:row=c.execute('SELECT approved,proof_hash FROM bot_links WHERE hash=? AND expires>?',(subscriptions.digest(key),int(time.time()))).fetchone()
+     if not row or not bot_link.hmac.compare_digest(row['proof_hash'],subscriptions.digest(proof)):return self.respond({'state':'expired'})
+     if not row['approved']:return self.respond({'state':'pending'})
+     with db(write=True,priority=True) as c:result=bot_link.claim(c,key,proof,chat_allowed)
+     token=result.pop('token',None)
+     cookie=None
+     if token:cookie='radar_session='+token+'; Path=/; HttpOnly; SameSite=Lax; Max-Age='+str(result['expires_in'])+('; Secure' if public_url() else '')
+     return self.respond(result,cookie=cookie)
+    return self.respond({'error':'未知操作。'},status=400)
    if path=='/api/session':
     if not TOKEN:return self.respond({'error':'Telegram 尚未配置。'},status=503)
     with db(write=True) as c:result=subscriptions.exchange(c,obj.get('code'))
@@ -408,14 +548,18 @@ class Handler(BaseHTTPRequestHandler):
    if not TOKEN:return self.respond({'error':'Telegram 尚未配置。'},status=503)
    auth=self.headers.get('Authorization','')
    token=auth[7:] if auth.startswith('Bearer ') else ''
+   if not token:
+    try:
+     cookies=SimpleCookie(self.headers.get('Cookie',''));token=cookies['radar_session'].value if 'radar_session' in cookies else ''
+    except CookieError:token=''
    with db() as c:chat=subscriptions.session_chat(c,token)
    if chat is None or not chat_allowed(chat):return self.respond({'error':'请重新绑定 Telegram。'},status=401)
    action=obj.get('action')
    if action=='list':
     with db() as c:return self.respond(subscriptions.list_for(c,chat))
    if action=='logout':
-    with db(write=True) as c:subscriptions.revoke(c,chat)
-    return self.respond({'ok':True})
+    with db(write=True) as c:c.execute('DELETE FROM web_sessions WHERE hash=? AND chat=?',(subscriptions.digest(token),chat))
+    return self.respond({'ok':True},cookie='radar_session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0'+('; Secure' if public_url() else ''))
    if action in ('preview','save'):
     rule=subscriptions.parse_fields(obj.get('filters'),merchant)
     if action=='preview':
@@ -459,11 +603,31 @@ class Handler(BaseHTTPRequestHandler):
   except (TimeoutError,OSError):return self.respond({'error':'请求超时，请重试。'},status=408)
  def do_GET(self):
   path=urllib.parse.urlsplit(self.path).path
+  if path=='/assets/ui.css':
+   return self.respond((ROOT/'web'/'ui.css').read_bytes(),'text/css; charset=utf-8')
+  if path=='/assets/workspace.css':
+   return self.respond((ROOT/'web'/'workspace.css').read_bytes(),'text/css; charset=utf-8')
+  if path=='/assets/theme.js':
+   return self.respond((ROOT/'web'/'theme.js').read_bytes(),'text/javascript; charset=utf-8')
+  if path=='/assets/InterVariable.woff2':
+   return self.respond((ROOT/'web'/'InterVariable.woff2').read_bytes(),'font/woff2',cache='public, max-age=86400')
   if path in ('/assets/brand','/assets/flag'):
    key=urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).get('id',[''])[0]
    data=brand_assets.icon('brands' if path=='/assets/brand' else 'flags',key)
    if data is None:return self.send_error(404)
    return self.respond(data,'image/png',cache='public, max-age=86400')
+  if path=='/api/telegram':return self.respond({'enabled':bool(TOKEN),'connect':bool(bot_username()),'username':bot_username()})
+  if path=='/api/product':
+   key=urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).get('id',[''])[0]
+   if not 0<len(key)<=500:return self.respond({'error':'套餐不存在。'},status=404)
+   with db() as c:
+    row=c.execute('SELECT payload FROM products WHERE id=?',(key,)).fetchone()
+   if not row:return self.respond({'error':'套餐不存在。'},status=404)
+   p=catalog_display.decorate(json.loads(row['payload']));m=p.get('merchant','')
+   if m in registry.RETIRED:return self.respond({'error':'套餐已停止监控。'},status=404)
+   return self.respond({'id':key,'name':p.get('name',''),'merchant_name':registry.REGISTRY.get(m,{}).get('name',m),'display':p['display']})
+  if path=='/api/subscription-options':
+   return self.respond({'merchants':[{'id':k,'name':v['name']} for k,v in registry.REGISTRY.items()],'regions':[{'id':k,'name':v[1]} for k,v in catalog_display.LOCATIONS.items()]+[{'id':'EU','name':'欧洲'},{'id':'OTHER','name':'其他地区'}],'routes':[x[0] for x in catalog_display.NETWORKS]})
   if path=='/api/brand-assets':return self.respond(brand_assets.manifest(),cache='public, max-age=3600')
   if path in ('/','/subscriptions'):
    file='index.html' if path=='/' else 'subscriptions.html'

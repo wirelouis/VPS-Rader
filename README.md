@@ -133,3 +133,23 @@ docker compose exec -T radar cat /tmp/radar-live.json > radar-live.json
 补充核验：GreenCloud 缺失地区的已知系列代号按官网机房目录进行展示归类（如 TX/Dallas、IL2/Chicago、SGDC2/Singapore），不会改写原始字段或猜测 CA 等有歧义的代码。新增 2,800 条合成商品、8 个并发浏览请求的接口压缩与缓存基准测试。图标当前已保存 52/57 家真实品牌标识（其中 FlawlessNode 来自官方公告频道）及 43 个旗标；另对 CloudSilk、PQS、RFCHOST 的官方公告频道图标进行公开只读复核。
 
 最终品牌资产复核：57 家监控商家中，55 家具有来自官网或官方公开频道等可追溯来源的图标，另含 DediRock 示例图标；CloudSilk、PQS、RFCHost 使用官方频道头像。Bocchi 和 HighEndNetwork 尚无可靠可用图片，保留品牌文字占位，不伪造 Logo。地区旗标共 43 个。
+
+### 1.1.0-rc.1 · 公共订阅与商品目录
+
+清理展示文案；无可靠地区、线路不占用卡片空间，未知机房仍在全部套餐中可搜索，不作为独立公开地区。真实其他地区单独分组。三网优化支持 VMISS TRI（[东京](https://app.vmiss.com/store/jp-tokyo-tri?language=chinese)、[洛杉矶](https://app.vmiss.com/store/us-los-angeles-tri?language=chinese)）、[PPFlight LIFT/GLIDE/CN2](https://status.ppflight.com/)及明确的三运营商优化组合；普通 BGP、单一线路、通用营销词不算三网优化。DMIT Pro 按[官网网络系列](https://www.dmit.io/pages/cloud-instance)映射 CN2 GIA，不将所有 DMIT 产品强行归为三网。新增地区候选证据与统一线路匹配，保留原字段与身份。实时目录审计不改生产数据库。
+
+公共 Bot 第一阶段：部署者仍只配置一个 `TG_BOT_TOKEN`；启动通过 getMe 自动识别用户名。`TG_MODE=legacy` 保留既有访问策略，显式 `TG_MODE=public` 开放访问（设置白名单仍会限制），`TG_MODE=private` 仅允许白名单。建议部署 HTTPS 并设置 `RADAR_PUBLIC_URL=https://你的域名`，公开网页连接使用独立的浏览器凭证、Telegram 确认和 HttpOnly 7 日 Cookie；传统配对码作为兼容入口。用户可在 Bot 内选择商家、管理订阅、测试消息，也可在网页使用配置下限和 AND/OR 关键词条件。库存判定和发送前复核仍保持原逻辑。未配置真实 Bot 时仅执行模拟回归，不发送真实通知。
+
+真实目录审计追加：ByteVirt [土耳其](https://bytevirt.com/store/vps-tr-kvm) / [日本](https://bytevirt.com/store/vps-jp-kvm) / [台湾 ISP](https://bytevirt.com/store/tw-isp-vps)、GreenCloud [BudgetKVMCA-2/3](https://greencloudvps.com/billing/store/budget-kvm-sale) 的 Toronto，V.PS Tallinn、HongKong、New-Jersey、机房商品 slug 等实际漏判样本。多地可选或没有可靠地区的套餐不虚构机房。订阅页面商家、地区和线路支持下拉选择及可移除多选标签；单品订阅仍需用户确认；连接请求可在同一浏览器标签页刷新恢复，Telegram 连接凭证不进入 URL。公开 HTTP 端点使用一次性双凭证、频率限制、7 天 HttpOnly 会话；公网部署必须启用 HTTPS。新增多用户与授权回归测试。
+
+### 1.1.0-rc.2 · 线路覆盖口径修订
+
+三网优化表示产品系列面向电信、联通、移动三个网络提供优化接入（可以共享优质回程，也可以各走不同线路），不等于三网各自优化或实际测速保证。三网直连仅描述路由方向，不自动算作三网优化。新增独立快捷筛选；已有三网优化订阅自动使用新口径。`network_profiles.py` 保留按商家、精确产品系列/机房、公开证据来源和证据类型的规则，避免泛化单一线路、普通 BGP 或营销词。证据截至 2026-12-07；第三方测评/目录是分类依据，不是本站实时测量。包括 BWH DC6/DC9/Box/东京/阿姆斯特丹、DMIT Pro 和 LAX EB、VMISS TRI/洛杉矶 9929/CMIN2/CN2、DataWave LAX Premium、VMRack L2/L3、Panstar 指定系列、Zgo LA Optimised、GoMami LAX/JPN Pulse。BWH 具体可选机房不因 E-Commerce 套餐名直接判为优化，未选机房的明确可迁移计划显示“可选三网优化”；已知普通机房排除。DataWave LAX Premium 只确认覆盖，不宣称当前所有节点都走完全相同的三条线路；DMIT HKG EB、DataWave JP Pro 等缺乏充分三网证据暂不扩大归类。库存真值、报价、产品 ID 和订阅数据库不改。实证审计逐商家比较并列出命中规则、未确认机房与各自优化数量。
+
+同一线路描述列出三个精品骨干时，仅归类为三网优化；进一步判定各自优化需要明确的运营商路径分配或对应产品系列证据。BWH SLA 商品优先按其产品系列处理，不因物理机房名称误判为 DC9。补充固定 Box、SakuraBox、Fremont、Dubai 地区识别。
+
+### 1.1.0-rc.3 · 商品字段与筛选一致性
+
+读取实际 StockPing 结构化 CPU、内存、硬盘、流量和端口字段，保留原始描述；缺少账期的原始报价可展示但不参加预算筛选。具体线路与搜索别名分离：CN2 包括 CN2 GIA/GT 与 AS4809，9929 查询包含联通精品相关别名 CUII/CUGVIP/AS10099，CMIN2 查询兼容 CMI2/AS58807；不把 AS4809 自动升级成 GIA。按公开商品系列说明补充 PPFlight LIFT/GLIDE、VMISS LA TRI、DataWave LAX Premium、GoMami FRA/JPN Pulse 和 PanStar 指定系列线路；引用记录在 network_profiles.py，不复制参考站完整价格库。仅在已核验商家域名内去除推广参数，保留商品及机房参数；无可信 SKU 链接时只提供明确的官网入口。目录信息不足且无有效库存的行保留在数据库，不默认展示。实际源仍缺失的字段不得杜撰。
+
+首页筛选同类 OR、跨类 AND；商家、地区、线路支持点击添加、逐项移除与单项清空。地区父级点击子级收窄，其他地区条件保留。所有库存快捷数字由当前筛选数据计算（仅排除库存状态本身）；库存模式与收藏/特价模式互斥，顶部高亮由当前页面与模式统一控制。纯空且待确认的商品默认不展示，可在高级筛选选择“显示资料不完整的套餐”；所有数据库与导出记录保留。详情采用价格/库存、配置与线路、购买和订阅、库存/价格历史，默认隐藏原始技术信息。真实无数据的指标不占空间。新增桌面/移动多选、状态互斥、动态计数与详情回归。

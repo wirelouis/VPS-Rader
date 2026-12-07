@@ -474,6 +474,13 @@ class Engine:
                     payload[k] = v
             if row.get('url') and not payload.get('url'):
                 payload['url'] = row['url']
+            # Fill individual structured fields missing in older persistent rows.
+            # Do not replace curated values or change identity/stock.
+            if row.get('spec_structured'):
+                structured=dict(payload.get('spec_structured') or {})
+                for k,v in row['spec_structured'].items():
+                    if structured.get(k) is None:structured[k]=v
+                payload['spec_structured']=structured
             if source in ('stockping','kunai') and row.get('upstream_delay_s') is not None:
                 payload['upstream_delay_s']=row['upstream_delay_s']
         else:
@@ -528,9 +535,19 @@ class Engine:
     def alert_message(self,c,payload,now,source):
         payload=catalog_quality.normalize(payload)
         quote=features.alert_quote(c,payload['id'],now,source)
-        price_line=('报价：'+quote['price']+' · '+LABELS.get(quote['source'],quote['source'])) if quote else ('历史参考价：'+payload['price']) if payload.get('price') else '暂无近期报价'
-        delay=payload.get('upstream_delay_s') if source in ('stockping','kunai') else None
-        return '\n'.join(x for x in ['补货提醒', REGISTRY.get(payload['merchant'],{}).get('name',payload['merchant'])+' · '+payload['name'],price_line,payload.get('region',''),payload.get('specs',''),payload.get('traffic',''),'来源：'+LABELS.get(source,source),f'上游声明缓存约 {delay} 秒' if delay else ''] if x)
+        import catalog_display
+        d=catalog_display.decorate(payload)['display'];s=d['specs']
+        def amount(v):return f'{v:g}'
+        def gb(v):return amount(v/1024)+' TB' if v>=1024 else amount(v)+' GB'
+        specs=[]
+        if s['cpu'] is not None:specs.append(amount(s['cpu'])+' 核')
+        if s['ram_mb'] is not None:specs.append(gb(s['ram_mb']/1024) if s['ram_mb']>=1024 else amount(s['ram_mb'])+' MB')
+        if s['disk_gb'] is not None:specs.append(gb(s['disk_gb'])+(' '+s['disk_type'] if s['disk_type'] else ''))
+        if s['traffic_unlimited']:specs.append('不限流量')
+        elif s['traffic_gb'] is not None:specs.append(gb(s['traffic_gb'])+' 流量')
+        if s['bandwidth_mbps'] is not None:specs.append(amount(s['bandwidth_mbps']/1000)+' Gbps' if s['bandwidth_mbps']>=1000 else amount(s['bandwidth_mbps'])+' Mbps')
+        price_line=quote['price'] if quote else ('参考价：'+payload['price']) if payload.get('price') else ''
+        return '\n'.join(x for x in ['🟢 补货提醒',REGISTRY.get(payload['merchant'],{}).get('name',payload['merchant'])+' · '+d['name'],d['location'],' · '.join(d['route_labels']),' / '.join(specs),price_line] if x)
 
     def invalidate_merchant(self, source, merchant):
         with self.core.db(write=True) as c:
