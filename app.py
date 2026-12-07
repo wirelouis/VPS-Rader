@@ -408,6 +408,15 @@ class Handler(BaseHTTPRequestHandler):
     if path=='/api/dashboard':result['products']=rows
     return self.respond(result)
    return self.respond(rows)
+  if path=='/api/diagnostics':
+   rows=products();health=ENGINE.status(rows);cov=registry.coverage(rows,health['sources'],ENGINE.config)
+   # Only the configured public adapters; no custom URL, environment dump or
+   # Telegram/user data is exported. Details are limited to known source names.
+   prefixes={'stockping','kunai','ppflight','akile','cubecloud','ovh','vmrack','whmcs','official','details','buhuole'}
+   def safe_check(h):
+    return {k:h[k] for k in ('name','status','last_success','failures','detail')}
+   checks=[safe_check(h) for h in health['sources'] if h['name'].split('.')[0] in prefixes]
+   return self.respond({'version':VERSION,'server_time':int(time.time()),'coverage':{k:v for k,v in cov.items() if k!='merchants'},'sources':checks,'merchants':[{k:m[k] for k in ('id','name','products','fresh','fast_fresh','direct_fresh','monitor_state','sources')} for m in cov['merchants']]})
   if path=='/api/status':return self.respond(dict(ENGINE.status(),delivery=delivery_status()))
   if path=='/api/merchants':
    rows=products();return self.respond(registry.coverage(rows,ENGINE.status(rows)['sources'],ENGINE.config))

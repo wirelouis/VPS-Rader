@@ -70,3 +70,7 @@ python tools/verify-running.py --require-merchants 58 --wait 600 --report verifi
 - [版本变更](CHANGELOG.md)
 - [安全与隐私](SECURITY.md)
 - [历史开发记录](docs/DEVELOPMENT.md)
+
+### 生产部署诊断
+
+网页「数据源 → 导出诊断」可下载当前实例的版本、覆盖率和公开来源失败原因；不含 Token、订阅或聊天 ID。诊断请使用实际部署实例，而不是 GitHub Actions 的网络结果。预览版本 `1.0.1-rc.1` 增加独立商品故障隔离，常规联网验收延长至 5 分钟。正式版标签不覆盖。

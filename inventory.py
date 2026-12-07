@@ -313,7 +313,7 @@ class Engine:
                          updated=excluded.updated, last_success=CASE WHEN excluded.status='ok' THEN excluded.updated ELSE source_health.last_success END,
                          failures=CASE WHEN excluded.status='ok' THEN 0 WHEN excluded.status='error' THEN source_health.failures+1 ELSE source_health.failures END,
                          detail=excluded.detail''', (name, status, now, now if status == 'ok' else 0, int(status == 'error'), detail))
-        if status == 'error':
+        if status == 'error' and '.merchant.' not in name:
             LOG.warning('%s: %s', name, detail)
 
     def get_cursor(self, name):
@@ -390,7 +390,8 @@ class Engine:
             # An explicit unknown invalidates this source, not all others. Old/stale messages
             # cannot clobber a newer valid observation.
             if source!='catalog' and state == 'unknown' and (last or observed is not None) and (not last or observed is None or observed >= last['observed']):
-                c.execute("INSERT OR REPLACE INTO observations VALUES(?,?,?,?,?,?)", (key,source,'unknown',max(observed or now,last['observed'] if last else 0),now,ttl))
+                watermark=max(observed if observed is not None else 0,last['observed'] if last else 0)
+                c.execute("INSERT OR REPLACE INTO observations VALUES(?,?,?,?,?,?)", (key,source,'unknown',watermark,now,ttl))
                 c.execute('DELETE FROM pending WHERE product=? AND source=?', (key, source))
             return False
         if last and observed < last['observed']:
@@ -428,13 +429,13 @@ class Engine:
         quote=features.alert_quote(c,payload['id'],now,source)
         price_line=('报价：'+quote['price']+' · '+LABELS.get(quote['source'],quote['source'])) if quote else ('历史参考价：'+payload['price']) if payload.get('price') else '暂无近期报价'
         delay=payload.get('upstream_delay_s') if source in ('stockping','kunai') else None
-        return '\n'.join(x for x in ['补货提醒', REGISTRY.get(payload['merchant'],{}).get('name',payload['merchant'])+' · '+payload['name'],price_line,payload.get('region',''),payload.get('specs',''),payload.get('traffic',''),'库存来源：'+LABELS.get(source,source)+'（以商家结算页为准）',f'上游声明缓存约 {delay} 秒' if delay else ''] if x)
+        return '\n'.join(x for x in ['补货提醒', REGISTRY.get(payload['merchant'],{}).get('name',payload['merchant'])+' · '+payload['name'],price_line,payload.get('region',''),payload.get('specs',''),payload.get('traffic',''),'来源：'+LABELS.get(source,source),f'上游声明缓存约 {delay} 秒' if delay else ''] if x)
 
     def invalidate_merchant(self, source, merchant):
         with self.core.db() as c:
             c.execute('BEGIN IMMEDIATE')
             ids = [r['id'] for r in c.execute('SELECT id,payload FROM products') if json.loads(r['payload']).get('merchant') == merchant]
-            c.executemany("UPDATE observations SET status='unknown', observed=MAX(observed,?),received=? WHERE product=? AND source=?", ((int(time.time()),int(time.time()),x,source) for x in ids))
+            c.executemany("UPDATE observations SET status='unknown',received=? WHERE product=? AND source=?", ((int(time.time()),x,source) for x in ids))
             c.executemany('DELETE FROM pending WHERE product=? AND source=?', ((x,source) for x in ids))
 
     def products(self, now=None):
@@ -464,6 +465,8 @@ class Engine:
         with self.core.db() as c:
             health=[dict(r) for r in c.execute('SELECT * FROM source_health ORDER BY name')]
             for h in health:
+                if h['status']=='ok' and '.merchant.' in h['name'] and now-h['updated']>max(self.ttl,env_int('KUNAI_INTERVAL',60,30)*3):
+                    h['status']='stale'
                 if h['status']=='ok' and h['name'].endswith(('.stream','.events')) and now-h['updated']>180:
                     h['status']='stale'
                 if h['status']=='ok' and (h['name'].endswith('.snapshot') or h['name'].startswith(('official.','details.','custom-'))) and h['last_success'] and now-h['last_success']>max(self.ttl,env_int('DISCOVERY_INTERVAL',300,180)*3 if h['name'].startswith('official.') else env_int('DETAIL_INTERVAL',180,120)*3 if h['name'].startswith('details.') else 3600 if h['name'].startswith('custom-') else env_int('OVH_INTERVAL',300,120)*3 if h['name'].startswith('ovh.') else env_int('WHMCS_INTERVAL',180,60)*3 if h['name'].startswith('whmcs.') else env_int('VMRACK_INTERVAL',120,60)*2 if h['name'].startswith('vmrack.') else env_int('KUNAI_INTERVAL',60,30)*3 if h['name'].startswith('kunai.') else env_int('BUHUOLE_INTERVAL',600,300)*3 if h['name'].startswith('buhuole.') else env_int('AKILE_INTERVAL',60,30)*3 if h['name'].startswith('akile.') else env_int('CUBECLOUD_INTERVAL',180,120)*3 if h['name'].startswith('cubecloud.') else self.ttl):
@@ -544,7 +547,7 @@ class Adapter:
                 delay=self.interval
             except Exception as ex:
                 self.e.health(self.name+'.snapshot','error',f'{type(ex).__name__}: {ex}')
-                delay=max(self.interval,min(delay*2,900),getattr(ex,'retry',0))
+                delay=max(self.interval,min(delay*2,120 if isinstance(self,Aggregate) else 900),getattr(ex,'retry',0))
             self.e.stop.wait(delay)
 
 
@@ -556,6 +559,7 @@ class Aggregate(Adapter):
         self.merchants={}
         self.merchant_delay={}
         self.merchant_received=0
+        self.merchant_poll={}
         self.lock=threading.Lock()
         self.ready=threading.Event()
         self.ttl=max(engine.ttl,interval*3)
@@ -565,7 +569,7 @@ class Aggregate(Adapter):
         if not rows:
             raise ValueError('empty merchants response')
         check_complete(raw,rows)
-        result={};delays={}
+        result={};delays={};polls={}
         for r in rows:
             m=self.e.core.merchant(pick(r,'slug','merchant','merchant_id','id','name'))
             if not m:
@@ -579,11 +583,13 @@ class Aggregate(Adapter):
             # Require explicit freshness (not a catalog's generic updated_at).
             result[m]=(online,offline,ts)
             delay=r.get('source_delay_s');delays[m]=int(delay) if isinstance(delay,(int,float)) and not isinstance(delay,bool) and 0<=delay<=86400 else None
+            poll=r.get('poll_interval_s');polls[m]=float(poll) if isinstance(poll,(int,float)) and not isinstance(poll,bool) and 0<poll<=300 else None
         if not result:
             raise ValueError('no merchant identities recognized')
         with self.lock:
             self.merchants=result
             self.merchant_delay=delays
+            self.merchant_poll=polls
             self.merchant_received=now
         for m,(_,offline,_) in result.items():
             if offline:
@@ -615,63 +621,96 @@ class Aggregate(Adapter):
                 item['url']='https://'+host+'/cart.php?a=add&pid='+item['pid']
         return item,item['merchant']+':'+upstream
 
-    def observation_time(self, r, item, now, event=False):
+    def merchant_ttl(self, merchant):
         with self.lock:
-            online,offline,merchant_ts=self.merchants.get(item['merchant'],(False,False,None))
+            poll=self.merchant_poll.get(merchant)
+        return max(self.ttl, min(900, int(poll*3))) if poll else self.ttl
+
+    def observation_check(self, r, item, now, event=False):
+        merchant=item['merchant'];ttl=self.merchant_ttl(merchant)
+        with self.lock:
+            online,offline,merchant_ts=self.merchants.get(merchant,(False,False,None))
             health_received=self.merchant_received
-        if offline or not fresh(health_received,now,self.ttl) or (merchant_ts is not None and not fresh(merchant_ts,now,self.ttl)):
-            return None
+        if offline:return None,'offline'
+        if not fresh(health_received,now,self.ttl):return None,'health_stale'
+        if merchant_ts is not None and not fresh(merchant_ts,now,ttl):
+            return None,'future' if merchant_ts>now+5 else 'health_stale'
         ts=stamp(r,'observed_at','observedAt','checked_at','checkedAt','last_checked_at','lastCheckedAt','last_checked','lastChecked','last_success','lastSuccess','stock_updated_at','stockUpdatedAt','stock_checked_at','stockCheckedAt','last_seen_at','lastSeenAt')
         if event:
             ts=stamp(r,'ts','timestamp','created_at','createdAt','occurred_at','occurredAt','event_time','time') or ts
-            # An explicitly fresh event still needs a recently healthy merchant.
-            return ts if fresh(merchant_ts,now,self.ttl) or (online and fresh(ts,now,self.ttl)) else None
-        if ts is None:
+        elif ts is None:
             ts=merchant_ts
-        if not fresh(ts,now,self.ttl) or not (online or fresh(merchant_ts,now,self.ttl)):
-            return None
-        return ts
+        if ts is None:return None,'missing_time'
+        if ts>now+5:return None,'future'
+        if not fresh(ts,now,ttl):return None,'stale'
+        if not (online or fresh(merchant_ts,now,ttl)):return None,'health_unknown'
+        return ts,'ok'
+
+    def observation_time(self, r, item, now, event=False):
+        return self.observation_check(r,item,now,event)[0]
 
     def snapshot(self):
-        now=int(time.time())
-        requested=now
+        requested=int(time.time())
         _,_,merchants=self.e.client.json(self.base+'/merchants')
-        self.read_merchants(merchants,now)
+        self.read_merchants(merchants,requested)
         _,_,raw=self.e.client.json(self.base+'/products')
         now=int(time.time())
         rows=payload_rows(raw,('products','data','items','results'))
         check_complete(raw,rows)
         if isinstance(raw,dict) and isinstance(raw.get('count'),int) and raw['count']!=len(rows):raise ValueError('product snapshot count mismatch')
-        good=[]
+        good=[];stats=defaultdict(lambda:defaultdict(int));unrecognized=0
         for r in rows:
             n=self.normalize(r)
-            if n:
-                good.append((r,*n))
+            if n:good.append((r,*n));stats[n[0]['merchant']]['total']+=1
+            else:unrecognized+=1
         if not good or len(good)<len(rows)*.8:
             raise ValueError(f'only {len(good)}/{len(rows)} products recognized')
-        identities=[item['id'] for _,item,_ in good]
-        upstream_ids=[upstream for _,_,upstream in good]
-        if len(set(identities))!=len(identities) or len(set(upstream_ids))!=len(upstream_ids):
-            raise ValueError('duplicate or ambiguous merchant product IDs; review product variants')
-        count=0
+        # Quarantine ambiguous identities, not unrelated products. A repeated ID
+        # cannot provide an authoritative observation for either conflicting row.
+        from collections import Counter
+        ids=Counter(item['id'] for _,item,_ in good)
+        upstreams=Counter(upstream for _,_,upstream in good)
+        count=0;skipped=0;seen=set();incomplete=bool(unrecognized)
         with self.e.core.db() as c:
             c.execute('BEGIN IMMEDIATE')
             for rawrow,item,upstream in good:
-                ts=self.observation_time(rawrow,item,now)
+                m=item['merchant'];info=stats[m];ttl=self.merchant_ttl(m)
+                if ids[item['id']]>1 or upstreams[upstream]>1:
+                    info['identity_conflict']+=1;skipped+=1;incomplete=True
+                    continue
+                ts,reason=self.observation_check(rawrow,item,now)
                 state=item['status']
-                if state in ('in','out') and fresh(ts,now,self.ttl):
-                    count+=1
-                else:
-                    state='unknown'
-                key=self.e.identity(c,self.name,item,upstream)
-                if state=='unknown' or not features.price_fields(item.get('price')):
-                    c.execute('DELETE FROM quotes WHERE product=? AND source=? AND last_seen<=?',(key,self.name,ts if ts is not None else requested))
-                self.e.ingest(c,self.name,item,upstream,state,ts if ts is not None else requested,now,ttl=self.ttl,record_quote=(state!='unknown'))
-            self.e.reconcile_snapshot(c,self.name,{self.e.identity(c,self.name,item,upstream) for _,item,upstream in good},requested)
+                if state not in ('in','out') and reason=='ok':reason='unknown_stock'
+                if reason!='ok':state='unknown'
+                # A stale/missing observation never advances the last verified
+                # watermark to the local request time. Keep the catalogue entry.
+                c.execute('SAVEPOINT aggregate_item')
+                try:
+                    key=self.e.identity(c,self.name,item,upstream)
+                    if state=='unknown' or not features.price_fields(item.get('price')):
+                        c.execute('DELETE FROM quotes WHERE product=? AND source=? AND last_seen<=?',(key,self.name,ts if ts is not None else requested))
+                    self.e.ingest(c,self.name,item,upstream,state,ts,now,ttl=ttl,record_quote=(state!='unknown'))
+                    c.execute('RELEASE aggregate_item')
+                except ValueError:
+                    c.execute('ROLLBACK TO aggregate_item');c.execute('RELEASE aggregate_item')
+                    info['identity_conflict']+=1;skipped+=1;incomplete=True
+                    continue
+                seen.add(key)
+                info[reason]+=1
+                if reason=='ok':count+=1
+            # A malformed row must not cause unrelated archived identities to be
+            # treated as disappeared. Their genuine observations expire normally.
+            if not incomplete:self.e.reconcile_snapshot(c,self.name,seen,requested)
+        # Report merchant-specific causes even if every record is unverified.
+        # Use a separate namespace; ordinary health cards show only source totals.
+        for m in set(self.merchants)|set(stats):
+            info=stats[m];valid=info.get('ok',0);total=info.get('total',0)
+            reasons=','.join(f'{k}={v}' for k,v in sorted(info.items()) if k not in ('ok','total') and v)
+            self.e.health(self.name+'.merchant.'+m,'ok' if valid else 'error' if total else 'standby',f'{valid}/{total}'+(' '+reasons if reasons else ''))
         if count==0:
-            raise ValueError(f'{len(good)} catalog records imported; no trustworthy freshness/stock fields')
+            raise ValueError(f'{len(good)} catalog records; no valid inventory (see merchant checks)')
         self.ready.set()
-        return f'{count}/{len(good)} 个套餐具备有效库存时间'
+        return f'{count}/{len(good)} 套餐'+(f'，{skipped} 条身份冲突' if skipped else '')
 
     def event_record(self, c, event, now, notify, sse_id=None, event_name=None):
         kind=str(pick(event,'type','event','kind','event_type') or event_name or '').lower().replace('-','_')
@@ -704,13 +743,14 @@ class Aggregate(Adapter):
         ts=self.observation_time(event,item,now,event=True)
         eid=pick(event,'event_id','eventId','id') or sse_id
         # Hash stable semantic content so SSE and long-poll duplicate deliveries converge.
-        if not fresh(ts,now,self.ttl):
+        ttl=self.merchant_ttl(item['merchant'])
+        if not fresh(ts,now,ttl):
             return False
         state='in' if kind=='restock' else 'out'
         digest=hashlib.sha256(f'{upstream}|{state}|{ts}'.encode()).hexdigest()
         if c.execute('INSERT OR IGNORE INTO seen_events VALUES(?,?,?)',(self.name,digest,now)).rowcount==0:
             return True
-        self.e.ingest(c,self.name,item,upstream,state,ts,now,ttl=self.ttl,notify=notify,record_quote=event_has_quote)
+        self.e.ingest(c,self.name,item,upstream,state,ts,now,ttl=ttl,notify=notify,record_quote=event_has_quote)
         return True
 
     def poll_events(self, wait=0):

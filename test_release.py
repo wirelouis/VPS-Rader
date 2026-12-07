@@ -60,4 +60,4 @@ class CubeCloudReleaseTests(unittest.TestCase):
             self.assertEqual(c.execute('PRAGMA integrity_check').fetchone()[0],'ok')
             self.assertEqual(c.execute('SELECT COUNT(*) FROM subs WHERE chat=123 AND product=?',('dmit:186',)).fetchone()[0],1)
             self.assertEqual(c.execute('SELECT COUNT(*) FROM products').fetchone()[0],88)
-        self.assertEqual(VERSION,'1.0.0')
+        self.assertRegex(VERSION,r'^\d+\.\d+\.\d+(?:-rc\.\d+)?$')

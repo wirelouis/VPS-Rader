@@ -1,10 +1,5 @@
 name: Publish v1.0.0
 on:
-  push:
-    branches: [main]
-    paths:
-      - version.py
-      - .github/workflows/release-1.0.yml
   workflow_dispatch:
 permissions:
   contents: write

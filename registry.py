@@ -19,7 +19,23 @@ def coverage(products, health, config):
         slow=[p for p in live if p.get('inventory_source')=='buhuole']
         direct=[p for p in rows if any(o.get('fresh') and o.get('status') in ('in','out') and o['source'] not in ('stockping','kunai','buhuole') for o in p.get('sources',[]))]
         seen={o['source'] for p in rows for o in p.get('sources',[]) if o.get('fresh') and o.get('status') in ('in','out')}
+        # Report actual relevant workers, not generic adapter labels. Aggregate
+        # transport errors apply to its known merchants, even before any product exists.
         h=[x for x in health if x['name'].endswith('.'+key) or x['name']==key+'.snapshot']
+        if entry['aggregate']:
+            h += [x for x in health if x['name'] in ('stockping.snapshot','kunai.snapshot')]
+        h=list({x['name']:x for x in h}.values())
+        active=[x for x in h if x['status']!='disabled']
+        # Preserve the API's existing coverage state for scripts. Operational
+        # status is a separate field; never call an unconnected catalogue live.
+        if key in config.get('disabled_merchants',[]):monitor='disabled'
+        elif fast:monitor='live'
+        elif slow:monitor='low_frequency'
+        elif any(x['status']=='starting' for x in active):monitor='starting'
+        elif any(x['status'] in ('error','stale') for x in active):monitor='error'
+        elif h and not active:monitor='disabled'
+        elif rows:monitor='catalogued'
+        else:monitor='pending' 
         if fast:status='live'
         elif slow:status='low_frequency'
         elif rows:status='catalogued'
@@ -27,7 +43,7 @@ def coverage(products, health, config):
         out.append(dict(id=key,name=entry['name'],target=key in REGISTRY,aggregate_reported=entry['aggregate'],adapter=entry['adapter'],
             official_pages=entry['pages'],products=len(rows),fresh=len(live),fast_fresh=len(fast),slow_fresh=len(slow),direct_fresh=len(direct),unknown=len(rows)-len(live),
             special=sum(p.get('kind') in ('special','historical') for p in rows),with_pid=sum(bool(p.get('pid')) for p in rows),
-            sources=sorted(seen),state=status,checks=h))
+            sources=sorted(seen),state=status,monitor_state=monitor,checks=h))
     return {'target_merchants':len(REGISTRY),'catalogued_merchants':sum(bool(x['products']) for x in out if x['target']),
             'live_merchants':sum(bool(x['fast_fresh']) for x in out if x['target']), 'observed_merchants':sum(bool(x['fresh']) for x in out if x['target']), 'low_frequency_merchants':sum(bool(x['slow_fresh']) and not x['fast_fresh'] for x in out if x['target']),'direct_live_merchants':sum(bool(x['direct_fresh']) for x in out if x['target']),
             'aggregate_reported':sum(x['aggregate'] for x in REGISTRY.values()),'merchants':out}

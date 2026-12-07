@@ -22,8 +22,9 @@ def main():
      page.locator('#rows button').first.click();expect(page.locator('#history-dialog')).to_be_visible();expect(page.locator('#history-info')).not_to_contain_text('正在')
      page.locator('#history-close').click();page.locator('#quick-in').click();expect(page.locator('#stock')).to_have_value('in');page.locator('#reset-filters').click();assert page.locator('#query').input_value()=='' and page.locator('#stock').input_value()=='';page.locator('#quick-archive').click();assert page.locator('#quick-archive').get_attribute('aria-pressed')=='true';page.locator('#reset-filters').click();page.locator('#sort-order').select_option('price');assert '币种与账期' in page.locator('#count').inner_text();page.locator('#reset-filters').click();
      if width<650:expect(page.locator('.catalog-main table')).to_have_css('display','block')
-     page.locator('#coverage summary').click()
+     page.locator('#tab-merchants').click();expect(page.locator('#coverage')).to_be_visible()
      assert page.locator('#coverage-rows tr').count()>=58,'merchant coverage missing'
+     page.locator('#coverage-rows button').first.click();expect(page.locator('#merchant-dialog')).to_be_visible();page.locator('#merchant-close').click();page.locator('#tab-products').click();expect(page.locator('#products-panel')).to_be_visible();page.locator('#tab-health').click();expect(page.locator('#diagnostics-download')).to_be_visible();page.locator('#tab-products').click();page.locator('#advanced summary').click();expect(page.locator('#source-filter')).to_be_visible();page.locator('#advanced summary').click()
      cdp=context.new_cdp_session(page)
      def evaluate(expression):return cdp.send('Runtime.evaluate',{'expression':expression,'returnByValue':True})['result'].get('value')
      assert evaluate('document.documentElement.scrollWidth <= innerWidth+1'),'page horizontal overflow'
