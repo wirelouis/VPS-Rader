@@ -79,6 +79,38 @@ class SubscriptionWebTests(unittest.TestCase):
             self.e.ingest(c,'stockping',p,p['id'],'in',now+1,now+1)
             self.assertEqual(c.execute('SELECT count(*) FROM outbox').fetchone()[0],0)
 
+    def test_persistent_renewal_and_device_limit(self):
+        now=int(time.time())
+        with app.db(write=True) as c:
+            issued=subscriptions.issue_session(c,1,True,'测试',now)
+            token=issued['token']
+            self.assertEqual(issued['expires_in'],90*86400)
+            self.assertIsNone(subscriptions.renew(c,token,now+1))
+            self.assertEqual(subscriptions.renew(c,token,now+3601)['expires_in'],90*86400)
+            temp=subscriptions.issue_session(c,2,False,'临时设备',now)
+            self.assertEqual(subscriptions.renew(c,temp['token'],now+3601)['expires_in'],86400-3601)
+            for _ in range(9):self.assertEqual(subscriptions.issue_session(c,1,now=now)['state'],'connected')
+            self.assertEqual(subscriptions.issue_session(c,1,now=now)['state'],'limit')
+            self.assertIsNotNone(subscriptions.session_info(c,token,now))
+            subscriptions.verified_bot(c,123)
+            subscriptions.verified_bot(c,123)
+            self.assertIsNotNone(subscriptions.session_info(c,token,now))
+            app_chat=3
+            c.execute('INSERT OR IGNORE INTO subs(chat,product) VALUES(?,?)',(app_chat,'dmit:186'))
+            self.assertTrue(subscriptions.verified_bot(c,456))
+            self.assertIsNone(subscriptions.session_info(c,token,now))
+            self.assertEqual(subscriptions.notification_state(c,app_chat),'reauthorize')
+            self.assertTrue(c.execute('SELECT 1 FROM subs WHERE chat=?',(app_chat,)).fetchone())
+    def test_pair_code_response_recovery(self):
+        with app.db(write=True) as c:
+            code=subscriptions.create_pair(c,1)
+            a=subscriptions.exchange(c,code,proof='x'*43)
+            b=subscriptions.exchange(c,code,proof='x'*43)
+            self.assertEqual(a['token'],b['token'])
+            self.assertIsNone(subscriptions.exchange(c,code,proof='y'*43))
+            subscriptions.revoke(c,1)
+            self.assertIsNone(subscriptions.exchange(c,code,proof='x'*43))
+
 class WHMCSIdentityTests(unittest.TestCase):
     def test_seo_identity_and_stock(self):
         host=registry.hosts_for('dmit');u='https://www.dmit.io/index.php?rp=%2Fstore%2Fblack-friday-2024%2F1-gb-kvm-vps-black-friday-2024';key,pid,canonical=discovery.product_link(u,'dmit',host)

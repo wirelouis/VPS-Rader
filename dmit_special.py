@@ -67,9 +67,23 @@ def official_pid(row):
         except ValueError:continue
     return next(iter(found)) if len(found)==1 else None
 
+def ding_snapshot_time(html,entries):
+    # VPSding explicitly reports a Beijing-time catalogue update and describes
+    # a batch inventory poll. Accept that timestamp only for a complete snapshot
+    # with a matching reported count and a unique official PID per product.
+    text=Tree(html).root.text()
+    update=re.findall(r'数据更新于\s*(20\d\d-\d\d-\d\d\s+\d\d:\d\d(?::\d\d)?)\s*[（(]北京时间[）)]',text)
+    counts=re.findall(r'现收录\s*(\d+)\s*款套餐',text)
+    pids=[official_pid(row) for row,_,_ in entries]
+    if len(update)!=1 or len(counts)!=1 or not re.search(r'约每\s*2\s*分钟检查一次',text):return None
+    if int(counts[0])!=len(pids) or None in pids or len(set(pids))!=len(pids):return None
+    return stamp(update[0])
+
 def parse(source,html):
     out={};conflicts=set()
-    for row,cells,values in rows(html):
+    entries=list(rows(html))
+    snapshot=ding_snapshot_time(html,entries) if source=='dmitding' else None
+    for row,cells,values in entries:
         if source=='dmitea':
             if len(values)<4:continue
             m=re.search(r'\bPID\s*[:：]\s*([a-zA-Z0-9_-]+)',values[0])
@@ -87,7 +101,7 @@ def parse(source,html):
             st=next(iter(states)) if len(states)==1 else 'unknown'
             # Neither a page footer nor relative "just now" is an item clock.
             # Use only an explicit product-cell time. Otherwise catalogue only.
-            ts=next((t for t in (stamp(v) for v in values) if t),None)
+            ts=next((t for t in (stamp(v) for v in values) if t),None) or snapshot
         item=(pid,uid,st,ts)
         if pid in out and out[pid]!=item:conflicts.add(pid)
         out[pid]=item
@@ -136,7 +150,8 @@ class DmitSpecial(Adapter):
                 if st not in ('in','out') or not fresh(ts,now,self.ttl):
                     self.e.check_product(c,p['id'],self.name,'missing_observation_time' if ts is None else 'expired_observation' if st in ('in','out') else 'no_explicit_stock_signal',now,ts)
                     continue
-                self.e.ingest(c,self.name,p,uid,st,ts,now,ttl=self.ttl,record_quote=False,time_basis='product_observation')
+                self.e.ingest(c,self.name,p,uid,st,ts,now,ttl=self.ttl,record_quote=False,time_basis='source_snapshot' if self.name=='dmitding' else 'product_observation')
                 valid+=1
         if not matched:raise ValueError('no matching special product identity')
+        if not valid:raise ValueError(f'{matched} 个匹配，缺少有效库存时间或库存信号')
         return f'{matched} 个匹配；{valid} 个有效库存；{matched-valid} 个仅目录或过期（非实时）'

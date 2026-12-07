@@ -60,6 +60,12 @@ def render_catalog(stop=None,timeout=150):
             response=page.goto(URL,wait_until='domcontentloaded',timeout=25000)
             if not response or response.status!=200 or not allowed_request(page.url,'GET'):
                 raise ValueError('VMRack public page unavailable')
+            # The default active section is not guaranteed to be the VPS tab.
+            # Use only the explicitly named public navigation control.
+            cloud=page.get_by_role('button',name='云服务器',exact=True)
+            cloud.wait_for(state='visible',timeout=12000)
+            cloud.click(timeout=5000)
+            page.wait_for_timeout(500)
             table=page.locator('table:visible').filter(has_text=re.compile(r'vCPU|核心',re.I)).filter(has_text=re.compile(r'内存|RAM|memory',re.I)).filter(has_text=re.compile(r'存储|硬盘|SSD|storage',re.I)).first
             try:table.wait_for(state='visible',timeout=25000)
             except PWTimeout:

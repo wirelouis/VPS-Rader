@@ -445,7 +445,10 @@ def bot_loop():
  while True:
   try:
    with db() as c:ready=bot_identity_ready(c)
-   if not bot_username() or not ready:discover_bot()
+   if not bot_username() or not ready:
+    discover_bot()
+    with db() as c:
+     row=c.execute("SELECT value FROM meta WHERE key='tg_offset'").fetchone();offset=int(row[0]) if row else 0
    with db() as c:ready=bot_identity_ready(c)
    if not ready:time.sleep(5);continue
    for u in tg('getUpdates',{'offset':offset,'timeout':25,'allowed_updates':['message','callback_query']}):
@@ -678,7 +681,7 @@ class Handler(BaseHTTPRequestHandler):
   if public_url():return True
   try:host=urllib.parse.urlsplit('//'+self.headers.get('Host','')).hostname
   except ValueError:return False
-  return host in ('localhost','127.0.0.1','::1') or os.getenv('RADAR_ALLOW_INSECURE_HTTP','0')=='1'
+  return (host in ('localhost','127.0.0.1','::1') and self.client_address[0] in ('127.0.0.1','::1')) or os.getenv('RADAR_ALLOW_INSECURE_HTTP','0')=='1'
  def session_cookie(self,token='',remember=True,expires=0,clear=False):
   return 'radar_session='+token+'; Path=/; HttpOnly; SameSite=Lax'+('; Max-Age=0' if clear else '; Max-Age='+str(max(0,expires)) if remember else '')+('; Secure' if public_url() else '')
  def do_POST(self):
@@ -722,7 +725,9 @@ class Handler(BaseHTTPRequestHandler):
      with db() as c:row=c.execute('SELECT approved,proof_hash FROM bot_links WHERE hash=? AND expires>?',(subscriptions.digest(key),int(time.time()))).fetchone()
      if not row or not bot_link.hmac.compare_digest(row['proof_hash'],subscriptions.digest(proof)):return self.respond({'state':'expired'})
      if not row['approved']:return self.respond({'state':'pending'})
-     with db(write=True,priority=True) as c:result=bot_link.claim(c,key,proof,chat_allowed)
+     with db(write=True,priority=True) as c:
+     if not bot_identity_ready(c):return self.respond({'error':'正在核对机器人身份，请稍后重试。'},status=503)
+     result=bot_link.claim(c,key,proof,chat_allowed)
      token=result.pop('token',None)
      cookie=None
      if token:cookie=self.session_cookie(token,result.pop('remember',True),result['expires_in'])

@@ -634,3 +634,9 @@ body.inventory-page > .topbar, body.subscriptions-page > .topbar {
   ::view-transition-old(*), ::view-transition-new(*) { animation-duration: .001s !important; }
   .topbar .nav-tab { transition: none; }
 }
+
+#telegram-account{display:inline-flex;align-items:center;justify-content:center;white-space:nowrap;min-height:30px;padding:0 9px;font-size:12px;border:1px solid var(--line);border-radius:6px;text-decoration:none;color:var(--text)}
+#telegram-account[data-state=connected]{color:var(--accent)}
+#device-panel .entry{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+#device-panel .entry p{flex-basis:100%;margin:0}
+@media(max-width:760px){body.inventory-page > .topbar,body.subscriptions-page > .topbar{flex-wrap:wrap}.topbar-left{flex:1 1 100%;justify-content:space-between}.topbar-right{flex:1 1 100%;justify-content:flex-end}#telegram-account{font-size:12px;min-height:28px}}

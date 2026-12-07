@@ -89,3 +89,11 @@ class V21(unittest.TestCase):
         self.assertEqual(rows[0][:3],('183','587bce30','out'))
         self.assertEqual(len(parse('dmitea',html.replace('Pro Wee','Pro MINI'))),0)
         with self.assertRaises(inv.FetchError):self.e.merchant_get('dmit','https://www.dmit.io/cart.php?a=add&pid=183')
+
+    def test_ding_complete_timestamp_only(self):
+        html='<p>现收录 1 款套餐，约每 2 分钟检查一次</p><p>数据更新于 2026-12-08 04:54（北京时间）</p><table><tr><td>LAX.Pro.MALIBU</td><td>缺货</td><td><a href="https://www.dmit.io/aff.php?aff=5&amp;pid=186">官网查看</a></td></tr></table>'
+        result=parse('dmitding',html)
+        self.assertEqual(result[0][:3],('186','186','out'))
+        self.assertIsInstance(result[0][3],int)
+        self.assertIsNone(parse('dmitding',html.replace('1 款套餐','2 款套餐'))[0][3])
+        self.assertIsNone(parse('dmitqixi',html)[0][3])

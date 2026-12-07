@@ -40,13 +40,16 @@ def main():
                 for width,height in [(1440,900),(390,844)]:
                     context=browser.new_context(viewport={'width':width,'height':height});page=context.new_page();errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
                     page.goto(base+'/subscriptions?product=dmit%3A186&min_cpu=2&merchant=dmit');expect(page.locator('#connect-start')).to_be_enabled()
-                    page.evaluate('window.open=()=>null');page.locator('#connect-start').click();expect(page.locator('#connect-code')).to_be_visible()
+                    page.evaluate('window.open=()=>null');page.locator('#connect-start').click();expect(page.locator('#connect-code')).to_be_visible();expect(page.locator('#connect-qr')).to_be_visible()
                     key=urllib.parse.parse_qs(urllib.parse.urlsplit(page.locator('#open-bot').get_attribute('href')).query)['start'][0][5:]
                     code=page.locator('#connect-number').inner_text();page.reload();expect(page.locator('#connect-number')).to_have_text(code)
                     with patch.object(app,'send'),patch.object(app,'tg'):
                         app.handle({'callback_query':{'id':'test','from':{'id':width+10000},'message':{'chat':{'id':width+10000,'type':'private'}},'data':'link:'+key}})
                     expect(page.locator('#manage')).to_be_visible(timeout=12000);expect(page.locator('#chosen-merchant')).to_contain_text('DMIT');expect(page.locator('[data-field="min_cpu"]')).to_have_value('2')
                     page.locator('#follow').click();expect(page.locator('#item-list')).to_contain_text('MALIBU');page.reload();expect(page.locator('#item-list')).to_contain_text('MALIBU')
+                    page.locator('#show-devices').click();expect(page.locator('#device-list')).to_contain_text('当前设备');page.locator('#hide-devices').click()
+                    cookies=context.storage_state();assert any(c['name']=='radar_session' and c['httpOnly'] and c['expires']>0 for c in cookies['cookies'])
+                    fresh=browser.new_context(storage_state=cookies,viewport={'width':width,'height':height});tab=fresh.new_page();tab.goto(base+'/subscriptions');expect(tab.locator('#item-list')).to_contain_text('MALIBU');fresh.close()
                     # Follow/unfollow on the inventory page without a navigation or confirmation.
                     page.goto(base+'/');page.locator('#query').fill('MALIBU')
                     watch=page.locator('#rows [data-watch-product="dmit:186"]')
