@@ -193,13 +193,18 @@
       "note": "促销包含非 VPS 和附加服务；不把它们算作独立 VPS。"
     },
     "saltyfish": {
-      "state": "confirmed_archive_only",
+      "state": "confirmed",
       "sources": [
         "https://www.nodeseek.com/post-590846-1",
         "https://www.nodeseek.com/post-1089944-1",
-        "https://www.nodeseek.com/post-382495-1"
+        "https://www.nodeseek.com/post-382495-1",
+        "https://t.me/s/SaltyFishIO?before=299",
+        "https://t.me/SaltyFishIO/499",
+        "https://t.me/s/SaltyFishIO/586",
+        "https://t.me/s/lowendaff_blog?before=1537",
+        "https://www.nodeseek.com/post-39638-1"
       ],
-      "note": "FRA.E2.BF2023 独立历史型号；其他 Nano/Special、周年庆链接需进一步核对原始 PID，不猜测购买地址。"
+      "note": "官方原始活动购买 PID 114/116/117/148/152 已核对；E1/P1/E2 Nano 和 BF2023 分地区独立监控，不将无 PID 的其他社区交易记录绑定到这些商品。"
     },
     "vps.taxi": {
       "state": "identity_incomplete",
@@ -368,25 +373,32 @@
       "note": "第三方活动资料为常规套餐优惠码；未确认独立活动 SKU。"
     },
     "buyvm": {
-      "state": "historical_review_incomplete",
+      "state": "no_independent_vps_offer_confirmed",
       "sources": [
-        "https://my.frantech.ca/cart.php"
+        "https://my.frantech.ca/cart.php",
+        "https://wiki.buyvm.net/doku.php/faq",
+        "https://lowendtalk.com/discussion/comment/3574774"
       ],
-      "note": "实际官方目录审计已取得商品库存；历史活动搜索未找到充分的独立商品证据，不判定该商家不存在特价。"
+      "note": "常规补货与社区活动讨论已审查；暂未找到充分的独立优惠 SKU 证据，不能证明从无活动。"
     },
     "digitalvirt": {
-      "state": "historical_review_incomplete",
+      "state": "coupon_only_found",
       "sources": [
-        "https://www.digitalvirt.com/store/jp-vps-lite"
+        "https://www.digitalvirt.com/store/jp-vps-lite",
+        "https://digitalvirt.com/act",
+        "https://www.gwvpsceping.com/4372.html"
       ],
-      "note": "实际官方目录审计已取得商品库存；历史活动搜索未找到充分的独立商品证据，不判定该商家不存在特价。"
+      "note": "活动页与周年活动资料显示优惠券、续费折扣或常规产品配置升级，未确认独立活动 PID。"
     },
     "cubecloud": {
-      "state": "historical_review_incomplete",
+      "state": "coupon_only_found",
       "sources": [
-        "https://www.cubecloud.net/store/lax-lite?language=chinese"
+        "https://www.cubecloud.net/store/lax-lite?language=chinese",
+        "https://t.me/s/CubeCloudNews?after=2",
+        "https://www.vps365.cn/vendors/cubecloud",
+        "https://t.me/s/vpscang/7556"
       ],
-      "note": "实际官方目录审计已取得商品库存；历史活动搜索未找到充分的独立商品证据，不判定该商家不存在特价。"
+      "note": "找到活动折扣与限量年付线索，但未取得独立商品 SKU，不将普通套餐库存绑定到活动。"
     },
     "matrixidc": {
       "state": "confirmed",

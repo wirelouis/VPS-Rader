@@ -550,21 +550,98 @@
     "note": "历史独立活动产品，不推测子套餐 ID，不把官网通用现货字样当作库存。"
   },
   {
-    "id": "saltyfish:archive:fra-e2-bf2023",
+    "id": "saltyfish:114",
     "merchant": "saltyfish",
-    "name": "FRA.E2.BF2023",
-    "pid": "",
+    "name": "SJC.E1.NANO",
+    "pid": "114",
+    "kind": "historical",
+    "region": "US",
+    "price": "",
+    "specs": "",
+    "traffic": "",
+    "url": "https://portal.saltyfish.io/cart.php?a=add&pid=114",
+    "source": "https://t.me/s/SaltyFishIO?before=299",
+    "promotion_offer": {
+      "published_price": "CNY 280/year",
+      "published_specs": "1 vCPU / 512 MB / 10 GB / 750 GB / 500 Mbps",
+      "conditions": "官方历史限量活动；原始购买 PID 与套餐型号已核对。历史价格及规格不代表当前销售条件。"
+    },
+    "note": "仅通过同一 PID 的可靠库存观测更新；不关联其他地区或普通 Nano SKU。"
+  },
+  {
+    "id": "saltyfish:116",
+    "merchant": "saltyfish",
+    "name": "SJC.P1.NANO",
+    "pid": "116",
+    "kind": "historical",
+    "region": "US",
+    "price": "",
+    "specs": "",
+    "traffic": "",
+    "url": "https://portal.saltyfish.io/cart.php?a=add&pid=116",
+    "source": "https://t.me/s/SaltyFishIO?before=299",
+    "promotion_offer": {
+      "published_price": "CNY 280/year",
+      "published_specs": "1 vCPU / 512 MB / 8 GB / 400 GB / 300 Mbps",
+      "conditions": "官方历史限量活动；原始购买 PID 与套餐型号已核对。历史价格及规格不代表当前销售条件。"
+    },
+    "note": "仅通过同一 PID 的可靠库存观测更新；不关联其他地区或普通 Nano SKU。"
+  },
+  {
+    "id": "saltyfish:117",
+    "merchant": "saltyfish",
+    "name": "FRA.P1.NANO",
+    "pid": "117",
     "kind": "historical",
     "region": "DE",
     "price": "",
     "specs": "",
     "traffic": "",
-    "url": "",
-    "source": "https://www.nodeseek.com/post-1089944-1",
+    "url": "https://portal.saltyfish.io/cart.php?a=add&pid=117",
+    "source": "https://t.me/s/SaltyFishIO?before=299",
+    "promotion_offer": {
+      "published_price": "CNY 280/year",
+      "published_specs": "1 vCPU / 512 MB / 8 GB / 400 GB / 300 Mbps",
+      "conditions": "官方历史限量活动；原始购买 PID 与套餐型号已核对。历史价格及规格不代表当前销售条件。"
+    },
+    "note": "仅通过同一 PID 的可靠库存观测更新；不关联其他地区或普通 Nano SKU。"
+  },
+  {
+    "id": "saltyfish:148",
+    "merchant": "saltyfish",
+    "name": "FRA.E2.BF2023",
+    "pid": "148",
+    "kind": "historical",
+    "region": "DE",
+    "price": "",
+    "specs": "",
+    "traffic": "",
+    "url": "https://portal.saltyfish.io/cart.php?a=add&pid=148",
+    "source": "https://t.me/SaltyFishIO/499",
     "promotion_offer": {
       "published_price": "CNY 499/year",
-      "conditions": "历史独立黑五型号；社区留档，暂未取得可核对的购买 PID 或 SKU，不关联普通 E2 库存。"
+      "published_specs": "4 vCPU / 4 GB / 50 GB / 1000 GB / 150 Mbps",
+      "conditions": "官方历史限量活动；原始购买 PID 与套餐型号已核对。历史价格及规格不代表当前销售条件。"
     },
-    "note": "实际持有者报告与独立型号档案相符；无实时库存推断。"
+    "note": "仅通过同一 PID 的可靠库存观测更新；不关联其他地区或普通 Nano SKU。"
+  },
+  {
+    "id": "saltyfish:152",
+    "merchant": "saltyfish",
+    "name": "FRA.E2.NANO",
+    "pid": "152",
+    "kind": "historical",
+    "region": "DE",
+    "price": "",
+    "specs": "",
+    "traffic": "",
+    "url": "https://portal.saltyfish.io/cart.php?a=add&pid=152",
+    "source": "https://t.me/s/SaltyFishIO/586",
+    "promotion_offer": {
+      "published_price": "CNY 280/year",
+      "published_specs": "1 vCPU / 1 GB / 10 GB / 600 GB / 150 Mbps",
+      "conditions": "官方历史限量活动；原始购买 PID 与套餐型号已核对。历史价格及规格不代表当前销售条件。"
+    },
+    "note": "仅通过同一 PID 的可靠库存观测更新；不关联其他地区或普通 Nano SKU。"
   }
 ]

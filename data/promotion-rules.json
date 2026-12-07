@@ -329,6 +329,51 @@
       "name_regex": "^FRA\\.E2\\.BF2023$",
       "source": "https://www.nodeseek.com/post-1089944-1",
       "note": "Independent historical named black-Friday model; no ordinary E2 alias."
+    },
+    {
+      "id": "saltyfish-promo-114",
+      "merchant": "saltyfish",
+      "decision": true,
+      "pid_regex": "^114$",
+      "name_regex": "^(?:SJC[. -])?E1[. -]NANO$",
+      "source": "https://t.me/s/SaltyFishIO?before=299",
+      "note": "Official limited campaign; original purchase PID confirmed, historic quote is not a current price."
+    },
+    {
+      "id": "saltyfish-promo-116",
+      "merchant": "saltyfish",
+      "decision": true,
+      "pid_regex": "^116$",
+      "name_regex": "^(?:SJC[. -])?P1[. -]NANO$",
+      "source": "https://t.me/s/SaltyFishIO?before=299",
+      "note": "Official limited campaign; original purchase PID confirmed, historic quote is not a current price."
+    },
+    {
+      "id": "saltyfish-promo-117",
+      "merchant": "saltyfish",
+      "decision": true,
+      "pid_regex": "^117$",
+      "name_regex": "^(?:FRA[. -])?P1[. -]NANO$",
+      "source": "https://t.me/s/SaltyFishIO?before=299",
+      "note": "Official limited campaign; original purchase PID confirmed, historic quote is not a current price."
+    },
+    {
+      "id": "saltyfish-promo-148",
+      "merchant": "saltyfish",
+      "decision": true,
+      "pid_regex": "^148$",
+      "name_regex": "^FRA[. -]E2[. -]BF2023$",
+      "source": "https://t.me/SaltyFishIO/499",
+      "note": "Official limited campaign; original purchase PID confirmed, historic quote is not a current price."
+    },
+    {
+      "id": "saltyfish-promo-152",
+      "merchant": "saltyfish",
+      "decision": true,
+      "pid_regex": "^152$",
+      "name_regex": "^(?:FRA[. -])?E2[. -]NANO$",
+      "source": "https://t.me/s/SaltyFishIO/586",
+      "note": "Official limited campaign; original purchase PID confirmed, historic quote is not a current price."
     }
   ]
 }

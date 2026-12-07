@@ -42,6 +42,11 @@ class ExpansionTests(unittest.TestCase):
         self.assertFalse(cq.is_special(cq.normalize({'id':'matrixidc:sample','merchant':'matrixidc','name':'Q2 - LA - 标准款'})))
         self.assertFalse(cq.is_special(cq.normalize({'id':'saltyfish:sample','merchant':'saltyfish','name':'FRA.E2.Nano'})))
 
+    def test_saltyfish_exact_pids(self):
+        for pid,name in [('114','SJC.E1.NANO'),('116','SJC.P1.NANO'),('117','FRA.P1.NANO'),('148','FRA.E2.BF2023'),('152','FRA.E2.NANO')]:
+            self.assertTrue(cq.is_special(cq.normalize({'id':'saltyfish:'+pid,'pid':pid,'merchant':'saltyfish','name':name})))
+        self.assertFalse(cq.is_special(cq.normalize({'id':'saltyfish:987','pid':'987','merchant':'saltyfish','name':'FRA.P1.NANO'})))
+
     def test_666_archive_only_merge_unique_annual_exact_quote(self):
         import app, tempfile, time
         from gap_review import reconcile_666_campaigns
