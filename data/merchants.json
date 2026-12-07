@@ -757,12 +757,13 @@
     ],
     "hosts": [
       "vmrack.net",
-      "www.vmrack.net"
+      "www.vmrack.net",
+      "api.vmrack.net"
     ],
     "adapter": "vmrack",
     "evidence": "official_page_reference",
     "live_verified": false,
-    "note": "Public table or VPS product card, explicit stock badges only. Browser-rendered content may require optional local renderer.",
+    "note": "Public pricing table via isolated rendered browser; exact rows and explicit stock labels. Login-required package API is not used.",
     "retired": false,
     "aliases": [],
     "link_hosts": [

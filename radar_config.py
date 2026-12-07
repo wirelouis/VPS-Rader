@@ -22,7 +22,7 @@ INTEGER_SETTINGS = {
 }
 BOOLEAN_SETTINGS = {k+'_ENABLED': k not in ('BUHUOLE','SPACEVPS')
                     for k in ('STOCKPING','KUNAI','SSE','PPFLIGHT','WHMCS','DMITPID',
-                              'VMRACK','DISCOVERY','OVH','BUHUOLE','SPACEVPS',
+                              'VMRACK','VMRACK_RENDER','DISCOVERY','OVH','BUHUOLE','SPACEVPS',
                               'AKILE','CUBECLOUD')}
 API_DEFAULTS = {
     'STOCKPING_API': 'https://stockping.meowvps.com/v1',

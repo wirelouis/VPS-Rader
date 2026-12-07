@@ -9,7 +9,7 @@ services:
       - ALL
     read_only: true
     tmpfs:
-      - /tmp:rw,noexec,nosuid,size=32m
+      - /tmp:rw,nosuid,nodev,size=256m
     logging:
       driver: json-file
       options:

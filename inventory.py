@@ -1871,7 +1871,44 @@ class VMRack(Adapter):
     PAGES=(URL,'https://www.vmrack.net/zh-CN/vps')
     def __init__(self,e):
         super().__init__(e,'vmrack',env_int('VMRACK_INTERVAL'))
-    def parse(self,html):
+
+    @staticmethod
+    def mode(item):
+        if item.get('bandwidth_mode'):return item['bandwidth_mode']
+        t=' '.join(str(item.get(k) or '') for k in ('specs','traffic'))
+        if re.search(r'不限流量|无限流量|unlimited|unmetered',t,re.I):return '无限流量'
+        if re.search(r'(?:GB|TB|G|T)\s*/\s*(?:月|month|mo)',t,re.I):return '流量计费'
+        if re.search(r'固定带宽|fixed bandwidth',t,re.I):return '固定带宽'
+        return ''
+
+    @classmethod
+    def identity_key(cls,item):
+        from features import price_fields
+        cycle=(price_fields(item.get('price')) or {}).get('cycle','')
+        name=str(item.get('name') or '').strip().upper()
+        region='LAX' if re.search(r'LAX|洛杉矶|洛杉磯|Los Angeles',str(item.get('region')),re.I) else str(item.get('region') or '').strip().casefold()
+        dc=item.get('datacenter') or next(iter(re.findall(r'DC[12]',name)),'')
+        return '|'.join((name,region,str(dc).replace('LAX-',''),cls.mode(item),cycle))
+
+    @staticmethod
+    def explicit_state(text):
+        from discovery import OUT_MARKER
+        if OUT_MARKER.search(text) or re.search(r'已售罄|缺货|无货|sold\s*out|out of stock',text,re.I):return 'out'
+        if re.search(r'库存紧张|库存充足|库存有限|有货|\bin stock\b|[1-9]\d*\s+available',text,re.I):return 'in'
+        return 'unknown'
+
+    def row_item(self,name,region,price,specs,traffic='',context=None):
+        context=context or {}
+        item={'merchant':'vmrack','pid':'','name':name,'region':region,'price':price,'specs':specs,'traffic':traffic,
+              'kind':'regular','source':self.URL,'url':self.URL,'note':'Public VMRack product row; current stock requires an explicit status.'}
+        if context.get('dc'):item['datacenter']=context['dc'].replace('LAX-','')
+        if context.get('mode'):item['bandwidth_mode']=context['mode']
+        if context.get('route'):item['route']=context['route']
+        key=self.identity_key(item)
+        item['id']='vmrack:public:'+hashlib.sha256(key.encode()).hexdigest()[:24]
+        return item,key
+
+    def parse(self,html,context=None):
         from discovery import Tree,CHALLENGE
         root=Tree(html).root
         if CHALLENGE.search(root.text()[:6000]):raise ValueError('VMRack challenge or maintenance page')
@@ -1889,22 +1926,18 @@ class VMRack(Adapter):
             if not match:continue
             name=match.group(0);region=row[1];price=row[7] if len(row)>=8 and re.search(r'\d',row[7]) else row[-2]
             if not re.search(r'\d',price):continue
-            # “立即购买” appears on sold-out rows too; never use it as a positive signal.
-            first=' '.join(row).lower();st='unknown'
-            from discovery import OUT_MARKER,PURCHASE_LABEL
-            if OUT_MARKER.search(first) or re.search(r'已售罄|缺货|无货|sold\s*out|out of stock',first):st='out'
-            elif not re.search(r'unavailable|not available|无货|暂无库存|暂不可用|库存紧张',first) and re.search(r'\bin stock\b|\bavailable\b|有货|库存充足|立即购买|立即订购|order now|buy now',first):st='in'
-            key='|'.join([name,region,price])
-            out.append(({'id':'vmrack:public:'+hashlib.sha256(key.encode()).hexdigest()[:24],'merchant':'vmrack','pid':'','name':name,'region':region,'price':price,'specs':' / '.join([row[2]+' vCPU' if re.fullmatch(r'\d+',row[2]) else row[2],row[3]+' RAM',row[4]+' disk',row[6]]) if len(row)>=8 else ' / '.join(row[2:-2]),'kind':'unclassified','source':self.URL,'url':self.URL,'note':'公开定价表；不同区域或账期不自动合并。'},key,st))
-        if not out:
-            out=self.parse_cards(html)
-        if not out and empty_vps:raise VMRackEmptyCatalog('VMRack 官方 VPS 定价表为空；没有可验证库存，不推断缺货')
+            specs=' / '.join([row[2]+' vCPU' if re.fullmatch(r'\d+',row[2]) else row[2],row[3]+' RAM',row[4]+' disk']) if len(row)>=8 else ' / '.join(row[2:-2])
+            item,key=self.row_item(name,region,price,specs,row[6] if len(row)>=8 else '',context)
+            out.append((item,key,self.explicit_state(' '.join(row))))
+        if not out:out=self.parse_cards(html,context)
+        if not out and empty_vps:raise VMRackEmptyCatalog('VMRack public catalogue is empty; no stock inferred')
         if not out:raise ValueError('VMRack public HTML contains no identified VPS table or card')
         return out
-    def parse_cards(self,html):
-        from discovery import Tree,Node,stock_value,CHALLENGE,card_stock,enabled_order
+
+    def parse_cards(self,html,context=None):
+        from discovery import Tree,Node,CHALLENGE
         from catalog_display import specs_for
-        tree=Tree(html);root=tree.root
+        root=Tree(html).root
         if CHALLENGE.search(root.text()[:6000]):raise ValueError('challenge or maintenance page')
         names=re.compile(r'\bL[123]\.B?VPS\d*\.[A-Za-z0-9.]+\b',re.I)
         out={};conflicts=set()
@@ -1920,40 +1953,83 @@ class VMRack(Adapter):
                 location=re.search(r'洛杉矶|洛杉磯|Los Angeles',t,re.I)
                 spec=specs_for(name,t,'')
                 if len(prices)==1 and location and all(spec[k] is not None for k in ('cpu','ram_mb','disk_gb')):
-                    price=next(iter(prices));price=re.sub(r'\s+','',price)
-                    region=location.group(0);key='|'.join([name,region,price])
-                    signals={stock_value(x.text()) for x in parent.walk()};signals.discard('unknown')
-                    st=card_stock(parent,'vmrack',any(enabled_order(x) for x in parent.walk()))
-                    item=dict(id='vmrack:public:'+hashlib.sha256(key.encode()).hexdigest()[:24],merchant='vmrack',pid='',name=name,region=region,price=price,specs=t,kind='regular',source='https://www.vmrack.net/zh-CN/vps',url='https://www.vmrack.net/zh-CN/vps',note='Official VPS product card; no stock inferred from purchase buttons.')
+                    item,key=self.row_item(name,location.group(0),re.sub(r'\s+','',next(iter(prices))),t,context=context)
+                    st=self.explicit_state(t)
                     if key in out and out[key][2]!=st:conflicts.add(key)
                     out[key]=(item,key,st);break
                 parent=parent.parent
         return [v for k,v in out.items() if k not in conflicts]
+
+    def reconcile_offer(self,c,item,key,now):
+        # Old public IDs included the price. Reuse the established ID for
+        # an exact model/DC/mode/cycle, even when the displayed price changes.
+        # Never bind an ambiguous historical forum offer by name alone.
+        from gap_review import merge_existing
+        candidates=[]
+        for row in c.execute("SELECT id,payload FROM products WHERE json_extract(payload,'$.merchant')='vmrack'"):
+            p=json.loads(row['payload'])
+            if not row['id'].startswith('vmrack:public:') or self.identity_key(p)!=key:continue
+            candidates.append(row['id'])
+        if not candidates:return
+        dest=contract.resolve_alias(c,item['id'])
+        if dest not in candidates:
+            dest=sorted(candidates)[0]
+            c.execute('INSERT OR IGNORE INTO product_aliases VALUES(?,?,?)',(item['id'],self.e.core.token_for(item['id']),dest))
+        item['id']=dest
+        for old in candidates:
+            if old==dest:continue
+            allowed={r[0] for r in c.execute('SELECT source FROM source_ids WHERE product=?',(old,))}
+            merge_existing(self.e,c,old,dest,now,allowed,reviewed_offer=True)
+
+    def rendered_rows(self,stop=None):
+        from vmrack_render import render_catalog
+        groups,errors=render_catalog(stop)
+        merged={};conflicts=set();unknown=0
+        for group in groups:
+            if group['state']!='rows':continue
+            try:
+                for item,key,state in self.parse(group['html'],group):
+                    if key in merged and merged[key][1]!=state:conflicts.add(key)
+                    merged[key]=(item,state,group['observed'])
+            except Exception as ex:
+                errors.append({'mode':group.get('mode'),'dc':group.get('dc'),'route':group.get('route'),'error':str(ex)[:160]})
+        for key in conflicts:
+            del merged[key];errors.append({'error':'conflicting product observations','key':key})
+        rows=[(item,key,state,ts) for key,(item,state,ts) in merged.items()]
+        return rows,groups,errors
+
     def snapshot(self):
         from discovery import direct_time
-        hosts={'www.vmrack.net','vmrack.net'}
-        ttl=max(self.e.ttl,self.interval*2);valid=total=0;errors=[];seen=set()
-        for url in self.PAGES:
-            try:
-                code,h,body,final=self.e.merchant_get('vmrack',url,{'Accept':'text/html','Cache-Control':'no-cache'},allowed_hosts=hosts)
-                if code!=200 or urllib.parse.urlsplit(final).hostname not in hosts:raise ValueError('unexpected VMRack response')
-                rows=self.parse(body.decode('utf-8',errors='replace'));now=int(time.time());ts=direct_time(h,now,ttl)
-                with self.e.core.db(write=True) as c:
-                    for item,key,state in rows:
-                        if ts is None:state='unknown'
-                        if key in seen and state=='unknown':continue
-                        total+=1
-                        if state!='unknown':valid+=1;seen.add(key)
-                        self.e.ingest(c,self.name,item,key,state,ts,now,ttl=ttl,record_quote=True)
-                # An alternate public product page is a fallback, not a way
-                # around a denial or an invitation to scrape every tab.
-                if valid:break
-            except Exception as ex:
-                errors.append(ex)
-                if str(ex)=='HTTP 403' or getattr(ex,'retry',0):raise
-        if not valid:
-            if not total and errors:
-                # The generic fallback marketing page must not mask an explicit empty catalogue.
-                raise next((x for x in errors if isinstance(x,VMRackEmptyCatalog)),errors[-1])
-            raise ValueError(f'{total} VMRack products found, but no explicit stock signal')
-        return f'{valid}/{total} 个公开套餐具备明确库存信号'
+        ttl=max(self.e.ttl,self.interval*3)
+        errors=[];groups=[]
+        if env_bool('VMRACK_RENDER_ENABLED',True):
+            rows,groups,errors=self.rendered_rows(self.e.stop)
+        else:
+            # Static fallback is explicitly limited coverage, not a full sweep.
+            rows=[]
+            for url in self.PAGES:
+                code,h,body,final=self.e.merchant_get('vmrack',url,{'Accept':'text/html','Cache-Control':'no-cache'},allowed_hosts={'www.vmrack.net','vmrack.net'})
+                if code!=200:raise ValueError('unexpected VMRack response')
+                ts=direct_time(h,int(time.time()),ttl)
+                try:rows.extend((item,key,st,ts) for item,key,st in self.parse(body.decode('utf-8',errors='replace')))
+                except VMRackEmptyCatalog:continue
+            errors.append({'error':'rendered coverage disabled'})
+        now=int(time.time());valid=0;seen=set()
+        with self.e.core.db(write=True) as c:
+            for item,key,st,ts in rows:
+                if key in seen:continue
+                seen.add(key)
+                if not fresh(ts,now,ttl):st='unknown'
+                self.reconcile_offer(c,item,key,now)
+                if st in ('in','out'):
+                    self.e.ingest(c,self.name,item,key,st,ts,now,ttl=ttl,record_quote=True)
+                    valid+=1
+                else:
+                    # Retain a prior observation only until its original expiry.
+                    exists=c.execute('SELECT 1 FROM products WHERE id=?',(item['id'],)).fetchone()
+                    if not exists:self.e.ingest(c,'catalog',item,item['id'],'unknown',None,now)
+                    self.e.check_product(c,item['id'],self.name,'no_explicit_stock_signal',now,ts)
+        detail=f'{valid}/{len(seen)} 个明确库存；{len(groups)} 个筛选组合；{len(errors)} 个组合异常'
+        if errors or not valid or valid!=len(seen):
+            raise ValueError(detail+('; '+str(errors[0].get('error',''))[:120] if errors else ''))
+        return detail

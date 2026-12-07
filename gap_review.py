@@ -62,7 +62,7 @@ def compatible(a, b, require_resources=False):
     return True
 
 
-def merge_existing(e, c, origin, target, now, allowed_sources, reviewed_pid=False):
+def merge_existing(e, c, origin, target, now, allowed_sources, reviewed_pid=False, reviewed_offer=False):
     """Retain canonical live identity and timestamps; refuse disputed migrations."""
     if origin == target:
         return False
@@ -74,26 +74,29 @@ def merge_existing(e, c, origin, target, now, allowed_sources, reviewed_pid=Fals
     if not a or not b:
         return False
     a, b = json.loads(a[0]), json.loads(b[0])
-    if not compatible(a, b) and not (reviewed_pid and a.get('merchant')==b.get('merchant')=='dmit' and a.get('pid') and a.get('pid')==b.get('pid')):
+    if reviewed_offer:
+        from inventory import VMRack
+        reviewed_offer=bool(a.get('merchant')==b.get('merchant')=='vmrack' and VMRack.identity_key(a)==VMRack.identity_key(b))
+    if not compatible(a, b) and not reviewed_offer and not (reviewed_pid and a.get('merchant')==b.get('merchant')=='dmit' and a.get('pid') and a.get('pid')==b.get('pid')):
         return False
     mappings = c.execute('SELECT source,upstream FROM source_ids WHERE product=?', (origin,)).fetchall()
     if any(m['source'] not in allowed_sources or m['source']+':'+m['upstream'] in bindings for m in mappings):
         return False
     # A second live identity in the same upstream must never silently collapse.
     for m in mappings:
-        if m['source'] not in ('catalog', 'official', 'detail', 'whmcs', 'gap') and c.execute(
+        if m['source'] not in ('catalog', 'official', 'detail', 'whmcs', 'gap') and not (reviewed_offer and m['source']=='vmrack') and c.execute(
                 'SELECT 1 FROM source_ids WHERE product=? AND source=? AND upstream<>?',
                 (target, m['source'], m['upstream'])).fetchone():
             return False
     oldobs = c.execute('SELECT * FROM observations WHERE product=?', (origin,)).fetchall()
     for o in oldobs:
         dest = c.execute('SELECT * FROM observations WHERE product=? AND source=?', (target,o['source'])).fetchone()
-        if dest and dest['status'] != o['status']:
+        if dest and dest['status'] != o['status'] and (not reviewed_offer or dest['observed']==o['observed']):
             return False
     quotes = c.execute('SELECT * FROM quotes WHERE product=?', (origin,)).fetchall()
     for q in quotes:
         dest = c.execute('SELECT * FROM quotes WHERE product=? AND source=?', (target,q['source'])).fetchone()
-        if dest and dest['price'] != q['price']:
+        if dest and dest['price'] != q['price'] and (not reviewed_offer or dest['last_seen']==q['last_seen']):
             return False
     for k,v in a.items():
         if k not in ('id','pid','url','name','source','kind','field_evidence') and v and not b.get(k):
@@ -112,7 +115,7 @@ def merge_existing(e, c, origin, target, now, allowed_sources, reviewed_pid=Fals
     c.execute('UPDATE price_history SET product=? WHERE product=?',(target,origin))
     for q in quotes:
         dest=c.execute('SELECT * FROM quotes WHERE product=? AND source=?',(target,q['source'])).fetchone()
-        c.execute('INSERT OR REPLACE INTO quotes VALUES(?,?,?,?,?)',(target,q['source'],q['price'],min(q['first_seen'],dest['first_seen']) if dest else q['first_seen'],max(q['last_seen'],dest['last_seen']) if dest else q['last_seen']))
+        c.execute('INSERT OR REPLACE INTO quotes VALUES(?,?,?,?,?)',(target,q['source'],dest['price'] if dest and dest['last_seen']>q['last_seen'] else q['price'],min(q['first_seen'],dest['first_seen']) if dest else q['first_seen'],max(q['last_seen'],dest['last_seen']) if dest else q['last_seen']))
     c.execute('DELETE FROM quotes WHERE product=?',(origin,))
     for o in oldobs:
         dest=c.execute('SELECT * FROM observations WHERE product=? AND source=?',(target,o['source'])).fetchone()
@@ -257,7 +260,7 @@ class GapReview(Adapter):
             bound={r[0] for r in c.execute("SELECT DISTINCT product FROM observations WHERE source IN ('stockping','kunai') AND status IN ('in','out') AND observed<=? AND observed+ttl>=?",(now+5,now))}
         result=[]
         for p in self.e.products(merchant=self.merchant):
-            if p['merchant']=='dmit' and p.get('kind')=='special' and p.get('pid') and env_bool('DMITPID_ENABLED',True):continue
+            if p['merchant']=='dmit' and p.get('kind')=='special' and p.get('pid') and env_bool('DMITPID_ENABLED',True) and env_bool('WHMCS_ENABLED',True):continue
             if p['id'] in bound or p.get('inventory_source') not in ('','gap'):continue
             link=product_link(p.get('url') or '',self.merchant,self.hosts)
             if not link or link[0]!=p['id']:continue
