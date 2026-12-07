@@ -243,7 +243,7 @@
     "adapter": "whmcs",
     "evidence": "official_page_reference",
     "live_verified": false,
-    "note": "StockPing/KunAI plus DMITea special offers; Qixi and VPSding are supplementary, timestamps required. Official PID retained only as identity/link.",
+    "note": "StockPing/KunAI for regular plans and PID 209; Qixi and VPSding public HTML for the 13 reviewed special PIDs (minimum 300 seconds). Untimed stock references are labeled separately and only a subsequent explicit restock transition may notify. PID 220 remains historical; no official inventory requests.",
     "retired": false,
     "aliases": [],
     "link_hosts": [
