@@ -8,7 +8,7 @@ from functools import lru_cache
 NUM=r'(\d+(?:\.\d+)?)'
 SIZE=NUM+r'\s*(TiB|GiB|MiB|TB|GB|MB|T|G|M)'
 COMPACT=re.compile(r'(?<![A-Za-z0-9])(\d{1,3})\s*C\s*(?:[/,·]\s*)?'+SIZE+r'\s*(?:[/,·]\s*)?'+SIZE+r'(?![A-Za-z0-9])',re.I)
-SLASH=re.compile(r'(?<![\w.])(\d{1,3})\s*(?:vCPUs?(?:\s*cores?)?|CPU\s*cores?|核)\s*/\s*'+SIZE+r'\s*/\s*'+SIZE+r'(?![A-Za-z0-9])',re.I)
+SLASH=re.compile(r'(?<![\w.])(\d{1,3})\s*(?:vCPUs?(?:\s*cores?)?|CPU(?:\s*cores?)?|核)\s*/\s*'+SIZE+r'\s*/\s*'+SIZE+r'(?![A-Za-z0-9])',re.I)
 CPU=re.compile(r'(?<![\w.])(\d{1,3})\s*(?:vCPUs?(?:\s*(?:cores?|vcores?))?|CPU\s*(?:vcores?|cores?)|cores?|核(?:\s*CPU)?)(?![A-Za-z0-9])',re.I)
 PAIR=re.compile(r'(?<!\d)(\d{1,3})\s*(?:C|核)\s*(?:[/·]\s*)?(\d+(?:\.\d+)?)\s*(GiB|MiB|GB|MB|G|M)(?![A-Za-z0-9])',re.I)
 RAM=re.compile(SIZE+r'\s*(?:(?:DDR[345]|dedicated|ECC)\s*){0,3}(?:RAM|memory|内存|內存)(?![A-Za-z])',re.I)

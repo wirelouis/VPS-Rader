@@ -74,6 +74,11 @@
       "name": "HostMaid",
       "url": "https://t.me/hostmaid_bot",
       "role": "reference bot, not a merchant; no API or redistribution permission verified"
+    },
+    {
+      "name": "VPSME",
+      "url": "https://www.vpsme.de/",
+      "role": "Reference source for EVOXT, LightLayer, RFCHOST and RackNerd stock pages; no documented reusable API or republication permission verified; no automated import."
     }
   ],
   "stockping_reported_merchants": [

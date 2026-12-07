@@ -8,12 +8,13 @@ import time
 import urllib.parse
 
 from inventory import Adapter, env_int, fresh, unix
+from collections import Counter, defaultdict
 from registry import REGISTRY, hosts_for
 
 CATALOG='https://www.buhuole.com/vps-catalog.json'
 SNAPSHOT='https://vps.buhuole.com/api/vps-stock'
 DOC='https://www.buhuole.com/api-docs'
-DEFAULT_TARGETS=('vmrack','nosla','spartanhost')
+DEFAULT_TARGETS=('vmrack','nosla','spartanhost','evoxt','lightlayer','lisahost','pqs','racknerd','rfchost')
 PROVIDERS={'VMRack':'vmrack','Akile':'akile','BuyVM':'buyvm','Nosla':'nosla','SpartanHost（斯巴达）':'spartanhost'}
 TTL=5400
 
@@ -57,12 +58,40 @@ def parse(catalog, snapshot, now, core, selected):
             observed=unix(o.get('observedAt'))
             if fresh(observed,now,TTL) and observed<=snap+5:
                 state=o['stock'];ts=observed
-        url=core.clean_url(r.get('url'))
+        url=core.clean_url(r.get('url'),merchant)
         if url and urllib.parse.urlsplit(url).hostname not in hosts_for(merchant):url=''
         item=dict(id=merchant+':buhuole:'+hashlib.sha256(key.encode()).hexdigest()[:24],merchant=merchant,pid='',name=name,region=read_text(r.get('city'),120) or read_text(r.get('region'),80),price=read_text(r.get('price'),200),specs=read_text(r.get('specs')),traffic=' / '.join(x for x in (read_text(r.get('bandwidth'),120),read_text(r.get('traffic'),160)) if x),route=read_text(r.get('route'),200),kind='unclassified',url=url,source=catalog_url(r.get('catalogUrl')),supplement_key=key,note='补货了 · 小时级快照；价格为收录资料，不是即时成交报价；不产生实时补货通知。')
         out.append((item,key,state,ts))
     if not out:raise ValueError('no selected supplemental products found')
     return out
+
+def bind_exact_product_links(rows,c):
+    """Bind only unique, exact official product identities. Never split opaque
+    supplement keys or infer identity from a common name, group, or checkout price.
+    Existing bindings remain stable; conflicting variants stay source-local.
+    """
+    from discovery import product_link
+    from features import price_fields
+    from catalog_quality import region_value
+    candidates=[]
+    for item,key,state,ts in rows:
+        link=product_link(item['url'],item['merchant'],hosts_for(item['merchant'])) if item.get('url') else None
+        candidates.append(link)
+    counts=Counter(link[0] for link in candidates if link)
+    result=[]
+    for (item,key,state,ts),link in zip(rows,candidates):
+        if link and counts[link[0]]==1:
+            existing=c.execute('SELECT payload FROM products WHERE id=?',(link[0],)).fetchone()
+            conflict=False
+            if existing:
+                old=json.loads(existing[0])
+                a,b=price_fields(old.get('price')),price_fields(item.get('price'))
+                r1,r2=region_value(old.get('region')),region_value(item.get('region'))
+                conflict=(old.get('merchant')!=item['merchant'] or old.get('kind')=='historical' or bool(a and b and a!=b) or bool(r1 and r2 and r1!=r2))
+            if not conflict:
+                item=dict(item,id=link[0],pid=link[1],url=link[2])
+        result.append((item,key,state,ts))
+    return result
 
 
 class Buhuole(Adapter):
@@ -82,12 +111,19 @@ class Buhuole(Adapter):
         code,_,snapshot=self.e.client.json(SNAPSHOT)
         if code!=200:raise ValueError('supplemental snapshot unavailable')
         now=int(time.time());rows=parse(self.catalog,snapshot,now,self.e.core,self.selected);valid=0;seen=set()
+        per=defaultdict(Counter)
         with self.e.core.db(write=True) as c:
+            rows=bind_exact_product_links(rows,c)
             for item,key,state,ts in rows:
                 canonical=self.e.identity(c,self.name,item,key);seen.add(canonical)
                 self.e.ingest(c,self.name,item,key,state,ts,now,ttl=TTL,notify=False,record_quote=False)
                 valid+=int(state in ('in','out'))
+                per[item['merchant']]['products']+=1
+                per[item['merchant']]['verified']+=int(state in ('in','out'))
             # Disappeared records are unknown, never inferred sold out.
             self.e.reconcile_snapshot(c,self.name,seen,now)
+        for merchant in sorted(self.selected):
+            stats=per[merchant]
+            self.e.health('buhuole.merchant.'+merchant,'ok' if stats['verified'] else 'standby',f"{stats['verified']}/{stats['products']} 条有效小时级库存")
         if not valid:raise ValueError('no recent supplemental inventory')
         return f'{valid}/{len(rows)} 条有效小时级库存；不参与实时补货推送'

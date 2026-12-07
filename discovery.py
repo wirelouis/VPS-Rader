@@ -268,6 +268,9 @@ def evoxt_rows(html,base):
     tree=Tree(html)
     if CHALLENGE.search(tree.root.text()[:6000]):raise ValueError('challenge')
     section='';result=[];seen=set()
+    # The official pricing page explicitly states that all regions have a
+    # 1 Gigabit port. Apply this only when the statement is actually present.
+    port=1000 if re.search(r'All regions are on a 1 Gigabit port',tree.root.text(),re.I) else None
     tiers={'standard':'Standard','premium network':'Premium Network','premium plus network':'Premium Plus Network'}
     for n in tree.root.walk():
         if n.tag in ('h2','h3','h4'):
@@ -287,6 +290,7 @@ def evoxt_rows(html,base):
             item=dict(id=key,merchant='evoxt',pid='',name=name,region='',price=row[pi],
                       specs=' / '.join([row[1],row[2]+' RAM',row[3]+' storage']),traffic=row[4]+' / month',
                       route='',kind='regular',source=base,url=base,note='Official pricing only; region-specific capacity is not published here.')
+            if port:item['spec_structured']={'port_mbps':port}
             result.append((item,'unknown'))
     return result
 

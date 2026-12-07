@@ -456,7 +456,7 @@ class Engine:
 
     def ingest(self, c, source, row, upstream, state, observed, now, ttl=None, notify=True, record_quote=False, snapshot_cutoff=None):
         row = catalog_quality.normalize(row)
-        if source in ('catalog','official','vmrack','detail') and (row.get('specs') or row.get('traffic')):
+        if source in ('catalog','official','vmrack','detail','buhuole') and (row.get('specs') or row.get('traffic')):
             from catalog_display import product_specs
             parsed=product_specs(row)
             typed=dict(row.get('spec_structured') or {})
@@ -598,7 +598,7 @@ class Engine:
         with self.core.db() as c:
             health=[dict(r) for r in c.execute('SELECT * FROM source_health ORDER BY name') if r['name'].rsplit('.',1)[-1] not in RETIRED and r['name'].split('.')[0] not in RETIRED]
             for h in health:
-                if h['status']=='ok' and '.merchant.' in h['name'] and now-h['updated']>max(self.ttl,env_int('KUNAI_INTERVAL',60,30)*3):
+                if h['status']=='ok' and '.merchant.' in h['name'] and now-h['updated']>max(self.ttl,env_int('BUHUOLE_INTERVAL',600,300)*3 if h['name'].startswith('buhuole.') else env_int('KUNAI_INTERVAL',60,30)*3):
                     h['status']='stale'
                 if h['status']=='ok' and h['name'].endswith(('.stream','.events')) and now-h['updated']>180:
                     h['status']='stale'

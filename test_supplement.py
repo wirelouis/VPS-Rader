@@ -28,6 +28,15 @@ class SupplementalTests(unittest.TestCase):
         coverage=registry.coverage(self.e.products(),[],self.e.config)
         self.assertEqual(coverage['live_merchants'],0);self.assertEqual(coverage['observed_merchants'],1);self.assertEqual(coverage['low_frequency_merchants'],1)
         self.snap['products'][key]['archived']=True;self.assertEqual(self.parse()[0][2],'unknown')
+    def test_exact_official_url_binding(self):
+        # Same exact direct PID, not same name or shared category.
+        item={'id':'nosla:buhuole:example','merchant':'nosla','pid':'','name':'Test','url':'https://ccp.nosla.cloud/order/main/packages/test/?group_id=1&package_id=123'}
+        with app.db() as c:
+            bound=supplement.bind_exact_product_links([(item,'opaque','in',self.now)],c)
+            self.assertEqual(bound[0][0]['id'],'nosla:package:123')
+            self.assertEqual(bound[0][1],'opaque')
+            doubled=supplement.bind_exact_product_links([(item,'a','in',self.now),(dict(item,id='nosla:buhuole:other'),'b','in',self.now)],c)
+            self.assertEqual(doubled[0][0]['id'],item['id'])
     def test_archive_reference_is_not_observed_quote(self):
         rows=app.products();archive=[r for r in rows if r['id'] in ('vmrack:archive:l3-community-49-year','saltyfish:archive:p1-nano-community-40-year')];self.assertEqual(len(archive),2)
         for row in archive:self.assertEqual(row['status'],'unknown');self.assertFalse(row['price_filter'])
