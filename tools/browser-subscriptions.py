@@ -47,6 +47,22 @@ def main():
                         app.handle({'callback_query':{'id':'test','from':{'id':width+10000},'message':{'chat':{'id':width+10000,'type':'private'}},'data':'link:'+key}})
                     expect(page.locator('#manage')).to_be_visible(timeout=12000);expect(page.locator('#chosen-merchant')).to_contain_text('DMIT');expect(page.locator('[data-field="min_cpu"]')).to_have_value('2')
                     page.locator('#follow').click();expect(page.locator('#item-list')).to_contain_text('MALIBU');page.reload();expect(page.locator('#item-list')).to_contain_text('MALIBU')
+                    # Follow/unfollow on the inventory page without a navigation or confirmation.
+                    page.goto(base+'/');page.locator('#query').fill('MALIBU')
+                    watch=page.locator('#rows [data-watch-product="dmit:186"]')
+                    expect(watch).to_have_attribute('aria-pressed','true',timeout=15000)
+                    watch.click();expect(watch).to_have_attribute('aria-pressed','false')
+                    assert page.url==base+'/'
+                    watch.click();expect(watch).to_have_attribute('aria-pressed','true')
+                    assert page.url==base+'/'
+                    # IndexedDB restores the last inventory even if the API is unreachable.
+                    page.wait_for_function("loadSnapshot().then(x=>Boolean(x?.data?.products?.length))")
+                    page.route('**/api/dashboard?view=compact',lambda route:route.abort())
+                    page.reload()
+                    expect(page.locator('#status')).to_contain_text('上次库存快照',timeout=15000)
+                    assert page.evaluate("all.length>0 && cachedView")
+                    page.unroute('**/api/dashboard?view=compact')
+                    page.goto(base+'/subscriptions');expect(page.locator('#item-list')).to_contain_text('MALIBU')
                     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth+1');assert not errors,errors
                     if a.screenshots:page.screenshot(path=str(a.screenshots/f'public-subscriptions-{width}.png'),full_page=True)
                     context.close();print(f'PASS: public linking browser {width}x{height}, reload, cookie and follow',flush=True)

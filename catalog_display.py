@@ -8,8 +8,8 @@ from functools import lru_cache
 NUM=r'(\d+(?:\.\d+)?)'
 SIZE=NUM+r'\s*(TiB|GiB|MiB|TB|GB|MB|T|G|M)'
 COMPACT=re.compile(r'(?<![A-Za-z0-9])(\d{1,3})\s*C\s*(?:[/,·]\s*)?'+SIZE+r'\s*(?:[/,·]\s*)?'+SIZE+r'(?![A-Za-z0-9])',re.I)
-SLASH=re.compile(r'(?<![\w.])(\d{1,3})\s*(?:vCPU(?:\s*cores?)?|CPU\s*cores?|核)\s*/\s*'+SIZE+r'\s*/\s*'+SIZE+r'(?![A-Za-z0-9])',re.I)
-CPU=re.compile(r'(?<![\w.])(\d{1,3})\s*(?:vCPU(?:\s*(?:cores?|vcores?))?|CPU\s*(?:vcores?|cores?)|cores?|核(?:\s*CPU)?)(?![A-Za-z0-9])',re.I)
+SLASH=re.compile(r'(?<![\w.])(\d{1,3})\s*(?:vCPUs?(?:\s*cores?)?|CPU(?:\s*cores?)?|核)\s*/\s*'+SIZE+r'\s*/\s*'+SIZE+r'(?![A-Za-z0-9])',re.I)
+CPU=re.compile(r'(?<![\w.])(\d{1,3})\s*(?:vCPUs?(?:\s*(?:cores?|vcores?))?|CPU\s*(?:vcores?|cores?)|cores?|核(?:\s*CPU)?)(?![A-Za-z0-9])',re.I)
 PAIR=re.compile(r'(?<!\d)(\d{1,3})\s*(?:C|核)\s*(?:[/·]\s*)?(\d+(?:\.\d+)?)\s*(GiB|MiB|GB|MB|G|M)(?![A-Za-z0-9])',re.I)
 RAM=re.compile(SIZE+r'\s*(?:(?:DDR[345]|dedicated|ECC)\s*){0,3}(?:RAM|memory|内存|內存)(?![A-Za-z])',re.I)
 RAM_FIRST=re.compile(r'(?:RAM|memory|内存|內存)\s*[:：]\s*'+SIZE+r'(?![A-Za-z0-9])',re.I)
@@ -22,7 +22,7 @@ AFTER_AT=re.compile(r'@\s*'+SIZE+r'(?![A-Za-z0-9])',re.I)
 UNLIMITED=re.compile(r'不限\s*(?:月)?\s*流量|无限\s*流量|無限\s*流量|unmetered\s*(?:bandwidth|bw|transfer|traffic)|unlimited\s*(?:bandwidth|bw|transfer|traffic)|(?:bandwidth|traffic|transfer)\s*[:：]?\s*(?:unmetered|unlimited)|@\s*不限',re.I)
 TYPE=re.compile(r'\b(?:NVMe|SSD|HDD)\b|固态|固態',re.I)
 
-def clean(x):return unicodedata.normalize('NFKC',str(x or ''))[:16000].strip()
+def clean(x):return re.sub(r'(?<=\d),(?=\d{3}(?:\D|$))','',unicodedata.normalize('NFKC',str(x or ''))[:16000]).strip()
 def num(x,maximum=1024**4):
     try:
         n=float(x);return n if 0<n<=maximum else None
@@ -42,16 +42,29 @@ def specs_for(name,specs,traffic):
         for m in p.finditer(s):
             c,a,au,b,bu=m.groups();cpus.append(num(c,1024));rams.append(mb(a,au))
             d=mb(b,bu);disks.append(d/1024 if d is not None else None)
+    # Explicit label-first and common merchant resource descriptions.
+    cpus += [num(m.group(1),1024) for m in re.finditer(r'(?<![\w.])(?:vCPUs?(?:\s+cores?)?|CPU(?:\s+cores?)?|vCores?|核心数|CPU核数|处理器|處理器)\s*[:：]\s*(\d{1,3})(?![\d.])',s,re.I)]
     cpus += [num(m.group(1),1024) for m in CPU.finditer(s)]
+    # RackNerd and other WHMCS stores put a CPU model between the count
+    # and the core label (e.g. 2x AMD Ryzen 3900X CPU Cores).
+    cpus += [num(m.group(1),1024) for m in re.finditer(r'(?<![\w.])(\d{1,3})\s*[x×]\s*(?:(?:AMD|Intel)\s+[^/;\n]{1,70}?\s+)?(?:v?CPU\s+)?cores?\b',s,re.I)]
     cpus += [num(m.group(1),1024) for m in re.finditer(r'(?<![\w.])(\d{1,3})\s*x\s*vCore\s+CPU\b',s,re.I)]
     rams += sizes(RAM,s)+sizes(RAM_FIRST,s)
     disks += sizes(DISK,s,1024)+sizes(DISK_FIRST,s,1024)
+    disks += sizes(re.compile(SIZE+r'\s*(?:pure\s+)?(?:NVMe\s+)?(?:SSD|HDD|NVMe)\s*(?:RAID[- ]?\d+\s*)?(?:storage|disk|drive)?',re.I),s,1024)
+    disks += sizes(re.compile(r'(?:^|[/;|·\n])\s*(?:System\s+Disk|系统盘|系統盤)\s*[:：]?\s*'+SIZE+r'(?![A-Za-z0-9])',re.I),s,1024)
+    disks += sizes(re.compile(SIZE+r'\s*(?:System\s+Disk|系统盘|系統盤)(?![A-Za-z])',re.I),s,1024)
+    rams += sizes(re.compile(r'(?:^|[/;|·\n])\s*(?:RAM|memory|内存|內存)\s*[:：]?\s*'+SIZE+r'(?![A-Za-z0-9])',re.I),s)
+    disks += sizes(re.compile(r'(?:^|[/;|·\n])\s*(?:NVMe(?:\s+SSD)?|SSD|HDD|disk|storage|硬盘|硬碟)\s*[:：]?\s*'+SIZE+r'(?![A-Za-z0-9])',re.I),s,1024)
+    rams += sizes(re.compile(SIZE+r'\s*(?:DDR[345](?:\s+ECC)?)(?![A-Za-z0-9])',re.I),s)
     # Only explicit C/G name suffixes supplement absent fields.
     pairs=list(PAIR.finditer(n))+list(PAIR.finditer(s))
     if not cpus:cpus=[num(m.group(1),1024) for m in pairs]
     if not rams:rams=[mb(m.group(2),m.group(3)) for m in pairs]
     def rates(text):return [v*(1000 if m.group(2)[0].lower()=='g' else 1) for m in BW.finditer(text) if (v:=num(m.group(1),1000000)) is not None]
     flow=sizes(TRAFFIC,s,1024)+sizes(TRAFFIC_FIRST,s,1024)+sizes(AFTER_AT,s,1024)
+    flow+=sizes(re.compile(SIZE+r'\s*(?:monthly\s+(?:premium\s+)?(?:bandwidth|transfer|traffic)|data\s*/\s*mo(?:nth)?)(?![A-Za-z])',re.I),s,1024)
+    flow+=sizes(re.compile(r'(?:^|[/;|·\n])\s*(?:monthly\s+transfer|traffic|data\s+transfer|月流量|流量)\s*[:：]?\s*'+SIZE+r'(?![A-Za-z0-9])',re.I),s,1024)
     ft=sizes(TRAFFIC,t,1024)+sizes(TRAFFIC_FIRST,t,1024)+sizes(AFTER_AT,t,1024)
     if not ft:
         for part in re.split(r'[·/|,，]',t):

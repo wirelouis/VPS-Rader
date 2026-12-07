@@ -597,3 +597,40 @@ body { margin: 0; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
 }
+
+
+/* Shared navigation geometry and cross-document transitions. */
+html { scrollbar-gutter: stable; }
+body.inventory-page > .topbar, body.subscriptions-page > .topbar {
+  padding-inline: max(20px, calc((100% - 1400px) / 2));
+  min-height: 48px;
+}
+.topbar .nav-tab, .subscriptions-page .topbar .nav-tab,
+.topbar .brand, .subscriptions-page .topbar .brand { text-decoration: none; }
+.topbar .nav-tab:hover, .subscriptions-page .topbar .nav-tab:hover,
+.subscriptions-page .topbar .brand:hover { text-decoration: none; }
+.topbar .nav-tab { transition: background-color .16s ease, color .16s ease, border-color .16s ease; }
+.topbar .nav-tab:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.topbar .theme-toggle { display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-width: 88px; white-space: nowrap; }
+.topbar .theme-toggle svg { display: none; }
+.topbar .theme-toggle svg[data-active=true] { display: block; color: var(--text); }
+.inventory-notice { position: fixed; z-index: 50; bottom: 18px; right: 18px; max-width: min(440px, calc(100vw - 36px)); display: flex; align-items: center; gap: 12px; background: var(--surface); border: 1px solid var(--line); padding: 12px 14px; border-radius: 10px; color: var(--text); box-shadow: 0 6px 24px #0002; }
+.inventory-notice.error { border-color: var(--red); }
+.inventory-notice a { color: var(--accent); white-space: nowrap; }
+.inventory-page .watch-product[aria-pressed=true] { color: var(--green); border-color: var(--green); }
+@media (max-width: 760px) {
+  body.inventory-page > .topbar, body.subscriptions-page > .topbar { padding-inline: 12px; flex-wrap: nowrap; gap: 6px; }
+  .topbar .theme-toggle { min-width: 28px; padding-inline: 6px; }
+  .topbar .theme-label { display: none; }
+  .topbar .theme-toggle svg[data-active=true] { width: 15px; height: 15px; }
+}
+@view-transition { navigation: auto; }
+@media (prefers-reduced-motion: no-preference) {
+  .topbar { view-transition-name: radar-topbar; }
+  ::view-transition-old(root), ::view-transition-new(root) { animation-duration: .16s; }
+  ::view-transition-old(radar-topbar), ::view-transition-new(radar-topbar) { animation-duration: .12s; }
+}
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-old(*), ::view-transition-new(*) { animation-duration: .001s !important; }
+  .topbar .nav-tab { transition: none; }
+}

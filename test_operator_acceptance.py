@@ -33,5 +33,5 @@ class OperatorTests(unittest.TestCase):
             app.DB=d+'/test.db';app.init();server=app.ThreadingHTTPServer(('127.0.0.1',0),app.Handler);t=threading.Thread(target=server.serve_forever,daemon=True);t.start()
             try:
                 with urllib.request.urlopen('http://127.0.0.1:'+str(server.server_port)+'/api/summary') as r:data=json.load(r)
-                self.assertEqual(data['coverage']['target_merchants'],57);self.assertNotIn('products',data);self.assertIn('delivery',data['health'])
+                self.assertEqual(data['coverage']['target_merchants'],51);self.assertNotIn('products',data);self.assertIn('delivery',data['health'])
             finally:server.shutdown();server.server_close();t.join();app.DB=old;app.ENGINE=engine

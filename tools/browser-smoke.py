@@ -34,7 +34,7 @@ def main():
       return group
      merchants=open_facet('merchant')
      expect(page.locator('#merchant-strip .provider-mark').first).to_be_visible()
-     assert page.locator('#merchant-strip button').count()>=57
+     assert page.locator('#merchant-strip button').count()>=len(app.registry.REGISTRY)
      assert page.locator('#merchant-strip').evaluate('(el)=>el.scrollHeight>el.clientHeight && el.scrollWidth<=el.clientWidth')
      merchants.get_by_role('searchbox').fill('DMIT')
      expect(page.locator('#merchant-strip button:visible')).to_have_count(1)
@@ -69,7 +69,7 @@ def main():
      page.locator('#history-close').click();page.locator('#rows tr').filter(has_text='MALIBU').first.locator('.pin').click();page.locator('#quick-pinned').click();expect(page.locator('#rows')).to_contain_text('MALIBU');assert page.locator('#rows tr').filter(has_text='MALIBU').first.locator('.pin').get_attribute('aria-pressed')=='true';page.locator('#quick-pinned').click();page.locator('#stat-unknown').click();expect(page.locator('#stock')).to_have_value('unknown');assert page.locator('.quick-filters button[aria-pressed=true]').count()==1;page.locator('#quick-archive').click();expect(page.locator('#stock')).to_have_value('');assert page.locator('.quick-filters button[aria-pressed=true]').count()==1;clear_filters();page.locator('#quick-in').click();expect(page.locator('#stock')).to_have_value('in');clear_filters();assert page.locator('#query').input_value()=='' and page.locator('#stock').input_value()=='';page.locator('#quick-archive').click();assert page.locator('#quick-archive').get_attribute('aria-pressed')=='true';clear_filters();page.locator('#sort-order').select_option('price');assert '币种与账期' in page.locator('#count').inner_text();clear_filters();
      if width<650:expect(page.locator('.catalog-main table')).to_have_css('display','block')
      page.locator('#tab-merchants').click();expect(page.locator('#coverage')).to_be_visible()
-     assert page.locator('#coverage-rows tr').count()>=57,'merchant coverage missing'
+     assert page.locator('#coverage-rows tr').count()>=len(app.registry.REGISTRY),'merchant coverage missing'
      page.locator('#coverage-rows button').first.click();expect(page.locator('#merchant-dialog')).to_be_visible();page.locator('#merchant-close').click();page.locator('#tab-products').click();expect(page.locator('#products-panel')).to_be_visible();page.locator('#tab-health').click();expect(page.locator('#diagnostics-download')).to_be_visible();page.locator('#tab-products').click();
      open_filters()
      if not page.locator('#advanced').evaluate('(el)=>el.open'):page.locator('#advanced summary').click()

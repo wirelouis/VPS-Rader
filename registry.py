@@ -3,7 +3,8 @@ import json
 from collections import defaultdict
 from pathlib import Path
 ROOT=Path(__file__).resolve().parent
-RETIRED=frozenset({'shlii'})
+RETIRED=frozenset({'shlii','racknerd','rfchost','pqs','lisahost','evoxt','lightlayer'})
+LOW_FREQUENCY=frozenset({'buhuole','spacevps'})
 REGISTRY={x['id']:x for x in json.loads((ROOT/'data/merchants.json').read_text()) if x['id'] not in RETIRED}
 
 def hosts_for(key):
@@ -17,9 +18,9 @@ def coverage(products, health, config):
     for key in sorted(set(REGISTRY)|set(groups)):
         entry=REGISTRY.get(key,{'id':key,'name':key,'adapter':'unregistered','aggregate':False,'pages':[]})
         rows=groups[key]; live=[p for p in rows if p['status'] in ('in','out')]
-        fast=[p for p in live if p.get('inventory_source')!='buhuole']
-        slow=[p for p in live if p.get('inventory_source')=='buhuole']
-        direct=[p for p in rows if any(o.get('fresh') and o.get('status') in ('in','out') and o['source'] not in ('stockping','kunai','buhuole') for o in p.get('sources',[]))]
+        fast=[p for p in live if p.get('inventory_source') not in LOW_FREQUENCY]
+        slow=[p for p in live if p.get('inventory_source') in LOW_FREQUENCY]
+        direct=[p for p in rows if any(o.get('fresh') and o.get('status') in ('in','out') and o['source'] not in {'stockping','kunai',*LOW_FREQUENCY} for o in p.get('sources',[]))]
         seen={o['source'] for p in rows for o in p.get('sources',[]) if o.get('fresh') and o.get('status') in ('in','out')}
         # Report actual relevant workers, not generic adapter labels. Aggregate
         # transport errors apply to its known merchants, even before any product exists.

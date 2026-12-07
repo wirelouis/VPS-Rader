@@ -453,7 +453,8 @@
     "name": "VMRack",
     "aggregate": false,
     "pages": [
-      "https://www.vmrack.net/zh-CN/pricing"
+      "https://www.vmrack.net/zh-CN/pricing",
+      "https://www.vmrack.net/zh-CN/vps"
     ],
     "hosts": [
       "vmrack.net",
@@ -462,28 +463,7 @@
     "adapter": "vmrack",
     "evidence": "official_page_reference",
     "live_verified": false,
-    "note": "Anonymous package search returns 12156401 (login required); compute groups are not package stock. Experimental static pricing adapter remains off."
-  },
-  {
-    "id": "racknerd",
-    "name": "RackNerd",
-    "aggregate": false,
-    "pages": [
-      "https://my.racknerd.com/index.php?language=english&rp=%2Fstore%2Fblack-friday-2026",
-      "https://my.racknerd.com/cart.php",
-      "https://my.racknerd.com/index.php?rp=/store/new-year-specials",
-      "https://my.racknerd.com/index.php?rp=/store/special-promos",
-      "https://www.racknerd.com/"
-    ],
-    "hosts": [
-      "my.racknerd.com",
-      "www.racknerd.com",
-      "racknerd.com"
-    ],
-    "adapter": "whmcs",
-    "evidence": "official_page_reference",
-    "live_verified": false,
-    "check_product_pages": true
+    "note": "Public table or VPS product card, explicit stock badges only. Browser-rendered content may require optional local renderer."
   },
   {
     "id": "cloudcone",
@@ -523,22 +503,6 @@
     "live_verified": false,
     "api_reference": "https://api.akile.io/swagger/ui/index.html",
     "note": "Anonymous GET store returned a successful public catalogue on 2026-12-07. Stock uses documented plan.stock and is_pre_sale. Price/cycle units not inferred."
-  },
-  {
-    "id": "pqs",
-    "name": "PQS",
-    "aggregate": false,
-    "pages": [
-      "https://www.pqs.pw/"
-    ],
-    "hosts": [
-      "pqs.pw",
-      "www.pqs.pw"
-    ],
-    "adapter": "whmcs",
-    "evidence": "official_page_reference",
-    "live_verified": false,
-    "check_product_pages": true
   },
   {
     "id": "buyvm",
@@ -634,24 +598,6 @@
     }
   },
   {
-    "id": "rfchost",
-    "name": "RFCHOST",
-    "aggregate": false,
-    "pages": [
-      "https://my.rfchost.com/",
-      "https://www.rfchost.com/aff"
-    ],
-    "hosts": [
-      "rfchost.com",
-      "www.rfchost.com",
-      "my.rfchost.com"
-    ],
-    "adapter": "whmcs",
-    "evidence": "official_page_reference",
-    "live_verified": false,
-    "check_product_pages": true
-  },
-  {
     "id": "cubecloud",
     "name": "CubeCloud",
     "aggregate": false,
@@ -684,49 +630,17 @@
     "check_product_pages": true
   },
   {
-    "id": "evoxt",
-    "name": "EVOXT",
-    "aggregate": false,
-    "pages": [
-      "https://evoxt.com/vps/vps-united-states/",
-      "https://evoxt.com/pricing/"
-    ],
-    "hosts": [
-      "evoxt.com",
-      "www.evoxt.com",
-      "cloud.evoxt.com",
-      "portal.evoxt.com",
-      "console.evoxt.com",
-      "api.evoxt.com"
-    ],
-    "adapter": "links",
-    "evidence": "official_page_reference",
-    "live_verified": false,
-    "api_reference": "https://api.evoxt.com/"
-  },
-  {
-    "id": "lisahost",
-    "name": "LisaHost",
-    "aggregate": false,
-    "pages": [
-      "https://lisahost.com/cart.php",
-      "https://lisahost.com/cart.php?gid=13"
-    ],
-    "hosts": [
-      "lisahost.com",
-      "www.lisahost.com"
-    ],
-    "adapter": "whmcs",
-    "evidence": "official_page_reference",
-    "live_verified": false,
-    "check_product_pages": true
-  },
-  {
     "id": "nosla",
     "name": "Nosla",
     "aggregate": false,
     "pages": [
-      "https://ccp.nosla.cloud/order/main/packages/sjc-pre-mon/?group_id=56"
+      "https://ccp.nosla.cloud/order/forms/",
+      "https://ccp.nosla.cloud/order/main/packages/lax-winter26/?group_id=64",
+      "https://ccp.nosla.cloud/order/main/packages/sjc-winter26/?group_id=66",
+      "https://ccp.nosla.cloud/order/main/packages/tyo-winter26/?group_id=67",
+      "https://ccp.nosla.cloud/order/main/packages/tyo-pre-nor/?group_id=32",
+      "https://ccp.nosla.cloud/order/main/packages/sjc-pre-mon/?group_id=56",
+      "https://ccp.nosla.cloud/order/main/packages/fra-winter26/?group_id=65"
     ],
     "hosts": [
       "ccp.nosla.cloud",
@@ -734,24 +648,8 @@
     ],
     "adapter": "links",
     "evidence": "official_page_reference",
-    "live_verified": false
-  },
-  {
-    "id": "lightlayer",
-    "name": "LightLayer",
-    "aggregate": false,
-    "pages": [
-      "https://www.lightlayer.net/",
-      "https://account.lightlayer.net/index.php?%2Fnews=&action=default&languagechange=Chinese"
-    ],
-    "hosts": [
-      "lightlayer.net",
-      "www.lightlayer.net",
-      "account.lightlayer.net"
-    ],
-    "adapter": "links",
-    "evidence": "official_page_reference",
-    "live_verified": false
+    "live_verified": false,
+    "note": "Public Blesta package-group forms; package_id identifies SKU, pricing_id identifies billing variant. Never treat group ID as package ID."
   },
   {
     "id": "matrixidc",

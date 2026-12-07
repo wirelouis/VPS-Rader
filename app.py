@@ -11,7 +11,7 @@ from http.cookies import SimpleCookie, CookieError
 import registry
 from contextlib import contextmanager, nullcontext
 from db_gate import WriteGate
-from dashboard_cache import DashboardCache, Busy as DashboardBusy
+from dashboard_cache import DashboardCache, DashboardSnapshot, Busy as DashboardBusy
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 ROOT=pathlib.Path(__file__).resolve().parent
 DB=os.getenv('DB_PATH',str(ROOT/'data'/'radar.db'))
@@ -23,6 +23,7 @@ PORT=int(os.getenv('PORT','8080'))
 ENGINE=None
 WRITE_GATE=WriteGate()
 DASHBOARD_CACHE=DashboardCache()
+DASHBOARD_SNAPSHOT=DashboardSnapshot()
 ALIASES={'bandwagonhost':'bwh','bandwagon':'bwh','搬瓦工':'bwh','bwg':'bwh','ppf':'ppflight','v.ps':'vps','绿云':'greencloud','greencloudvps':'greencloud','咸鱼云':'saltyfish','saltyfish':'saltyfish','vmrack':'vmrack','ppflight':'ppflight','vps.taxi':'vps.taxi','vpstaxi':'vps.taxi','qqpw':'qq.pw','sa.net':'sa.net','sanet':'sa.net','blossomhost':'blossom host','bugnet':'bug net','pittqiao':'pqs','akilecloud':'akile','nosla cloud':'nosla','spartan host':'spartanhost','ovhcloud':'ovh','zgo cloud':'zgovps','zgo':'zgovps','akko':'akkocloud','blossom':'blossom host','bugpw':'bug net','clouds666':'666clouds','flawless':'flawlessnode','highend':'highendnetwork','novix':'novixlink','salty':'saltyfish','zoro':'zorocloud'}
 
 @contextmanager
@@ -479,6 +480,24 @@ def dashboard_result(compact=False):
  cov=registry.coverage(rows,health['sources'],ENGINE.config)
  return {'version':VERSION,'health':health,'coverage':cov,'products':[{k:v for k,v in r.items() if k in BROWSE_FIELDS} for r in rows] if compact else rows,
          'activity':recent_activity(),'assets':brand_assets.manifest(),'snapshot_at':started}
+def dashboard_snapshot_loop():
+ while not ENGINE.stop.is_set():
+  started=time.monotonic()
+  try:DASHBOARD_SNAPSHOT.publish(dashboard_result(True))
+  except Exception as ex:logging.getLogger(__name__).warning('Dashboard rebuild failed: %s',type(ex).__name__)
+  ENGINE.stop.wait(max(1,12-(time.monotonic()-started)))
+
+def product_gaps(rows):
+ pending=[];missing=[]
+ for p in rows:
+  item={k:p.get(k) for k in ('id','merchant','name','kind','inventory_state','last_checked')}
+  if p.get('status') not in ('in','out'):pending.append(item)
+  specs=catalog_display.product_specs(p)
+  fields=[k for k in ('cpu','ram_mb','disk_gb','bandwidth_mbps') if specs.get(k) is None]
+  if specs.get('traffic_gb') is None and not specs.get('traffic_unlimited'):fields.append('traffic_gb')
+  if fields:missing.append(dict(item,fields=fields))
+ return {'pending_total':len(pending),'pending_active':sum(p.get('kind')!='historical' for p in pending),'pending_historical':sum(p.get('kind')=='historical' for p in pending),'missing_specs_total':len(missing),'pending_products':pending,'missing_specs':missing}
+
 def accepts_gzip(header):
  for item in str(header or '').lower().split(','):
   bits=[p.strip() for p in item.split(';')]
@@ -634,6 +653,9 @@ class Handler(BaseHTTPRequestHandler):
    return self.respond((ROOT/'web'/file).read_bytes(),'text/html; charset=utf-8')
   if path=='/api/dashboard':
    compact=urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).get('view',[''])[0]=='compact'
+   if compact and self.headers.get('X-Radar-Snapshot')=='1':
+    raw=DASHBOARD_SNAPSHOT.get()
+    if raw is not None:return self.respond(raw)
    try:data=DASHBOARD_CACHE.get((DB,ENGINE,compact),lambda:dashboard_result(compact))
    except DashboardBusy:return self.respond({'error':'库存正在更新，请稍后重试。'},status=503)
    except sqlite3.OperationalError:return self.respond({'error':'数据库暂时繁忙，请稍后重试。'},status=503)
@@ -650,11 +672,11 @@ class Handler(BaseHTTPRequestHandler):
    rows=products();health=ENGINE.status(rows);cov=registry.coverage(rows,health['sources'],ENGINE.config)
    # Only the configured public adapters; no custom URL, environment dump or
    # Telegram/user data is exported. Details are limited to known source names.
-   prefixes={'stockping','kunai','ppflight','akile','cubecloud','ovh','vmrack','whmcs','official','details','buhuole'}
+   prefixes={'stockping','kunai','ppflight','akile','cubecloud','ovh','vmrack','whmcs','official','details','buhuole','spacevps'}
    def safe_check(h):
     return {k:h[k] for k in ('name','status','last_success','failures','detail')}
    checks=[safe_check(h) for h in health['sources'] if h['name'].split('.')[0] in prefixes]
-   return self.respond({'version':VERSION,'server_time':int(time.time()),'coverage':{k:v for k,v in cov.items() if k!='merchants'},'sources':checks,'inventory_states':health['inventory_states'],'runtime':dict(ENGINE.diagnostics(),database=WRITE_GATE.stats(),clock=ENGINE.clock_status(),dashboard=DASHBOARD_CACHE.stats()),'merchants':[{k:m[k] for k in ('id','name','products','fresh','fast_fresh','direct_fresh','monitor_state','sources','catalog_only','check_failed','stale')} for m in cov['merchants']]})
+   return self.respond({'version':VERSION,'server_time':int(time.time()),'coverage':{k:v for k,v in cov.items() if k!='merchants'},'sources':checks,'inventory_states':health['inventory_states'],'product_gaps':product_gaps(rows),'runtime':dict(ENGINE.diagnostics(),database=WRITE_GATE.stats(),clock=ENGINE.clock_status(),dashboard=DASHBOARD_CACHE.stats()),'merchants':[{k:m[k] for k in ('id','name','products','fresh','fast_fresh','direct_fresh','monitor_state','sources','catalog_only','check_failed','stale')} for m in cov['merchants']]})
   if path=='/api/status':return self.respond(dict(ENGINE.status(),delivery=delivery_status(),database=WRITE_GATE.stats(),clock=ENGINE.clock_status()))
   if path=='/api/merchants':
    rows=products();return self.respond(registry.coverage(rows,ENGINE.status(rows)['sources'],ENGINE.config))
@@ -682,6 +704,7 @@ class Handler(BaseHTTPRequestHandler):
 if __name__=='__main__':
  logging.basicConfig(level=logging.INFO,format='%(asctime)s %(levelname)s %(name)s: %(message)s')
  init();ENGINE.start()
+ threading.Thread(target=dashboard_snapshot_loop,daemon=True,name='dashboard-snapshot').start()
  if TOKEN:
   threading.Thread(target=bot_loop,daemon=True).start();threading.Thread(target=outbox_loop,daemon=True).start()
  ThreadingHTTPServer(('0.0.0.0',PORT),Handler).serve_forever()

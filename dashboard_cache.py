@@ -39,3 +39,19 @@ class DashboardCache:
         finally:self.lock.release()
     def stats(self):
         with self.stats_lock:return dict(self.last,hits=self.counts['hits'],builds=self.counts['builds'],busy=self.counts['busy'])
+
+class DashboardSnapshot:
+    """Last complete public dashboard; a failed rebuild never clears it.
+    Consumers must use snapshot_at and per-product expiry, not treat it as live.
+    Process restart clears this in-memory copy.
+    """
+    def __init__(self):
+        self.lock=threading.Lock();self.raw=None
+    def publish(self,result):
+        if not isinstance(result.get('products'),list) or not isinstance(result.get('snapshot_at'),(int,float)):
+            raise ValueError('invalid dashboard snapshot')
+        raw=json.dumps(result,ensure_ascii=False,separators=(',',':')).encode('utf-8')
+        with self.lock:self.raw=raw
+        return raw
+    def get(self):
+        with self.lock:return self.raw

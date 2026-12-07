@@ -25,8 +25,8 @@ LOG = logging.getLogger('radar.inventory')
 from version import VERSION
 UA = f'VPS-Radar/{VERSION} (self-hosted public stock monitor)'
 MAX_BODY = 24 * 1024 * 1024
-PRIORITY = {'cubecloud': 400, 'akile': 400, 'ppflight': 400, 'vmrack': 400, 'stockping': 300, 'kunai': 200, 'whmcs': 100, 'official': 150, 'ovh': 400, 'custom': 340, 'detail': 160, 'buhuole': 50}
-LABELS = {'cubecloud': 'CubeCloud 官方配置页', 'akile': 'Akile 官方商店', 'ppflight': 'PPFlight 官方 API', 'vmrack': 'VMRack 官方定价页', 'stockping': 'StockPing', 'kunai': 'KunAI', 'whmcs': '商家商品页', 'official': '官方公开目录', 'ovh': 'OVH 官方 API', 'custom': '自定义公开接口', 'catalog': '商品发现', 'detail': '官方商品详情', 'buhuole': '补货了 · 小时快照'}
+PRIORITY = {'cubecloud': 400, 'akile': 400, 'ppflight': 400, 'vmrack': 400, 'stockping': 300, 'kunai': 200, 'whmcs': 100, 'official': 150, 'ovh': 400, 'custom': 340, 'detail': 160, 'buhuole': 50, 'spacevps': 45}
+LABELS = {'cubecloud': 'CubeCloud 官方配置页', 'akile': 'Akile 官方商店', 'ppflight': 'PPFlight 官方 API', 'vmrack': 'VMRack 官方定价页', 'stockping': 'StockPing', 'kunai': 'KunAI', 'whmcs': '商家商品页', 'official': '官方公开目录', 'ovh': 'OVH 官方 API', 'custom': '自定义公开接口', 'catalog': '商品发现', 'detail': '官方商品详情', 'buhuole': '补货了 · 小时快照', 'spacevps': '星空 VPS · 上游快照'}
 HOSTS = {'bwh': {'bandwagonhost.com', 'www.bandwagonhost.com'}, 'dmit': {'dmit.io', 'www.dmit.io'}, 'greencloud': {'greencloudvps.com', 'www.greencloudvps.com', 'greencloudvps.com'}}
 
 
@@ -126,7 +126,7 @@ class Client:
             request=urllib.request.Request(url, headers={'User-Agent': UA, **(headers or {})})
             if allowed_hosts is not None:
                 if u.hostname not in allowed_hosts or u.port not in (None,443):raise ValueError('URL outside approved public hosts')
-                return urllib.request.build_opener(RestrictedRedirect(allowed_hosts)).open(request,timeout=timeout)
+                return urllib.request.build_opener(RestrictedRedirect(allowed_hosts), urllib.request.HTTPCookieProcessor(__import__('http.cookiejar',fromlist=['CookieJar']).CookieJar())).open(request,timeout=timeout)
             return urllib.request.urlopen(request, timeout=timeout)
         except urllib.error.HTTPError as e:
             if e.code == 304:
@@ -396,7 +396,7 @@ class Engine:
         return {'transport':transport,'contracts':contracts,
                 'switches':{k:env_bool(k,default) for k,default in (
                     ('STOCKPING_ENABLED',True),('KUNAI_ENABLED',True),('SSE_ENABLED',True),('PPFLIGHT_ENABLED',True),
-                    ('WHMCS_ENABLED',True),('VMRACK_ENABLED',False),('BUHUOLE_ENABLED',False),('DISCOVERY_ENABLED',True))},
+                    ('WHMCS_ENABLED',True),('VMRACK_ENABLED',True),('BUHUOLE_ENABLED',False),('DISCOVERY_ENABLED',True))},
                 'observation_ttl_s':self.ttl,'poll_interval_s':self.core.INTERVAL}
 
     def get_cursor(self, name):
@@ -456,6 +456,14 @@ class Engine:
 
     def ingest(self, c, source, row, upstream, state, observed, now, ttl=None, notify=True, record_quote=False, snapshot_cutoff=None):
         row = catalog_quality.normalize(row)
+        if source in ('catalog','official','vmrack','detail','buhuole') and (row.get('specs') or row.get('traffic')):
+            from catalog_display import product_specs
+            parsed=product_specs(row)
+            typed=dict(row.get('spec_structured') or {})
+            for k in ('cpu','ram_mb','disk_gb','disk_type','traffic_gb','bandwidth_mbps','traffic_unlimited'):
+                v=parsed.get(k)
+                if v not in (None,'',False):typed.setdefault('port_mbps' if k=='bandwidth_mbps' else k,v)
+            if typed:row['spec_structured']=typed
         if row.get('merchant') in RETIRED or catalog_quality.non_vps(row):return False
         for k in ('status','observed','last_observed','last_checked','inventory_reason','inventory_source','inventory_source_label','inventory_state','sources','subscribe_url','quote','quotes','price_filter','reference_price_filter'):
             row.pop(k,None)
@@ -590,11 +598,11 @@ class Engine:
         with self.core.db() as c:
             health=[dict(r) for r in c.execute('SELECT * FROM source_health ORDER BY name') if r['name'].rsplit('.',1)[-1] not in RETIRED and r['name'].split('.')[0] not in RETIRED]
             for h in health:
-                if h['status']=='ok' and '.merchant.' in h['name'] and now-h['updated']>max(self.ttl,env_int('KUNAI_INTERVAL',60,30)*3):
+                if h['status']=='ok' and '.merchant.' in h['name'] and now-h['updated']>max(self.ttl,env_int('BUHUOLE_INTERVAL',600,300)*3 if h['name'].startswith('buhuole.') else env_int('SPACEVPS_INTERVAL',300,120)*3 if h['name'].startswith('spacevps.') else env_int('KUNAI_INTERVAL',60,30)*3):
                     h['status']='stale'
                 if h['status']=='ok' and h['name'].endswith(('.stream','.events')) and now-h['updated']>180:
                     h['status']='stale'
-                if h['status']=='ok' and (h['name'].endswith('.snapshot') or h['name'].startswith(('official.','details.','custom-'))) and h['last_success'] and now-h['last_success']>max(self.ttl,env_int('DISCOVERY_INTERVAL',300,180)*3 if h['name'].startswith('official.') else env_int('DETAIL_INTERVAL',180,120)*3 if h['name'].startswith('details.') else 3600 if h['name'].startswith('custom-') else env_int('OVH_INTERVAL',300,120)*3 if h['name'].startswith('ovh.') else env_int('WHMCS_INTERVAL',180,60)*3 if h['name'].startswith('whmcs.') else env_int('VMRACK_INTERVAL',120,60)*2 if h['name'].startswith('vmrack.') else env_int('KUNAI_INTERVAL',60,30)*3 if h['name'].startswith('kunai.') else env_int('BUHUOLE_INTERVAL',600,300)*3 if h['name'].startswith('buhuole.') else env_int('AKILE_INTERVAL',60,30)*3 if h['name'].startswith('akile.') else env_int('CUBECLOUD_INTERVAL',180,120)*3 if h['name'].startswith('cubecloud.') else self.ttl):
+                if h['status']=='ok' and (h['name'].endswith('.snapshot') or h['name'].startswith(('official.','details.','custom-'))) and h['last_success'] and now-h['last_success']>max(self.ttl,env_int('DISCOVERY_INTERVAL',300,180)*3 if h['name'].startswith('official.') else env_int('DETAIL_INTERVAL',180,120)*3 if h['name'].startswith('details.') else 3600 if h['name'].startswith('custom-') else env_int('OVH_INTERVAL',300,120)*3 if h['name'].startswith('ovh.') else env_int('WHMCS_INTERVAL',180,60)*3 if h['name'].startswith('whmcs.') else env_int('VMRACK_INTERVAL',120,60)*2 if h['name'].startswith('vmrack.') else env_int('KUNAI_INTERVAL',60,30)*3 if h['name'].startswith('kunai.') else env_int('BUHUOLE_INTERVAL',600,300)*3 if h['name'].startswith('buhuole.') else env_int('SPACEVPS_INTERVAL',300,120)*3 if h['name'].startswith('spacevps.') else env_int('AKILE_INTERVAL',60,30)*3 if h['name'].startswith('akile.') else env_int('CUBECLOUD_INTERVAL',180,120)*3 if h['name'].startswith('cubecloud.') else self.ttl):
                     h['status']='stale'
             counts={r['source']:r['n'] for r in c.execute("SELECT source,COUNT(*) n FROM observations WHERE observed+ttl>=? AND observed<=? AND status IN ('in','out') GROUP BY source",(now,now+5))}
             mapping_count=c.execute('SELECT COUNT(*) FROM source_ids').fetchone()[0]
@@ -608,6 +616,7 @@ class Engine:
     def start(self):
         from discovery import OfficialStore, OVH, ProductDetails, CustomJSON
         from supplement import Buhuole
+        from spacevps import SpaceVPS
         from akile import Akile
         from cubecloud import CubeCloud
         with self.core.db(write=True) as c:
@@ -627,9 +636,9 @@ class Engine:
         self.adapters = [
             Aggregate(self,'stockping',os.getenv('STOCKPING_API','https://stockping.meowvps.com/v1'),self.core.INTERVAL),
             Aggregate(self,'kunai',os.getenv('KUNAI_API','https://ai.ikunl.net/v1'),env_int('KUNAI_INTERVAL',60,30)),
-            PPFlight(self), WHMCS(self), VMRack(self), OVH(self), Buhuole(self), Akile(self), CubeCloud(self)]
+            PPFlight(self), WHMCS(self), VMRack(self), OVH(self), Buhuole(self), SpaceVPS(self), Akile(self), CubeCloud(self)]
         for adapter in self.adapters:
-            enabled = env_bool(adapter.name.upper()+'_ENABLED', adapter.name not in ('vmrack','buhuole')) and (adapter.name not in ('akile','cubecloud','ppflight','ovh','vmrack') or adapter.name not in self.config.get('disabled_merchants',[]))
+            enabled = env_bool(adapter.name.upper()+'_ENABLED', adapter.name not in ('buhuole','spacevps')) and (adapter.name not in ('akile','cubecloud','ppflight','ovh','vmrack') or adapter.name not in self.config.get('disabled_merchants',[]))
             if not enabled:
                 self.health(adapter.name+'.snapshot','disabled','配置中未启用')
                 if isinstance(adapter,Aggregate):
@@ -660,7 +669,7 @@ class Engine:
                 detail=ProductDetails(self,key);self.adapters.append(detail)
                 self.health(detail.health_name,'starting','等待已发现的具体商品');threading.Thread(target=detail.loop,daemon=True,name=detail.health_name).start()
         for config in self.config.get('custom_json',[]):
-            if not isinstance(config,dict) or not config.get('enabled',False):continue
+            if not isinstance(config,dict) or not config.get('enabled',False) or config.get('merchant') in RETIRED:continue
             try:
                 custom=CustomJSON(self,config)
                 if custom.merchant in self.config.get('disabled_merchants',[]):continue
@@ -1171,14 +1180,23 @@ class PageParser(HTMLParser):
         if self.cell is not None: self.cell.append(text)
 
 
-def whmcs_state(html,url,pid,hosts):
+def whmcs_state(html,url,pid,hosts,requested_url=None,expected_name=None):
     u=urllib.parse.urlsplit(url)
     if u.scheme!='https' or u.hostname not in hosts or not u.path.endswith('/cart.php'):
         return 'unknown'
     p=PageParser();p.feed(html)
     query=dict(urllib.parse.parse_qsl(u.query))
     inputs={a.get('name'):a.get('value') for a in p.inputs if a.get('type','').lower()=='hidden'}
-    if (query.get('pid') and query['pid']!=pid) or (inputs.get('pid') and inputs['pid']!=pid) or (query.get('pid')!=pid and inputs.get('pid')!=pid):return 'unknown'
+    if (query.get('pid') and query['pid']!=pid) or (inputs.get('pid') and inputs['pid']!=pid):return 'unknown'
+    identified=query.get('pid')==pid or inputs.get('pid')==pid
+    if not identified and requested_url and expected_name:
+        start=urllib.parse.urlsplit(requested_url);sq=dict(urllib.parse.parse_qsl(start.query))
+        if start.scheme=='https' and start.hostname==u.hostname and start.path.endswith('/cart.php') and sq.get('a')=='add' and sq.get('pid')==pid and query.get('a') in ('confproduct','configureproduct'):
+            from discovery import Tree
+            root=Tree(html)
+            name=' '.join(str(expected_name).split()).casefold()
+            identified=any(' '.join(n.text().split()).casefold()==name for n in root.root.walk() if n.tag in ('h1','h2','h3','h4','h5','strong','label'))
+    if not identified:return 'unknown'
     text=' '.join(' '.join(p.text).split()).lower()
     if re.search(r'captcha|verify you are human|checking your browser|just a moment|access denied|cloudflare ray id|temporarily unavailable|maintenance mode|invalid product|product not found|no such product',text):
         return 'unknown'
@@ -1188,8 +1206,8 @@ def whmcs_state(html,url,pid,hosts):
     # A product configuration page with matching PID and explicit configure action.
     query=dict(urllib.parse.parse_qsl(u.query))
     inputs={a.get('name'):a.get('value') for a in p.inputs if a.get('type','').lower()=='hidden'}
-    form_config=any('configureproduct' in (a.get('action') or '').lower() for a in p.forms) or inputs.get('a')=='confproduct' or inputs.get('a')=='configureproduct'
-    if (query.get('pid')==pid or inputs.get('pid')==pid) and form_config and re.search(r'configure (?:product|your server)|product configuration|配置产品|配置您的',text):
+    form_config=any(re.search(r'configureproduct|(?:[?&])a=confproduct', (a.get('action') or '').lower()) for a in p.forms) or inputs.get('a')=='confproduct' or inputs.get('a')=='configureproduct'
+    if identified and form_config and re.search(r'configure (?:product|your server)|product configuration|配置产品|配置您的',text):
         return 'in'
     return 'unknown'
 
@@ -1244,7 +1262,7 @@ class WHMCS(Adapter):
                 url=urllib.parse.urlunsplit(('https',u.netloc,u.path,urllib.parse.urlencode({'a':'add','pid':pid}),''))
                 try:
                     code,h,body,final=self.e.merchant_get(m,url,{'Accept':'text/html','Cache-Control':'no-cache'},timeout=15,allowed_hosts=HOSTS[m])
-                    st=whmcs_state(body.decode('utf-8',errors='replace'),final,pid,HOSTS[m]) if code==200 else 'unknown'
+                    st=whmcs_state(body.decode('utf-8',errors='replace'),final,pid,HOSTS[m],url,r.get('name')) if code==200 else 'unknown'
                     now=int(time.time())
                     from discovery import direct_time
                     ttl=max(self.e.ttl,self.interval*3);ts=direct_time(h,now,ttl)
@@ -1265,6 +1283,7 @@ class WHMCS(Adapter):
 
 class VMRack(Adapter):
     URL='https://www.vmrack.net/zh-CN/pricing'
+    PAGES=(URL,'https://www.vmrack.net/zh-CN/vps')
     def __init__(self,e):
         super().__init__(e,'vmrack',env_int('VMRACK_INTERVAL',120,60))
     def parse(self,html):
@@ -1273,27 +1292,70 @@ class VMRack(Adapter):
             if len(row)<6:continue
             match=re.search(r'\bL[123]\.VPS\.[A-Za-z0-9.]+\b',row[0],re.I)
             if not match:continue
-            name=match.group(0);region=row[1];price=row[-2]
+            name=match.group(0);region=row[1];price=row[7] if len(row)>=8 and re.search(r'\d',row[7]) else row[-2]
             if not re.search(r'\d',price):continue
             # “立即购买” appears on sold-out rows too; never use it as a positive signal.
             first=row[0].lower();st='unknown'
             if re.search(r'已售罄|缺货|无货|sold\s*out|out of stock',first):st='out'
             elif not re.search(r'unavailable|not available|无货|暂无库存|暂不可用|库存紧张',first) and re.search(r'\bin stock\b|\bavailable\b|有货|库存充足',first):st='in'
             key='|'.join([name,region,price])
-            out.append(({'id':'vmrack:public:'+hashlib.sha256(key.encode()).hexdigest()[:24],'merchant':'vmrack','pid':'','name':name,'region':region,'price':price,'specs':' / '.join(row[2:-2]),'kind':'unclassified','source':self.URL,'url':self.URL,'note':'公开定价表；不同区域或账期不自动合并。'},key,st))
-        if not out:raise ValueError('VMRack price table not present in server HTML; JS/API samples required')
+            out.append(({'id':'vmrack:public:'+hashlib.sha256(key.encode()).hexdigest()[:24],'merchant':'vmrack','pid':'','name':name,'region':region,'price':price,'specs':' / '.join([row[2]+' vCPU' if re.fullmatch(r'\d+',row[2]) else row[2],row[3]+' RAM',row[4]+' disk',row[6]]) if len(row)>=8 else ' / '.join(row[2:-2]),'kind':'unclassified','source':self.URL,'url':self.URL,'note':'公开定价表；不同区域或账期不自动合并。'},key,st))
+        if not out:
+            out=self.parse_cards(html)
+        if not out:raise ValueError('VMRack public HTML contains no identified VPS table or card')
         return out
+    def parse_cards(self,html):
+        from discovery import Tree,Node,stock_value,CHALLENGE
+        from catalog_display import specs_for
+        tree=Tree(html);root=tree.root
+        if CHALLENGE.search(root.text()[:6000]):raise ValueError('challenge or maintenance page')
+        names=re.compile(r'\bL[123]\.VPS\.[A-Za-z0-9.]+\b',re.I)
+        out={};conflicts=set()
+        for n in root.walk():
+            name=n.text()
+            if not names.fullmatch(name) or any(isinstance(x,Node) for x in n.children):continue
+            parent=n.parent
+            for _ in range(8):
+                if not parent or parent.tag in ('html','body',''):break
+                t=parent.text();models=set(names.findall(t))
+                if models!={name} or len(t)>1800:break
+                prices=set(re.findall(r'\$\s*\d+(?:\.\d{1,2})?\s*/\s*(?:月|年|mo(?:nth)?|yr|year)',t,re.I))
+                location=re.search(r'洛杉矶|洛杉磯|Los Angeles',t,re.I)
+                spec=specs_for(name,t,'')
+                if len(prices)==1 and location and all(spec[k] is not None for k in ('cpu','ram_mb','disk_gb')):
+                    price=next(iter(prices));price=re.sub(r'\s+','',price)
+                    region=location.group(0);key='|'.join([name,region,price])
+                    signals={stock_value(x.text()) for x in parent.walk()};signals.discard('unknown')
+                    # Buy/Get Started buttons are not stock, even if enabled.
+                    st=next(iter(signals)) if len(signals)==1 else 'unknown'
+                    item=dict(id='vmrack:public:'+hashlib.sha256(key.encode()).hexdigest()[:24],merchant='vmrack',pid='',name=name,region=region,price=price,specs=t,kind='regular',source='https://www.vmrack.net/zh-CN/vps',url='https://www.vmrack.net/zh-CN/vps',note='Official VPS product card; no stock inferred from purchase buttons.')
+                    if key in out and out[key][2]!=st:conflicts.add(key)
+                    out[key]=(item,key,st);break
+                parent=parent.parent
+        return [v for k,v in out.items() if k not in conflicts]
     def snapshot(self):
-        code,h,body,final=self.e.merchant_get('vmrack',self.URL,{'Accept':'text/html','Cache-Control':'no-cache'},allowed_hosts={'www.vmrack.net','vmrack.net'})
-        if code!=200 or urllib.parse.urlsplit(final).hostname not in ('www.vmrack.net','vmrack.net'):
-            raise ValueError('unexpected VMRack response')
-        rows=self.parse(body.decode('utf-8',errors='replace'));now=int(time.time());valid=0
         from discovery import direct_time
-        ttl=max(self.e.ttl,self.interval*2);ts=direct_time(h,now,ttl)
-        with self.e.core.db(write=True) as c:
-            for item,key,state in rows:
-                if ts is None:state='unknown'
-                valid+=state!='unknown'
-                self.e.ingest(c,self.name,item,key,state,ts,now,ttl=ttl,record_quote=True)
-        if not valid:raise ValueError('VMRack rows imported but no explicit stock signals')
-        return f'{valid}/{len(rows)} 个定价表套餐具备明确库存信号（仅公开页面可见套餐）'
+        hosts={'www.vmrack.net','vmrack.net'}
+        ttl=max(self.e.ttl,self.interval*2);valid=total=0;errors=[];seen=set()
+        for url in self.PAGES:
+            try:
+                code,h,body,final=self.e.merchant_get('vmrack',url,{'Accept':'text/html','Cache-Control':'no-cache'},allowed_hosts=hosts)
+                if code!=200 or urllib.parse.urlsplit(final).hostname not in hosts:raise ValueError('unexpected VMRack response')
+                rows=self.parse(body.decode('utf-8',errors='replace'));now=int(time.time());ts=direct_time(h,now,ttl)
+                with self.e.core.db(write=True) as c:
+                    for item,key,state in rows:
+                        if ts is None:state='unknown'
+                        if key in seen and state=='unknown':continue
+                        total+=1
+                        if state!='unknown':valid+=1;seen.add(key)
+                        self.e.ingest(c,self.name,item,key,state,ts,now,ttl=ttl,record_quote=True)
+                # An alternate public product page is a fallback, not a way
+                # around a denial or an invitation to scrape every tab.
+                if valid:break
+            except Exception as ex:
+                errors.append(ex)
+                if str(ex)=='HTTP 403' or getattr(ex,'retry',0):raise
+        if not valid:
+            if not total and errors:raise errors[-1]
+            raise ValueError(f'{total} VMRack products found, but no explicit stock signal')
+        return f'{valid}/{total} 个公开套餐具备明确库存信号'
