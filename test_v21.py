@@ -115,7 +115,15 @@ class V21(unittest.TestCase):
         self.assertEqual(row['status'],'in');self.assertFalse(row['stock_verified'])
         self.assertIsNone(row['stock_checked_at'])
         self.assertIsNone(row['reference_stock']['upstream_at'])
-        self.assertEqual(row['reference_stock']['received_at'],n+4)
+        # The selected source is the one with the newest actual transition,
+        # not the one most recently polled. Refreshing Qixi does not move its
+        # change time past VPSding's later positive transition.
+        self.assertEqual(row['reference_stock']['source'],'dmitding')
+        self.assertEqual(row['reference_stock']['received_at'],n+3)
+        self.assertEqual(row['reference_stock']['changed_at'],n+3)
+        with app.db() as c:
+            saved=c.execute("SELECT received_at,changed_at FROM dmit_reference_stock WHERE product=? AND source='dmitqixi'",(p['id'],)).fetchone()
+            self.assertEqual(tuple(saved),(n+4,n+2))
         with patch('app.time.time',return_value=n+4),patch.object(app,'chat_allowed',return_value=True),patch.object(app,'send') as send:
             app.outbox_once();send.assert_called_once()
             self.assertIn('第三方补货提醒',send.call_args.args[1])
