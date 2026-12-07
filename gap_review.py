@@ -13,7 +13,7 @@ import urllib.parse
 from collections import defaultdict
 
 from inventory import Adapter, fresh, env_bool, whmcs_state, reviewed_unlisted_checkout, fetch_error_detail
-from registry import AGGREGATE_STOCK_ONLY, REGISTRY, hosts_for
+from registry import AGGREGATE_STOCK_ONLY, REGISTRY, hosts_for, RETIRED
 from catalog_display import product_specs
 from catalog_quality import region_value
 from features import price_fields
@@ -127,6 +127,37 @@ def merge_existing(e, c, origin, target, now, allowed_sources):
     c.execute('DELETE FROM lifecycle_restored WHERE product=?',(origin,))
     c.execute('DELETE FROM products WHERE id=?',(origin,))
     return True
+
+
+def reconcile_exact_catalogue(e,c,now):
+    """Unify exact official links/PIDs across all merchants on startup.
+    Retain identity conflicts rather than merge distinct offers. No stock event
+    is synthesized; existing sources, histories and aliases are retained.
+    """
+    groups=defaultdict(list)
+    bound=defaultdict(set)
+    for row in c.execute('SELECT product,source FROM source_ids'):
+        bound[row['product']].add(row['source'])
+    for row in c.execute('SELECT id,payload FROM products').fetchall():
+        p=json.loads(row['payload'])
+        if p['merchant'] in RETIRED:continue
+        link=product_key(p)
+        if not link:continue
+        pid=str(p.get('pid') or '')
+        if pid and link[1] and pid!=link[1]:continue
+        groups[(p['merchant'],link[0])].append(p)
+    merged=0
+    for (_,identity),rows in groups.items():
+        if len(rows)<2:continue
+        # Prefer established numeric/official ID, then existing aggregate binding.
+        rows.sort(key=lambda p:(p['id']!=identity,not bool(bound[p['id']]&{'stockping','kunai'}),p['id']))
+        target=rows[0]
+        for old in rows[1:]:
+            if name_key(old)!=name_key(target) or not compatible(old,target):continue
+            # Two independent upstream SKU IDs from the same source remain distinct.
+            if merge_existing(e,c,old['id'],target['id'],now,set(bound[old['id']])):
+                merged+=1
+    return merged
 
 
 def reconcile_aggregate(e,c,source,good,seen,now,allow_name=True):
