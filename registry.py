@@ -41,6 +41,7 @@ def hosts_for(key):
 
 def coverage(products, health, config):
     from radar_contract import stock_counts,verified
+    from catalog_quality import is_special
     groups=defaultdict(list)
     for p in products:
         if p['merchant'] not in RETIRED:groups[p['merchant']].append(p)
@@ -84,7 +85,7 @@ def coverage(products, health, config):
         else:status='pending'
         out.append(dict(id=key,name=entry['name'],target=key in REGISTRY,aggregate_reported=entry['aggregate'],adapter=entry['adapter'],
             official_pages=entry['pages'],products=stats['total'],in_stock=stats['in'],out_of_stock=stats['out'],fresh=stats['verified'],fast_fresh=stats['fast'],slow_fresh=stats['slow'],direct_fresh=len(direct),fallback_out=stats['fallback_out'],active_products=stats['active'],inventory_coverage=stats['coverage'],check_failed=sum(p.get('inventory_state')=='check_failed' for p in rows),stale=sum(p.get('inventory_state')=='stale' for p in rows),catalog_only=sum(p.get('inventory_state')=='unverified' for p in rows),
-            special=sum(p.get('kind')=='special' for p in rows),special_verified=sum(p.get('kind')=='special' and verified(p) for p in rows),special_reference=sum(p.get('kind')=='special' and not verified(p) and bool(p.get('reference_stock')) for p in rows),reference_recent=sum(bool(p.get('reference_stock',{}).get('recent')) for p in rows if p.get('reference_stock') and not verified(p)),with_pid=sum(bool(p.get('pid')) for p in rows),
+            special=sum(is_special(p) for p in rows),special_verified=sum(is_special(p) and verified(p) for p in rows),special_reference=sum(is_special(p) and not verified(p) and bool(p.get('reference_stock')) for p in rows),special_unobserved=sum(is_special(p) and not verified(p) and not p.get('reference_stock') for p in rows),reference_recent=sum(bool(p.get('reference_stock',{}).get('recent')) for p in rows if p.get('reference_stock') and not verified(p)),with_pid=sum(bool(p.get('pid')) for p in rows),
             sources=sorted(seen),state=status,monitor_state=monitor,operation_state=operation,last_stock_checked_at=max((p.get('stock_checked_at') or 0 for p in live),default=0) or None,checks=h))
     enabled=[x for x in out if x['target'] and x['monitor_state']!='disabled']
     enabled_ids={x['id'] for x in enabled};active_stats=stock_counts(p for p in products if p['merchant'] in enabled_ids)

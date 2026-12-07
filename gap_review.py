@@ -16,7 +16,7 @@ from collections import defaultdict
 from inventory import Adapter, fresh, env_bool, env_int, whmcs_state, reviewed_unlisted_checkout, fetch_error_detail
 from registry import AGGREGATE_STOCK_ONLY, REGISTRY, hosts_for, RETIRED
 from catalog_display import product_specs
-from catalog_quality import region_value
+from catalog_quality import region_value,classify_promotion
 from features import price_fields
 
 LOG = logging.getLogger(__name__)
@@ -100,7 +100,7 @@ def merge_existing(e, c, origin, target, now, allowed_sources, reviewed_pid=Fals
         if dest and dest['price'] != q['price'] and (not reviewed_offer or dest['last_seen']==q['last_seen']):
             return False
     for k,v in a.items():
-        if k not in ('id','pid','url','name','source','kind','field_evidence') and v and not b.get(k):
+        if k not in ('id','pid','url','name','source','kind','field_evidence','is_special','promotion_evidence') and v and not b.get(k):
             b[k] = v
     field_evidence=dict(b.get('field_evidence') or {})
     for k,v in (a.get('field_evidence') or {}).items():
@@ -108,6 +108,7 @@ def merge_existing(e, c, origin, target, now, allowed_sources, reviewed_pid=Fals
         bv=(b.get('spec_structured') or {}).get(k[5:]) if k.startswith('spec.') else b.get(k)
         if av==bv and k not in field_evidence:field_evidence[k]=v
     if field_evidence:b['field_evidence']=field_evidence
+    b=classify_promotion(b,a)
     c.execute('UPDATE products SET payload=? WHERE id=?', (json.dumps(b,ensure_ascii=False),target))
     c.execute('INSERT OR IGNORE INTO subs SELECT chat,? FROM subs WHERE product=?',(target,origin))
     c.execute('DELETE FROM subs WHERE product=?',(origin,))

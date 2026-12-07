@@ -7,9 +7,12 @@ const C=root.RadarContract;
 function fold(value){return Array.from(String(value??'').normalize('NFKC'),c=>C.folds[c]??c.toLowerCase()).join('').trim()}
 function region(term,p){const q=fold(term),d=p.display||{},code=C.region_aliases[q];if(!q)return true;if(['EU','OTHER','UNKNOWN'].includes(code))return (d.region_group||'UNKNOWN')===code;if(code)return code===d.country||code===d.location_code;return (d.region_search||'').includes(q)}
 function route(term,p){let q=fold(term);if(!q)return true;q=C.route_aliases[q]||q;const d=p.display||{};return C.route_keys.includes(q)?(d.route_keys||[]).includes(q):(d.route_search||'').includes(q)}
+function isSpecial(p){return typeof p.is_special==='boolean'?p.is_special:p.kind==='special'}
+function kindMatches(values,p){const s=isSpecial(p);return (values.includes('special')&&s)||(values.includes('historical')&&p.kind==='historical')||(!s&&p.kind!=='special'&&values.includes(p.kind))}
 function matches(rule,p){
   const d=p.display||{},price=p.price_filter||{},specs=d.specs||{};
-  for(const k of ['merchant','kind'])if(k in rule&&!rule[k].includes(p[k]))return false;
+  if('merchant' in rule&&!rule.merchant.includes(p.merchant))return false;
+  if('kind' in rule&&!kindMatches(rule.kind,p))return false;
   if('region' in rule&&!rule.region.some(x=>region(x,p)))return false;
   if('route' in rule&&!rule.route.some(x=>route(x,p)))return false;
   const search=d.search_text||'';
@@ -32,5 +35,5 @@ function state(p){return Object.hasOwn(C.stock_labels,p.status)?p.status:'out'}
 function count(rows){const x={total:0,in:0,out:0,verified:0,fast:0,slow:0,fallback_out:0};
 for(const p of rows){const s=state(p);x.total++;x[s]++;if(p.stock_verified){x.verified++;x[C.sources[p.inventory_source]?.cadence==='slow'?'slow':'fast']++}else if(s==='out')x.fallback_out++}
 x.active=x.in+x.out;x.coverage=x.active?x.verified/x.active:null;return x}
-root.RadarQuery=Object.freeze({fold,region,route,matches,state,count});
+root.RadarQuery=Object.freeze({fold,region,route,isSpecial,kindMatches,matches,state,count});
 })(globalThis);

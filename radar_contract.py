@@ -142,8 +142,9 @@ def matches(rule,p):
     """Catalogue criteria only; event/price freshness remains an alert gate."""
     if p.get('merchant') in registry.RETIRED:return False
     d=p.get('display') or {}
-    for k in ('merchant','kind'):
-        if k in rule and p.get(k) not in rule[k]:return False
+    from catalog_quality import kind_matches
+    if 'merchant' in rule and p.get('merchant') not in rule['merchant']:return False
+    if 'kind' in rule and not kind_matches(rule['kind'],p):return False
     if 'region' in rule and not any(region_matches(x,p) for x in rule['region']):return False
     if 'route' in rule and not any(route_matches(x,p) for x in rule['route']):return False
     search=d.get('search_text','')
@@ -231,7 +232,7 @@ def normalized_product(p):
     country=d.get('country') or None
     code=d.get('location_code') or None
     return {'version':VERSION,'id':p['id'],'merchant':registry.canonical_merchant(p.get('merchant')),
-        'external_pid':p.get('pid') or None,'kind':p.get('kind','unclassified'),
+        'external_pid':p.get('pid') or None,'kind':p.get('kind','unclassified'),'is_special':p.get('is_special',p.get('kind')=='special'),'promotion_evidence':p.get('promotion_evidence'),
         'location':{'country':country,'city_code':code if code and '-' in code else None,
                     'datacenter':p.get('datacenter') or None,'original':p.get('region_raw') or p.get('region') or None},
         'resources':{'vcpu':sp.get('cpu'),'memory':quantity('ram_mb',(cd.RAM,cd.RAM_FIRST),'specs','legacy_mib'),

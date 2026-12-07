@@ -273,7 +273,7 @@ def parse_catalog(html,base,merchant,hosts,allow_stock=True):
                 amount=re.search(r'(?<![\d.])(\d+(?:\.\d{1,2})?)\s*元',card.text())
                 cycle=re.search(r'每月|每季|每半年|每年|月付|季付|半年付|年付',card.text())
                 if amount and cycle:price='CNY '+amount.group(1)+' '+cycle.group(0)
-        item={'id':key,'merchant':merchant,'pid':pid,'name':name,'region':'','price':price,'specs':specs,'traffic':'','url':url,'source':base,'kind':'unclassified','note':'Official public catalogue; no cross-location availability inferred.'}
+        item={'id':key,'merchant':merchant,'pid':pid,'name':name,'region':'','price':price,'specs':specs,'traffic':'','url':url,'source':base,'category':catalog_quality.group_from_url(base) or catalog_quality.group_from_url(url),'kind':'unclassified','note':'Official public catalogue; no cross-location availability inferred.'}
         if merchant=='digitalvirt' and card:
             from catalog_display import explicit_spec_fields
             item['spec_structured']=explicit_spec_fields([x.split(': ',1) for x in spec if ': ' in x])
@@ -414,7 +414,7 @@ def nosla_rows(html,base,hosts):
         traffic=' / '.join(k+': '+v for k,v in fields if k in ('流量','带宽','頻寬'))
         url=urllib.parse.urlunsplit(('https',u.netloc,u.path,urllib.parse.urlencode({'group_id':q['group_id'],**({'package_id':pkg} if pkg else {})}),''))
         # Billing option prices are not a single canonical price when several cycles exist.
-        item=dict(id=key,merchant='nosla',pid='',name=name,region=vals.get('位置') or vals.get('地区') or vals.get('地區') or '',price='',specs=specs,traffic=traffic,spec_structured=typed,kind='unclassified',source=base,url=url,note='Official Blesta package group; explicit package-level stock signal only.')
+        item=dict(id=key,merchant='nosla',pid='',name=name,region=vals.get('位置') or vals.get('地区') or vals.get('地區') or '',price='',specs=specs,traffic=traffic,spec_structured=typed,kind='unclassified',source=base,url=url,category=catalog_quality.group_from_url(base),note='Official Blesta package group; explicit package-level stock signal only.')
         rows[key]=(item,st)
     return [v for k,v in rows.items() if k not in conflicts],sorted(groups)
 

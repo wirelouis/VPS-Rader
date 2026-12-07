@@ -1,0 +1,105 @@
+{
+  "schema_version": 1,
+  "reviewed_on": "2026-12-08",
+  "rules": [
+    {
+      "id": "bwh-regular-promo-catalog",
+      "merchant": "bwh",
+      "decision": false,
+      "name_regex": "^(?:SPECIAL\\s+\\d+[GT]\\s+KVM\\s+PROMO\\s+V\\d+\\s+-|\\d+[GT]\\s+KVM\\s+-\\s+PROMO\\b)",
+      "category_regex": "^gd#9$",
+      "source": "https://bandwagonhost.com/order/catalog.json",
+      "note": "Ordinary catalogue variants; PROMO is the long-standing family title, not limited deal identity."
+    },
+    {
+      "id": "datawave-bf",
+      "merchant": "datawave",
+      "decision": true,
+      "name_regex": "\\bBF-[ABC]\\s*$",
+      "source": "https://www.nodeseek.com/post-1076583-1",
+      "note": "Black Friday distinct A/B/C annual SKUs confirmed against aggregate identities."
+    },
+    {
+      "id": "akkocloud-annual-special",
+      "merchant": "akkocloud",
+      "decision": true,
+      "name_regex": "年付特惠套餐$",
+      "source": "https://www.akkocloud.com/cart.php",
+      "note": "Exact distinct annual promotion SKUs, observed PIDs 126/153/175/184/185/187."
+    },
+    {
+      "id": "highendnetwork-promotion",
+      "merchant": "highendnetwork",
+      "decision": true,
+      "category_regex": "^promotion$",
+      "source": "https://billing.highendnetwork.com/store/promotion",
+      "note": "Distinct official promotion group; exact product identities from aggregate."
+    },
+    {
+      "id": "highendnetwork-special-name",
+      "merchant": "highendnetwork",
+      "decision": true,
+      "name_regex": "^(?:SIN\\.Standard|HKG\\.P0)\\.Special$",
+      "source": "https://billing.highendnetwork.com/store/sin-standard/sin-standard-special",
+      "note": "Explicit distinct special models."
+    },
+    {
+      "id": "zgovps-special-group",
+      "merchant": "zgovps",
+      "decision": true,
+      "category_regex": "^special[-_ ]offers?$",
+      "name_regex": "\\bSpecials\\b",
+      "source": "https://clients.zgovps.com/index.php?%2Fcart%2Fspecial-offer%2F=",
+      "note": "Dedicated Specials SKU names in the official special-offer group."
+    },
+    {
+      "id": "greencloud-birthday-skus",
+      "merchant": "greencloud",
+      "decision": true,
+      "name_regex": "^(?:2222|6666|8888|9999|1010|1111|1212|1313)\\s+(?:[A-Za-z]{2,5}\\d?)(?:\\s|\\(|$)",
+      "source": "https://blog.greencloudvps.com/celebrating-12-years-of-greencloud.php",
+      "note": "Provider-announced independent anniversary SKU series; 1313 added by 13th anniversary official announcement."
+    },
+    {
+      "id": "greencloud-windows-promo-sku",
+      "merchant": "greencloud",
+      "decision": true,
+      "name_regex": "^WinPromo-[1-4]$",
+      "category_regex": "^windows-vps-sale(?:-new)?$",
+      "source": "https://greencloudvps.com/billing/store/windows-vps-sale-new",
+      "note": "Distinct WinPromo product IDs, not the generic KVM sale groups."
+    },
+    {
+      "id": "cloudcone-black-friday",
+      "merchant": "cloudcone",
+      "decision": true,
+      "name_regex": "^BF-\\d{2,4}\\s+(?:SSD|NVMe|KVM|VPS)\\b",
+      "source": "https://app.cloudcone.com.cn/vps/547/create?token=bf-26-ssd-vps-6",
+      "note": "Exact BF campaign SKU naming."
+    },
+    {
+      "id": "ppflight-founder",
+      "merchant": "ppflight",
+      "decision": true,
+      "name_regex": "^(?:LIFT|GLIDE|GLOBAL)\\s+S\\s+Founder$",
+      "source": "https://www.nodeseek.com/post-1099297-1",
+      "note": "Reviewed founder archives; prior generations alone are not promotions."
+    },
+    {
+      "id": "vmrack-flash",
+      "merchant": "vmrack",
+      "decision": true,
+      "url_path_regex": "^/(?:[a-z]{2}(?:-[A-Za-z]{2})?/)?vps/flash-deals/\\d+/?$",
+      "source": "https://www.vmrack.net/pricing",
+      "note": "Official Nuxt flash-deal exact SKU path."
+    },
+    {
+      "id": "nosla-campaign",
+      "merchant": "nosla",
+      "decision": true,
+      "category_regex": "^(?:bf-(?:lax|fra|sjc|tyo)|lax-promo|(?:lax|sjc|tyo|fra)-winter26)$",
+      "source": "https://ccp.nosla.cloud/order/forms/",
+      "note": "Reviewed Blesta campaign groups; ordinary pre-mon/std-mon excluded."
+    }
+  ]
+}

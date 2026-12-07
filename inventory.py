@@ -472,12 +472,19 @@ class Engine:
             from gap_review import reconcile_exact_catalogue
             reconcile_exact_catalogue(self,c,rt.now_s())
             self.migrate_lifecycle(c,rt.now_s())
+            self.migrate_promotions(c)
             c.execute('DELETE FROM product_checks WHERE product NOT IN (SELECT id FROM products)')
             # Upgrade existing databases without treating old observations as fresh.
             c.execute("""INSERT OR IGNORE INTO last_confirmed_stock(product,status,observed,source)
                 SELECT o.product,o.status,o.observed,o.source FROM observations o
                 JOIN products p ON p.id=o.product WHERE o.status IN ('in','out')
                 AND o.observed>0 AND o.observed<=? ORDER BY o.observed DESC,o.received DESC,o.source""",(int(time.time())+5,))
+
+    def migrate_promotions(self,c):
+        """Reclassify persisted metadata atomically, without inventory replay."""
+        for row in c.execute('SELECT id,payload FROM products').fetchall():
+            old=json.loads(row['payload']);new=catalog_quality.classify_promotion(old)
+            if new!=old:c.execute('UPDATE products SET payload=? WHERE id=?',(json.dumps(new,ensure_ascii=False),row['id']))
 
     def migrate_dmit_special(self,c):
         """Backfill reviewed seed PID addresses in persistent DB; preserve old IDs/aliases.
@@ -863,7 +870,7 @@ class Engine:
                 if payload.get('name')==fallback:
                     payload['name']=row['name']
             for k, v in row.items():
-                if v and not payload.get(k):
+                if k not in ('is_special','promotion_evidence') and v and not payload.get(k):
                     payload[k] = v
             if row.get('url') and not payload.get('url'):
                 payload['url'] = row['url']
@@ -890,7 +897,7 @@ class Engine:
         else:
             payload = dict(row);original_metadata=None
         contract.record_field_evidence(payload,original_metadata,row,source,observed if fresh(observed,now,ttl) else None)
-        payload=catalog_quality.normalize(payload)
+        payload=catalog_quality.classify_promotion(catalog_quality.normalize(payload),row)
         payload.pop('status', None)
         c.execute('INSERT INTO products(id,payload) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload WHERE products.payload<>excluded.payload', (key, json.dumps(payload, ensure_ascii=False)))
         c.execute('INSERT INTO source_ids VALUES(?,?,?) ON CONFLICT(source,upstream) DO UPDATE SET product=excluded.product WHERE source_ids.product<>excluded.product', (source, upstream, key))
