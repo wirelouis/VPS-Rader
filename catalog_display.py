@@ -104,14 +104,82 @@ LOCATIONS={
  'BE-BRU':('BE','布鲁塞尔','EU-WEST-LZ-BRU','Brussels'),'CH-ZRH':('CH','苏黎世','EU-WEST-LZ-ZRH','Zurich'),'AT-VIE':('AT','维也纳','EU-WEST-LZ-VIE','Vienna'),'CZ-PRG':('CZ','布拉格','EU-CENTRAL-LZ-PRG','Prague'),
  'ES-MAD':('ES','马德里','EU-SOUTH-LZ-MAD','Madrid'),'IE-DLN':('IE','都柏林','EU-WEST-LZ-DLN','Dublin'),'SE-STO':('SE','斯德哥尔摩','EU-NORTH-LZ-STO','Stockholm'),'BG-SOF':('BG','索菲亚','EU-CENTRAL-LZ-SOF','Sofia'),
  'IN':('IN','印度','IN','India','印度','YNM'),'VN':('VN','越南','VN','Vietnam','越南'),'MO':('MO','澳门','MO','Macau','Macao','澳门','澳門','中国澳门')}
+LOCATIONS.update({
+ 'US-KC':('US','堪萨斯城','Kansas City','KC','堪萨斯城'),
+ 'US-IAD':('US','阿什本','Ashburn','IAD','阿什本'),
+ 'US-WDC':('US','华盛顿','Washington, DC','Washington DC','华盛顿'),
+ 'US-IRV':('US','尔湾','Irvine','尔湾'),
+ 'US-ODESSA':('US','敖德萨','Odessa, TX','敖德萨'),
+ 'US-JAX':('US','杰克逊维尔','JAX','Jacksonville','杰克逊维尔'),
+ 'US-MIA':('US','迈阿密','MIA','Miami','迈阿密'),
+ 'US-ATL':('US','亚特兰大','ATL','Atlanta','亚特兰大'),
+ 'US-PHX':('US','凤凰城','PHX','Phoenix','凤凰城'),
+ 'US-DEN':('US','丹佛','DEN','Denver','丹佛'),
+ 'US-SFO':('US','旧金山','SFO','San Francisco','旧金山'),
+ 'US-PDX':('US','波特兰','PDX','Portland','波特兰'),
+ 'US-MANASSAS':('US','马纳萨斯','Manassas','马纳萨斯'),
+ 'US-VA':('US','弗吉尼亚','Virginia','弗吉尼亚'),
+ 'US-TX':('US','得克萨斯','Texas','德克萨斯','得克萨斯'),
+ 'JP-YOK':('JP','横滨','Yokohama','横滨','橫濱'),
+ 'JP-NGO':('JP','名古屋','Nagoya','NGO','名古屋'),
+ 'DE-DUS':('DE','杜塞尔多夫','Duesseldorf','Düsseldorf','DUS','杜塞尔多夫'),
+ 'CA-YVR':('CA','温哥华','Vancouver','YVR','温哥华'),
+ 'CA-YTO':('CA','多伦多','Toronto','YYZ','多伦多'),
+ 'TW-TPE':('TW','台北','Taipei','台北','臺北'),
+ 'TW-CHA':('TW','彰化','Changhua','彰化'),
+ 'IN-MUM':('IN','孟买','YNM','Mumbai','MUM','孟买'),
+ 'TH':('TH','泰国','TH','Thailand','泰国','泰國'),
+ 'MY':('MY','马来西亚','MY','MYS','Malaysia','马来西亚','馬來西亞'),
+ 'TR':('TR','土耳其','TR','Turkey','Türkiye','土耳其'),
+ 'TR-IST':('TR','伊斯坦布尔','IST','Istanbul','伊斯坦布尔'),
+ 'CN':('CN','中国大陆','CN','中国大陆','中國大陸','Mainland China'),
+ 'FI':('FI','芬兰','FI','Finland','芬兰'),'NO':('NO','挪威','NO','Norway','挪威'),
+ 'DK':('DK','丹麦','DK','Denmark','丹麦'),'RO':('RO','罗马尼亚','RO','Romania','罗马尼亚'),
+ 'PT':('PT','葡萄牙','PT','Portugal','葡萄牙'),'NZ':('NZ','新西兰','NZ','New Zealand','新西兰'),
+ 'AE':('AE','阿联酋','AE','UAE','United Arab Emirates','阿联酋'),
+ 'ID':('ID','印度尼西亚','ID','Indonesia','印度尼西亚','印尼'),
+ 'PH':('PH','菲律宾','PH','Philippines','菲律宾'),'BR':('BR','巴西','BR','Brazil','巴西'),
+ 'MX':('MX','墨西哥','MX','Mexico','墨西哥'),'ZA':('ZA','南非','ZA','South Africa','南非'),
+ 'IL':('IL','以色列','IL','Israel','以色列'),'IS':('IS','冰岛','IS','Iceland','冰岛')
+})
 ALIASES={clean(v).casefold():k for k,vals in LOCATIONS.items() for v in (k,*vals[2:])}
+# Prefer city-specific identifiers where a generic location originally consumed them.
+ALIASES.update({'tpe':'TW-TPE','ynm':'IN-MUM','eu-west-lz-ams':'NL-AMS','hongkong':'HK',
+                '美西':'US','美东':'US','美國西部':'US','美国西部':'US','美国东部':'US',
+                '洛杉矶':'US-LAX','圣何塞':'US-SJC','la':'US-LAX','lv':'US-LAS'})
+EUROPE=frozenset('GB DE FR NL PL IT BE CH AT CZ ES IE SE BG FI NO DK RO PT IS'.split())
+PRIMARY=frozenset('US HK JP SG TW KR'.split())
+COUNTRY_CODES={v[0] for v in LOCATIONS.values()}
+def country_group(country):
+    return 'EU' if country in EUROPE else country if country in PRIMARY else 'OTHER' if country else 'UNKNOWN'
+# Compile once; only unmistakable city/country names and 3+ character
+# abbreviations can supplement missing upstream location. Two-letter US/IN/LA
+# tokens are not inferred from arbitrary names.
+NAME_LOCATIONS=[]
+for k,vals in LOCATIONS.items():
+    for alias in vals[2:]:
+        if alias.isascii() and len(alias)<3:continue
+        if alias in ('IND','VIP','USA','UAE') and len(alias)<3:continue
+        pattern=re.escape(alias)
+        if alias.isascii():pattern=r'(?<![A-Za-z0-9])'+pattern+r'(?![A-Za-z0-9])'
+        NAME_LOCATIONS.append((k,re.compile(pattern,re.I)))
+def infer_location(name):
+    text=clean(name);hits={k for k,p in NAME_LOCATIONS if p.search(text)}
+    countries={LOCATIONS[k][0] for k in hits}
+    if len(countries)!=1:return ''
+    cities={k for k in hits if '-' in k}
+    if len(cities)==1:return next(iter(cities))
+    country=next(iter(countries))
+    return next((k for k,v in LOCATIONS.items() if '-' not in k and v[0]==country),'')
+
 @lru_cache(maxsize=16384)
 def location_for(region,raw,name):
     r=clean(raw or region);k=ALIASES.get(r.casefold()) or ALIASES.get(clean(region).casefold())
     if not k:k=ALIASES.get(re.split(r'\s*[·|/]\s*',r)[0].casefold())
+    if not k and not r:k=infer_location(name)
     if not k:return ('',r or clean(region),'')
     country,city,*_=LOCATIONS[k]
-    if '-' not in k and k not in ('HK','SG','TW','MO'):
+    if '-' not in k and k not in ('HK','SG','MO'):
         hits=set()
         for code,vals in LOCATIONS.items():
             if '-' not in code or vals[0]!=country:continue
@@ -153,11 +221,25 @@ def compact_name(p):
         n=re.sub(r'\b(?:Los Angeles|Tokyo|Osaka|Amsterdam|Vancouver|San Jose)\s+(?:Digital Realty|Coresite|Equinix|Iron Mountain|Cologix)\s+([A-Z]{2,5}\d{1,3})\b',r'\1',n,flags=re.I)
     return n
 
+def region_match(term,p):
+    """Canonical country/city/group filters; None means custom raw search."""
+    q=clean(term).casefold()
+    country,city,code=location_for(str(p.get('region') or ''),str(p.get('region_raw') or ''),str(p.get('name') or ''))
+    if q in ('eu','europe','欧洲'):return country in EUROPE
+    if q in ('other','其他地区'):return country_group(country)=='OTHER'
+    if q in ('unknown','地区未标注','未知地区'):return not country
+    if q.upper() in COUNTRY_CODES:return country==q.upper()
+    key=ALIASES.get(q)
+    if key:
+        if '-' in key:return code==key
+        return country==LOCATIONS[key][0]
+    return None
+
 def decorate(row):
     p=dict(row);n,s,t=map(str,(p.get('name') or '',p.get('specs') or '',p.get('traffic') or ''))
     country,city,code=location_for(str(p.get('region') or ''),str(p.get('region_raw') or ''),n)
     labels=networks_for(p)
-    p['display']={'name':compact_name(p),'specs':dict(specs_for(n,s,t)),'route_labels':list(labels),'country':country,'location':city,'location_code':code}
+    p['display']={'name':compact_name(p),'specs':dict(specs_for(n,s,t)),'route_labels':list(labels),'country':country,'location':city,'location_code':code,'region_group':country_group(country)}
     return p
 def route_search(p):
     labels=networks_for(p)

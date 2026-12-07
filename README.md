@@ -123,3 +123,7 @@ docker compose exec -T radar cat /tmp/radar-live.json > radar-live.json
 资产来源：首轮 57 个注册商家中的 45 个取得官网图标；参考 DediRock 图标单独保存，不增加注册商家。无法取得官网图标时允许使用用户提供 PickMyVPS 网页存档中具有明确商家名称绑定的品牌标识，记录为 `reference`，不能称为官网验证。仍缺图标时首字母回退。CPU、内存最小值筛选只用于浏览，转订阅时明确提示未带入；不默默扩大规则范围。
 
 第二轮补采实际结果：现有注册商家 49/57 个官网图标、25/25 地区旗标，另含非监控示例 DediRock 图标。Bocchi、CloudSilk、DediOne、FlawlessNode、HighEndNetwork、PQS、RadoNet、RFCHOST 尚无可验证的图标文件，显示首字母标记。图标采集失败不影响库存监控；运行时无需外网资源。
+
+### 1.0.1-rc.6 · 库存浏览与连接恢复
+
+库存页面使用地区层级和筛选联动计数；明确有货与总数，不把未验证/过期记录算作缺货。新 `/api/dashboard?view=compact` 省去重复观测和历史报价数组，原 `/api/dashboard` 保持兼容。JSON 按客户端能力 gzip 压缩；并发 dashboard 请求共享极短缓存（最多 1.5 秒，且不能跨库存或报价有效期），取消请求不会误报上游故障。新增快照时间、明确过期时间与诊断 dashboard 耗时。地区标准代码支持国家/城市以及欧洲、其他、未知地区的条件匹配，旧原始字段保持不变。图标继续按可核验的官网或注明出处的参考图标补齐。

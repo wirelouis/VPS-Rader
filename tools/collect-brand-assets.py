@@ -23,7 +23,7 @@ class Links(HTMLParser):
             self.urls.append(a['href'])
         elif tag=='img' and a.get('src') and re.search(r'(?:^|[\s_-])(?:brand|logo|wordmark)(?:$|[\s_-])',' '.join(str(a.get(k,'')) for k in ('alt','class','id')),re.I):
             self.urls.append(a['src'])
-        elif tag=='meta' and a.get('property') in ('og:image','og:image:secure_url') and a.get('content'):
+        elif tag=='meta' and a.get('property') in ('og:image','og:image:secure_url') and re.search(r'(?:logo|favicon|brand|icon)',str(a.get('content','')),re.I):
             self.urls.append(a['content'])
 def validate(url,hosts):
     p=urllib.parse.urlsplit(url)
