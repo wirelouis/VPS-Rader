@@ -107,7 +107,7 @@ def reviewed_unlisted_checkout(row,html,final,requested):
     if re.search(r'(?:[?&]|&amp;)pid='+re.escape(review['pid'])+r'(?!\d)',html,re.I):return False
     return True
 
-def stock_refresh_schedule(rows,now,mono,last_attempt,interval,gap,ttl,watched=()):
+def stock_refresh_schedule(rows,now,mono,last_attempt,interval,gap,ttl,watched=(),waiting_since=None):
     """Plan real checks before the *last* valid observation expires.
     Healthy independent sources suppress redundant direct requests. A serial
     direct-only cohort gets an earlier lead proportional to its size. Retry
@@ -128,11 +128,21 @@ def stock_refresh_schedule(rows,now,mono,last_attempt,interval,gap,ttl,watched=(
     cohort=sum(primary<=now+lead for _,primary,_ in rows)
     direct_lead=max(lead,min(max(lead,ttl-retry),lead+cohort*gap))
     due=[]
+    waiting_since={} if waiting_since is None else waiting_since
     for row,primary,direct in rows:
-        if primary>now+lead:continue
+        key=row['id']
+        if primary>now+lead:
+            waiting_since.pop(key,None)
+            continue
         end=max(primary,direct)
-        due_at=end-(direct_lead if direct>=primary and direct else lead) if end else now-interval
-        last=last_attempt.get(row['id'])
+        if end:
+            waiting_since.pop(key,None)
+            due_at=end-(direct_lead if direct>=primary and direct else lead)
+        else:
+            # Freshly discovered unknowns do not preempt expiring inventory.
+            # Their stable queue age nevertheless guarantees forward progress.
+            due_at=now+waiting_since.setdefault(key,mono)-mono
+        last=last_attempt.get(key)
         if last is not None:due_at=max(due_at,now+last+retry-mono)
         if due_at<=now:due.append((due_at,last if last is not None else -1,row['id'] not in watched,row['id']))
     return [x[3] for x in sorted(due)]
@@ -283,6 +293,23 @@ class Engine:
         self._merchant_locks = {}
         self._merchant_due = {}
         self._merchant_blocked = {}
+        self._stock_check_lock=threading.Lock()
+        self._stock_check_inflight=set()
+        self._stock_check_completed={}
+
+    def claim_stock_check(self,key,planned_at):
+        """A PID and a slug worker must not fetch the same stale plan twice."""
+        with self._stock_check_lock:
+            completed=self._stock_check_completed.get(key)
+            if key in self._stock_check_inflight or (completed is not None and (completed>=planned_at or time.monotonic()-completed<env_int('DISCOVERY_GAP',10,6))):
+                return False
+            self._stock_check_inflight.add(key)
+            return True
+
+    def release_stock_check(self,key):
+        with self._stock_check_lock:
+            self._stock_check_inflight.discard(key)
+            self._stock_check_completed[key]=time.monotonic()
 
     def merchant_get(self, merchant, url, headers=None, timeout=20, allowed_hosts=None):
         """Serialize public page requests per merchant across all workers; honor Retry-After."""
@@ -775,7 +802,10 @@ class Engine:
             stock_reference=dict(status=last_known['status'],observed=last_known['observed'],source=last_known['source']) if last_known else None
             fallbacks=[dict(status=o['status'],observed=o['observed'],source=o['source'],source_label=LABELS.get(o['source'],o['source']),expires_at=o['observed']+o['ttl']+1) for o in valid[1:]]
             last_observed=max((o['observed'] for o in obs),default=0)
-            inventory_state=('fresh' if w['status']!='unknown' else 'unavailable') if w else ('check_failed' if latest and latest['status']=='unknown' else 'stale' if latest else 'unverified')
+            last_attempt=max((c['attempted'] for c in checks[r['id']]),default=0)
+            last_checked=max(last_attempt,latest['received'] if latest else 0)
+            failed=bool(last_attempt and (not latest or last_attempt>=latest['received'])) or bool(latest and latest['status']=='unknown')
+            inventory_state=('fresh' if w['status']!='unknown' else 'unavailable') if w else ('check_failed' if failed else 'stale' if latest or stock_reference else 'unverified')
             # No live identity: use the user's conservative purchase policy
             # only for special/historical records, never for an HTTP failure.
             archive=(':archive:' in r['id'] or p.get('kind')=='historical')
@@ -796,7 +826,7 @@ class Engine:
                 reason,expiry,reference=reviewed_unavailable(p,obs,checks[r['id']],now,alternatives)
                 if reason:assumed_out=True;availability_reason=reason;availability_expiry=expiry;availability_reference=reference
             p.update(id=r['id'], availability_policy='assumed_out' if assumed_out else '',availability_reason=availability_reason,availability_reference=availability_reference,availability_expires_at=availability_expiry,status=w['status'] if w else 'unknown', observed=w['observed'] if w else 0,
-                     last_observed=last_observed,last_checked=latest['received'] if latest else 0,
+                     last_observed=last_observed,last_checked=last_checked,
                      stock_expires_at=w['observed']+w['ttl']+1 if w else 0,
                      last_known_stock=stock_reference,stock_fallbacks=fallbacks,
                      inventory_source=w['source'] if w else '', inventory_source_label=LABELS.get(w['source'],w['source']) if w else '',
@@ -1445,7 +1475,7 @@ class WHMCS(Adapter):
     def __init__(self,e):
         super().__init__(e,'whmcs',env_int('WHMCS_INTERVAL',180,60))
         self.gap=env_int('WHMCS_REQUEST_GAP',6,6)
-        self.next_due={};self.last_attempt={};self.backlog={}
+        self.next_due={};self.last_attempt={};self.backlog={};self.waiting_since={}
     def loop(self):
         # Independent merchant queues eliminate cross-merchant head-of-line
         # blocking; the shared merchant gate and global semaphore still bound
@@ -1461,8 +1491,8 @@ class WHMCS(Adapter):
                     detail=f'{type(ex).__name__}: {ex}';status='error'
                 with lock:reports[m]=(status,detail)
                 delay=self.gap if self.backlog.get(m) else min(20,self.interval)
-                delay=max(delay,self.next_due.get(m,0)-time.monotonic())
-                self.e.stop.wait(max(self.gap,delay-(time.monotonic()-started)))
+                current=time.monotonic()
+                self.e.stop.wait(max(self.gap,delay-(current-started),self.next_due.get(m,0)-current))
         for m in merchants:
             threading.Thread(target=work,args=(m,),name='whmcs-'+m,daemon=True).start()
         while not self.e.stop.is_set():
@@ -1504,7 +1534,7 @@ class WHMCS(Adapter):
         now=int(time.time());mono=time.monotonic()
         for m,items in list(queues.items()):
             indexed={x[2]['id']:x for x in items}
-            order=stock_refresh_schedule([x[2] for x in items],now,mono,self.last_attempt,self.interval,max(self.gap,env_int('DISCOVERY_GAP',10,6)),max(self.e.ttl,self.interval*3),watched)
+            order=stock_refresh_schedule([x[2] for x in items],now,mono,self.last_attempt,self.interval,max(self.gap,env_int('DISCOVERY_GAP',10,6)),max(self.e.ttl,self.interval*3),watched,self.waiting_since)
             self.backlog[m]=len(order)>limit
             stats[m]['candidates']=len(items)
             if self.next_due.get(m,0)-mono>self.gap:
@@ -1522,6 +1552,7 @@ class WHMCS(Adapter):
             for m in eligible:
                 _,pid,r,u=queues[m].pop(0)
                 if not queues[m]:del queues[m]
+                if not self.e.claim_stock_check(r['id'],mono):continue
                 self.next_due[m]=time.monotonic()+self.gap
                 attempted+=1;stats[m]['attempted']+=1;self.last_attempt[r['id']]=time.monotonic()
                 url=urllib.parse.urlunsplit(('https',u.netloc,u.path,urllib.parse.urlencode({'a':'add','pid':pid}),''))
@@ -1543,6 +1574,8 @@ class WHMCS(Adapter):
                     reason='http_'+match.group(1) if match else 'transport_error'
                     with self.e.core.db(write=True) as c:self.e.check_product(c,r['id'],self.name,reason,int(time.time()))
                     queues.pop(m,None)
+                finally:
+                    self.e.release_stock_check(r['id'])
 
         for m,s in stats.items():
             if s['cooldown']:continue

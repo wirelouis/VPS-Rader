@@ -14,6 +14,10 @@ class StockDeadlineTests(unittest.TestCase):
         self.assertNotIn('healthy',rank)
         self.assertIn('expiring',rank)
         self.assertIn('unknown',rank)
+        self.assertLess(rank.index('expiring'),rank.index('unknown'))
+        waiting={}
+        inventory.stock_refresh_schedule([dict(id='new',status='unknown',sources=[])],now,mono,{},180,10,540,waiting_since=waiting)
+        self.assertEqual(waiting,{'new':mono})
         # A serial cohort must start its renewals earlier than a single plan.
         direct=row('direct','whmcs',now+120)
         self.assertNotIn('direct',inventory.stock_refresh_schedule([direct],now,mono,{},180,10,540))
@@ -50,3 +54,19 @@ class StockDeadlineTests(unittest.TestCase):
             self.assertEqual(item['last_known_stock']['status'],'out')
             self.assertIn('last_known_stock',app.BROWSE_FIELDS)
             self.assertIn('stock_fallbacks',app.BROWSE_FIELDS)
+
+    def test_cross_adapter_claim_and_transport_failure(self):
+        with tempfile.TemporaryDirectory() as tmp,patch.object(app,'DB',tmp+'/radar.db'):
+            app.init();e=app.ENGINE;now=int(time.time())-3
+            key='bwh:999992';p=dict(id=key,merchant='bwh',pid='999992',name='Example')
+            planned=time.monotonic()
+            self.assertTrue(e.claim_stock_check(key,planned))
+            self.assertFalse(e.claim_stock_check(key,planned))
+            e.release_stock_check(key)
+            self.assertFalse(e.claim_stock_check(key,planned))
+            with app.db(write=True) as c:
+                e.ingest(c,'whmcs',p,key,'out',now,now,ttl=10)
+                e.check_product(c,key,'whmcs','http_503',now+11)
+            row=next(x for x in e.products(now+12,merchant='bwh') if x['id']==key)
+            self.assertEqual((row['status'],row['inventory_state'],row['last_checked']),('unknown','check_failed',now+11))
+            self.assertEqual(row['last_known_stock']['status'],'out')

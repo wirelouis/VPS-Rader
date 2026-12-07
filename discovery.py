@@ -702,7 +702,7 @@ def detail_state(html,url,merchant,expected_key,hosts,requested_url=None,expecte
 class ProductDetails(Adapter):
     """Read public product configuration pages for providers with documented explicit messages."""
     def __init__(self,e,merchant):
-        super().__init__(e,'detail',env_int('DETAIL_INTERVAL',180,120));self.merchant=merchant;self.hosts=hosts_for(merchant);self.health_name='details.'+merchant;self.gap=env_int('DISCOVERY_GAP',10,6);self.index=0;self.last_valid=0;self.last_attempt={};self.backlog=False
+        super().__init__(e,'detail',env_int('DETAIL_INTERVAL',180,120));self.merchant=merchant;self.hosts=hosts_for(merchant);self.health_name='details.'+merchant;self.gap=env_int('DISCOVERY_GAP',10,6);self.index=0;self.last_valid=0;self.last_attempt={};self.backlog=False;self.waiting_since={}
     def loop(self):
         delay=self.interval
         while not self.e.stop.is_set():
@@ -738,7 +738,8 @@ class ProductDetails(Adapter):
             return f'等待唯一官方商品地址；{conflicts} 个身份冲突'
         with self.e.core.db() as c:watched={r[0] for r in c.execute('SELECT DISTINCT product FROM subs')}
         indexed={x[0]['id']:x for x in candidates}
-        order=stock_refresh_schedule([x[0] for x in candidates],int(time.time()),time.monotonic(),self.last_attempt,self.interval,self.gap,max(self.e.ttl,self.interval*2),watched)
+        mono=time.monotonic()
+        order=stock_refresh_schedule([x[0] for x in candidates],int(time.time()),mono,self.last_attempt,self.interval,self.gap,max(self.e.ttl,self.interval*2),watched,self.waiting_since)
         n=env_int('DETAIL_MAX_PRODUCTS',12,1)
         selected=[indexed[k] for k in order[:n]]
         self.backlog=len(order)>n
@@ -748,6 +749,7 @@ class ProductDetails(Adapter):
         valid=0;attempted=0;errors=[]
         for r,url,expected_key in selected:
             if attempted and self.e.stop.wait(self.gap):break
+            if not self.e.claim_stock_check(r['id'],mono):continue
             attempted+=1;self.last_attempt[r['id']]=time.monotonic()
             try:
                 code,h,body,final=self.e.merchant_get(self.merchant,url,{'Accept':'text/html','Cache-Control':'no-cache'},timeout=20,allowed_hosts=self.hosts)
@@ -766,7 +768,10 @@ class ProductDetails(Adapter):
                 reason='http_'+match.group(1) if match else 'transport_'+('timeout' if isinstance(ex,TimeoutError) else 'error')
                 with self.e.core.db(write=True) as c:self.e.check_product(c,r['id'],self.name,reason,int(time.time()))
                 if getattr(ex,'retry',0):raise
+            finally:
+                self.e.release_stock_check(r['id'])
         self.last_valid=valid
+        if not attempted:return '商品已由其他直连队列检查，等待重新评估'
         if not valid:
             if errors and len(errors)==attempted:raise errors[-1]
             raise ValueError(f'{attempted} detail pages; no explicit product stock signal; {len(errors)} errors')
