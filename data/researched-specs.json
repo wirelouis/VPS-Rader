@@ -3063,6 +3063,184 @@
       "level": "community_reference",
       "reviewed_on": "2026-12-08",
       "note": "Exact A2 Standard family and quota, not the A1 or BF edition."
+    },
+    "vps:127": {
+      "name": "Newyork Cloud KVM Starter",
+      "fields": {
+        "cpu": 2,
+        "ram_mb": 1024,
+        "disk_gb": 20,
+        "traffic_gb": 1024,
+        "port_mbps": 1000
+      },
+      "source": "https://www.vpsme.de/p/287",
+      "level": "community_reference",
+      "reviewed_on": "2026-12-08",
+      "note": "Matching location, model tier, CPU, RAM, disk and quota; historical external monitor used only for configuration."
+    },
+    "vps:128": {
+      "name": "Newyork Cloud KVM Essential",
+      "fields": {
+        "cpu": 2,
+        "ram_mb": 2048,
+        "disk_gb": 30,
+        "traffic_gb": 2048,
+        "port_mbps": 1000
+      },
+      "source": "https://www.vpsme.de/p/288",
+      "level": "community_reference",
+      "reviewed_on": "2026-12-08",
+      "note": "Matching location, model tier, CPU, RAM, disk and quota; historical external monitor used only for configuration."
+    },
+    "vps:129": {
+      "name": "Newyork Cloud KVM Pro",
+      "fields": {
+        "cpu": 4,
+        "ram_mb": 4096,
+        "disk_gb": 40,
+        "traffic_gb": 4096,
+        "port_mbps": 1000
+      },
+      "source": "https://www.vpsme.de/p/289",
+      "level": "community_reference",
+      "reviewed_on": "2026-12-08",
+      "note": "Matching location, model tier, CPU, RAM, disk and quota; historical external monitor used only for configuration."
+    },
+    "vps:130": {
+      "name": "Newyork Cloud KVM Premium",
+      "fields": {
+        "cpu": 8,
+        "ram_mb": 8192,
+        "disk_gb": 80,
+        "traffic_gb": 8192,
+        "port_mbps": 1000
+      },
+      "source": "https://www.vpsme.de/p/290",
+      "level": "community_reference",
+      "reviewed_on": "2026-12-08",
+      "note": "Matching location, model tier, CPU, RAM, disk and quota; historical external monitor used only for configuration."
+    },
+    "vps:131": {
+      "name": "Seattle Cloud KVM Starter",
+      "fields": {
+        "cpu": 2,
+        "ram_mb": 1024,
+        "disk_gb": 20,
+        "traffic_gb": 1024,
+        "port_mbps": 1000
+      },
+      "source": "https://www.vpsme.de/p/291",
+      "level": "community_reference",
+      "reviewed_on": "2026-12-08",
+      "note": "Matching location, model tier, CPU, RAM, disk and quota; historical external monitor used only for configuration."
+    },
+    "vps:132": {
+      "name": "Seattle Cloud KVM Essential",
+      "fields": {
+        "cpu": 2,
+        "ram_mb": 2048,
+        "disk_gb": 30,
+        "traffic_gb": 2048,
+        "port_mbps": 1000
+      },
+      "source": "https://www.vpsme.de/p/292",
+      "level": "community_reference",
+      "reviewed_on": "2026-12-08",
+      "note": "Matching location, model tier, CPU, RAM, disk and quota; historical external monitor used only for configuration."
+    },
+    "vps:133": {
+      "name": "Seattle Cloud KVM Pro",
+      "fields": {
+        "cpu": 4,
+        "ram_mb": 4096,
+        "disk_gb": 40,
+        "traffic_gb": 4096,
+        "port_mbps": 1000
+      },
+      "source": "https://www.vpsme.de/p/293",
+      "level": "community_reference",
+      "reviewed_on": "2026-12-08",
+      "note": "Matching location, model tier, CPU, RAM, disk and quota; historical external monitor used only for configuration."
+    },
+    "vps:134": {
+      "name": "Seattle Cloud KVM Premium",
+      "fields": {
+        "cpu": 8,
+        "ram_mb": 8192,
+        "disk_gb": 80,
+        "traffic_gb": 8192,
+        "port_mbps": 1000
+      },
+      "source": "https://www.vpsme.de/p/294",
+      "level": "community_reference",
+      "reviewed_on": "2026-12-08",
+      "note": "Matching location, model tier, CPU, RAM, disk and quota; historical external monitor used only for configuration."
+    },
+    "vps:207": {
+      "name": "Tokyo Cloud KVM Ultra",
+      "fields": {
+        "cpu": 8,
+        "ram_mb": 16384,
+        "disk_gb": 160,
+        "traffic_gb": 1024,
+        "port_mbps": 1000
+      },
+      "source": "https://www.vpsme.de/p/274",
+      "level": "community_reference",
+      "reviewed_on": "2026-12-08",
+      "note": "Matching location, model tier, CPU, RAM, disk and quota; historical external monitor used only for configuration."
+    },
+    "yunyoo:upstream:yunyoo:33:洛杉矶C.Std.B - Basic": {
+      "name": "洛杉矶C.Std.B - Basic",
+      "fields": {
+        "cpu": 2,
+        "ram_mb": 1024,
+        "port_mbps": 10,
+        "traffic_unlimited": true
+      },
+      "source": "https://vhost.fans/vps/yunyoo/yunyoo-pid179",
+      "level": "community_reference",
+      "reviewed_on": "2026-12-08",
+      "note": "C.Std.B fixed-bandwidth billing, independently described as 宽带计费 on vpsding.com/yunyoo/. Not the C.Std.T traffic-metered variant."
+    },
+    "yunyoo:upstream:yunyoo:33:洛杉矶C.Std.B - Plus": {
+      "name": "洛杉矶C.Std.B - Plus",
+      "fields": {
+        "cpu": 2,
+        "ram_mb": 2048,
+        "port_mbps": 15,
+        "traffic_unlimited": true
+      },
+      "source": "https://vhost.fans/vps/yunyoo/yunyoo-pid180",
+      "level": "community_reference",
+      "reviewed_on": "2026-12-08",
+      "note": "C.Std.B fixed-bandwidth billing, independently described as 宽带计费 on vpsding.com/yunyoo/. Not the C.Std.T traffic-metered variant."
+    },
+    "yunyoo:upstream:yunyoo:33:洛杉矶C.Std.B - Pro": {
+      "name": "洛杉矶C.Std.B - Pro",
+      "fields": {
+        "cpu": 4,
+        "ram_mb": 4096,
+        "port_mbps": 20,
+        "traffic_unlimited": true
+      },
+      "source": "https://vhost.fans/vps/yunyoo/yunyoo-pid181",
+      "level": "community_reference",
+      "reviewed_on": "2026-12-08",
+      "note": "C.Std.B fixed-bandwidth billing, independently described as 宽带计费 on vpsding.com/yunyoo/. Not the C.Std.T traffic-metered variant."
+    },
+    "yunyoo:upstream:yunyoo:33:洛杉矶C.Std.B - Ultra": {
+      "name": "洛杉矶C.Std.B - Ultra",
+      "fields": {
+        "cpu": 8,
+        "ram_mb": 8192,
+        "port_mbps": 30,
+        "traffic_unlimited": true
+      },
+      "source": "https://vhost.fans/vps/yunyoo/yunyoo-pid182",
+      "level": "community_reference",
+      "reviewed_on": "2026-12-08",
+      "note": "C.Std.B fixed-bandwidth billing, independently described as 宽带计费 on vpsding.com/yunyoo/. Not the C.Std.T traffic-metered variant."
     }
   }
 }

@@ -58,3 +58,12 @@ class ReviewedAvailabilityTests(unittest.TestCase):
         s=catalog_display.product_specs(q)
         self.assertEqual((s['cpu'],s['ram_mb'],s['disk_gb'],s['bandwidth_mbps'],s['traffic_gb']),(1,512,10,2000,1024))
         self.assertIsNone(catalog_display.product_specs(dict(q,name='香港 A1 HK STD 1T'))['cpu'])
+
+    def test_exact_historical_monitor_configuration(self):
+        v=dict(id='vps:207',merchant='vps',pid='207',name='Tokyo Cloud KVM Ultra',specs='8C16G160GB 1TB/月',traffic='1024 GB/月')
+        self.assertEqual(catalog_display.product_specs(v)['bandwidth_mbps'],1000)
+        self.assertIsNone(catalog_display.product_specs(dict(v,specs='16C16G160GB 1TB/月'))['bandwidth_mbps'])
+        name='洛杉矶C.Std.B - Pro'
+        y=dict(id='yunyoo:upstream:yunyoo:33:'+name,merchant='yunyoo',name=name,specs='4C4G30GB 20Mbps')
+        self.assertTrue(catalog_display.product_specs(y)['traffic_unlimited'])
+        self.assertFalse(catalog_display.product_specs(dict(y,name='洛杉矶C.Std.T - Pro'))['traffic_unlimited'])

@@ -717,7 +717,8 @@ class Engine:
             archive=(':archive:' in r['id'] or p.get('kind')=='historical')
             limited=archive or p.get('kind')=='special'
             assumed_out=False;availability_reason='';availability_reference='';availability_expiry=0
-            alternatives=any(alternate_model(p,q,matching_review(p)) for q in known[p.get('merchant')]) if not w and (limited or p.get('merchant')=='nosla') else False
+            review=matching_review(p) if not w else None
+            alternatives=any(alternate_model(p,q,review) for q in known[p.get('merchant')]) if not w and (limited or review or p.get('merchant')=='nosla') else False
             if not w and not alternatives and limited and not p.get('pid') and r['id'] not in bound and not obs:
                 from discovery import product_link
                 url=p.get('url') or ''
