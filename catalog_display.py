@@ -90,7 +90,7 @@ def route_labels(name,route,raw):
 LOCATIONS={
  'US-LAX':('US','洛杉矶','LAX','Los Angeles','洛杉矶','洛杉磯'),'US-SJC':('US','圣何塞','SJC','San Jose','圣何塞','聖荷西'),'US-SEA':('US','西雅图','SEA','Seattle','西雅图','西雅圖'),
  'US-NYC':('US','纽约','NYC','New York','纽约','紐約'),'US-LAS':('US','拉斯维加斯','LAS','Las Vegas','拉斯维加斯'),'US-DAL':('US','达拉斯','DAL','Dallas','达拉斯'),'US-CHI':('US','芝加哥','CHI','Chicago','芝加哥'),'US-BUF':('US','布法罗','BUF','Buffalo','布法罗'),'US-SLC':('US','盐湖城','SLC','Salt Lake City'),
- 'US':('US','美国','US','USA','United States','美国','美國'),'HK':('HK','香港','HK','HKG','Hong Kong','香港','中国香港','中國香港'),
+ 'US':('US','美国','US','USA','United States','美国','美國','美西','美东','美國西部','美國東部'),'HK':('HK','香港','HK','HKG','Hong Kong','HongKong','香港','中国香港','中國香港'),
  'JP-TYO':('JP','东京','TYO','TKY','NRT','Tokyo','东京','東京'),'JP-OSA':('JP','大阪','OSA','KIX','Osaka','大阪'),'JP':('JP','日本','JP','JPN','Japan','日本'),
  'SG':('SG','新加坡','SG','SGP','SIN','Singapore','新加坡'),'TW':('TW','台湾','TW','TPE','Taiwan','台湾','臺灣','台灣','中国台湾','中國台湾','中國台灣'),
  'DE-FRA':('DE','法兰克福','FRA','Frankfurt','法兰克福','法蘭克福'),'DE':('DE','德国','DE','Germany','德国','德國'),
@@ -106,7 +106,9 @@ LOCATIONS={
  'IN':('IN','印度','IN','India','印度','YNM'),'VN':('VN','越南','VN','Vietnam','越南'),'MO':('MO','澳门','MO','Macau','Macao','澳门','澳門','中国澳门')}
 LOCATIONS.update({
  'LU':('LU','卢森堡','LUX','Luxembourg','卢森堡','Roost'),
- 'US-NJ':('US','新泽西','New Jersey','Piscataway','新泽西'),
+ 'EE-TLL':('EE','塔林','Tallinn','TLL','塔林'),'EE':('EE','爱沙尼亚','Estonia','爱沙尼亚'),
+ 'DE-FSN':('DE','法尔肯施泰因','Falkenstein','FSN','法尔肯施泰因'),
+ 'US-NJ':('US','新泽西','New Jersey','New-Jersey','Piscataway','新泽西'),
  'US-OGD':('US','奥格登','Ogden','奥格登'),'US-NY-STATE':('US','纽约州','New York State','纽约州'),'UK-COV':('GB','考文垂','Coventry','考文垂'),'VN-HAN':('VN','河内','Hanoi','HAN','河内'),'VN-SGN':('VN','胡志明市','Ho Chi Minh','HCM','胡志明市'),
  'US-KC':('US','堪萨斯城','Kansas City','KC','堪萨斯城'),
  'US-IAD':('US','阿什本','Ashburn','IAD','阿什本'),
@@ -150,7 +152,7 @@ ALIASES={clean(v).casefold():k for k,vals in LOCATIONS.items() for v in (k,*vals
 ALIASES.update({'tpe':'TW-TPE','ynm':'IN-MUM','eu-west-lz-ams':'NL-AMS','hongkong':'HK',
                 '美西':'US','美东':'US','美國西部':'US','美国西部':'US','美国东部':'US',
                 '洛杉矶':'US-LAX','圣何塞':'US-SJC','la':'US-LAX','lv':'US-LAS'})
-EUROPE=frozenset('GB DE FR NL PL IT BE CH AT CZ ES IE SE BG FI NO DK RO PT IS LU'.split())
+EUROPE=frozenset('GB DE FR NL PL IT BE CH AT CZ ES IE SE BG FI NO DK RO PT IS LU EE'.split())
 PRIMARY=frozenset('US HK JP SG TW KR'.split())
 COUNTRY_CODES={v[0] for v in LOCATIONS.values()}
 def country_group(country):
@@ -166,8 +168,11 @@ for k,vals in LOCATIONS.items():
         pattern=re.escape(alias)
         if alias.isascii():pattern=r'(?<![A-Za-z0-9])'+pattern+r'(?![A-Za-z0-9])'
         NAME_LOCATIONS.append((k,re.compile(pattern,re.I)))
+def location_hints(name):
+    text=clean(name);return {k for k,p in NAME_LOCATIONS if p.search(text)}
+
 def infer_location(name):
-    text=clean(name);hits={k for k,p in NAME_LOCATIONS if p.search(text)}
+    hits=location_hints(name)
     countries={LOCATIONS[k][0] for k in hits}
     if len(countries)!=1:return ''
     cities={k for k in hits if '-' in k}
@@ -207,8 +212,11 @@ def product_group(p):
         path=q.get('rp',[u.path])[0]
         hit=re.search(r'/stores?/([^/?#]+)',path,re.I)
         slug=urllib.parse.unquote(hit.group(1)) if hit else ''
-    except (TypeError,ValueError):slug=''
-    return ' / '.join(str(x) for x in (p.get('category'),p.get('route_raw'),slug) if x)
+        # Include the product slug as evidence; WHMCS paths may encode the
+        # region in the product rather than the generic category.
+        leaf=urllib.parse.unquote(path.rstrip('/').rsplit('/',1)[-1]) if hit else ''
+    except (TypeError,ValueError):slug=leaf=''
+    return ' / '.join(str(x) for x in (p.get('category'),p.get('route_raw'),p.get('route'),slug,leaf) if x)
 
 def networks_for(p):
     labels=list(route_labels(str(p.get('name') or ''),str(p.get('route') or ''),str(p.get('route_raw') or '')))
@@ -228,6 +236,13 @@ def networks_for(p):
     if m=='dmit':
         if re.search(r'^(?:LAX|HKG|TYO)[.](?:(?:AN|AS)\d+[.])?Pro[.]',n,re.I):labels.append('CN2 GIA')
         elif re.search(r'^(?:LAX|HKG|TYO)[.](?:(?:AN|AS)\d+[.])?T1[.]',n,re.I):labels.append('国际线路')
+    # Category-specific route names published by ByteVirt and VMISS.
+    if m=='bytevirt':
+        if re.search(r'\bla9929\b',group,re.I):labels.append('9929')
+        if re.search(r'\bla4837\b',group,re.I):labels.append('4837')
+    if m=='cloudsilk':
+        if 'bgp9929' in group.casefold():labels.extend(('BGP','9929'))
+        if 'bgp4837' in group.casefold():labels.extend(('BGP','4837'))
     if m=='saltyfish':
         category=str(p.get('category') or p.get('route_raw') or p.get('route') or '').casefold()
         mapped=SALTYFISH_ROUTES.get(category,())
@@ -248,6 +263,131 @@ def networks_for(p):
 
 def compact_name(p):
     n=re.sub(r'\s+',' ',clean(p.get('name')))
+    n=re.sub(r'\s*[（(]论坛档案[）)]
+    if p.get('merchant')=='bwh':
+        # The long BandwagonHost listing names repeat the exact same product
+        # family wording and facility name; retain size, V-version, network
+        # family, HIBW traffic variant, and explicit datacenter suffix.
+        n=re.sub(r'^SPECIAL (\d+[GT]) KVM PROMO (V\d+) - ',r'SPECIAL \1 · \2 · ',n,flags=re.I)
+        n=re.sub(r'\b(?:Los Angeles|Tokyo|Osaka|Amsterdam|Vancouver|San Jose)\s+(?:Digital Realty|Coresite|Equinix|Iron Mountain|Cologix)\s+([A-Z]{2,5}\d{1,3})\b',r'\1',n,flags=re.I)
+    return n
+
+# GreenCloud's location naming and product families correspond to its public
+# https://greencloudvps.com/budget-kvm-vps.php and product catalogues.
+# Ambiguous CA/O/RO codes and non-specific promo/resource names stay unknown.
+GREEN_CODES={'TX':'US-DAL','VA':'US-IAD','ASH':'US-IAD','IL':'US-CHI','IL2':'US-CHI',
+ 'SJC':'US-SJC','SJCVF':'US-SJC','LA':'US-LAX','UT':'US-OGD','AZ':'US-PHX','JAX':'US-JAX',
+ 'MO':'US-KC','NY':'US-NY-STATE','NYC':'US-NYC','UK':'UK','CUK':'UK-COV','CUKVF':'UK-COV',
+ 'NL':'NL-AMS','NLVF':'NL-AMS','DE':'DE-FRA','DEVF':'DE-FRA',
+ 'SG':'SG','SG1':'SG','SG2':'SG','SGDC1':'SG','SGDC2':'SG',
+ 'HK':'HK','HK1':'HK','HK2':'HK','HKDC1':'HK','HKDC2':'HK',
+ 'JP':'JP-TYO','JPVF':'JP-TYO','JPSB':'JP-TYO','HN':'VN-HAN','HNVF':'VN-HAN','HCM':'VN-SGN'}
+GREEN_FAMILY=re.compile(r'^(?:BudgetKVM|EPYCVDS|EPYC|RyzenKVM|Ryzen|KVM)([A-Z0-9]+)-\d+(?:\s|$)',re.I)
+def product_location(p):
+    raw=str(p.get('region_raw') or '');region=str(p.get('region') or '');name=str(p.get('name') or '');m=p.get('merchant')
+    # Placeholder/unknown/other is not an actual location. Try the structured
+    # country/city, then product/category evidence. Explicit location wins.
+    explicit=location_for(region,raw,'')
+    if explicit[0]:
+        return location_for(region,raw,name)
+    if m=='greencloud':
+        # Verified exact BudgetKVMCA catalogue (Toronto, ON), not other CA families.
+        if re.match(r'^BudgetKVMCA-[23](?:\s|$)',name,re.I):return ('CA','多伦多','CA-YTO')
+        hit=GREEN_FAMILY.search(clean(name))
+        if hit and (code:=GREEN_CODES.get(hit.group(1).upper())):
+            return (LOCATIONS[code][0],LOCATIONS[code][1],code)
+        hit=re.match(r'^(JP|SG|IL|UT|NY)10Gbps?Storage',clean(name),re.I)
+        if hit and (code:=GREEN_CODES.get(hit.group(1).upper())):
+            return (LOCATIONS[code][0],LOCATIONS[code][1],code)
+    if m=='buyvm':
+        hit=re.match(r'^(LV|NY|LUX|MIA)\s+RYZEN\s+KVM\b',clean(name),re.I)
+        if hit:
+            code={'LV':'US-LAS','NY':'US-NYC','MIA':'US-MIA','LUX':'LU'}.get(hit.group(1).upper())
+            if code:return (LOCATIONS[code][0],LOCATIONS[code][1],code)
+    # Public merchant family identifiers and exact regional prefix aliases.
+    # Do not assume every SKU of a multinational merchant is in its HQ country.
+    if m=='vmiss':
+        hit=re.match(r'^(US[.]LA|JP[.](?:TKY|TYO)|JP[.]OSA|HK|KR[.]SEL)(?:[.]|$)',clean(name),re.I)
+        if hit:
+            code={'US.LA':'US-LAX','JP.TKY':'JP-TYO','JP.TYO':'JP-TYO','JP.OSA':'JP-OSA','HK':'HK','KR.SEL':'KR-SEL'}[hit.group(1).upper()]
+            return LOCATIONS[code][0],LOCATIONS[code][1],code
+    if m=='ppflight' and re.search(r'(?<![A-Za-z0-9])(?:LIFT|GLIDE|GLOBAL)(?![A-Za-z0-9])',name,re.I):
+        return ('US','洛杉矶','US-LAX')
+    if m=='bytevirt':
+        # Official categories /store/vps-tr-kvm, /store/vps-jp-kvm,
+        # /store/tw-isp-vps and merchant-specific location suffixes.
+        text=clean(name+' / '+product_group(p));codes=set()
+        mapping={'TR':'TR-IST','JP':'JP-TYO','TW':'TW-TPE','HK':'HK','SG':'SG','LA':'US-LAX','DE':'DE','US':'US'}
+        for token in re.findall(r'(?<![A-Za-z0-9])(TR|JP|TW|HK|SG|LA|DE|US)(?![A-Za-z0-9])',text,re.I):codes.add(mapping[token.upper()])
+        if len({LOCATIONS[x][0] for x in codes})==1:
+            cities={x for x in codes if '-' in x};code=next(iter(cities)) if len(cities)==1 else sorted(codes)[0]
+            return LOCATIONS[code][0],LOCATIONS[code][1],code
+    if m=='vps.taxi' and re.match(r'^LA ISP\b',name,re.I):return ('US','洛杉矶','US-LAX')
+    if m=='cloudsilk' and 'mei-guo-sheng-he-sai' in product_group(p).casefold():return ('US','圣何塞','US-SJC')
+    if m=='bwh':
+        if re.match(r'^HK85 LE\b',name,re.I):return ('HK','香港','HK')
+        # DC6/DC9 are Los Angeles; only fixed named plans here. Multi-location
+        # KVM promos and migratable BOX plans are not assigned a single city.
+        if re.fullmatch(r'The DC[69] Plan',clean(name),re.I):return ('US','洛杉矶','US-LAX')
+    # Structured region embedded in merchant category/store slug or product
+    # prefix. Require unambiguous location across the available hints.
+    group=product_group(p)
+    hints=location_hints(name)|location_hints(group)
+    # Reject contradictory evidence, including multi-location product titles.
+    if len({LOCATIONS[x][0] for x in hints})>1:return ('','','')
+    prefixes={'HKG':'HK','HK':'HK','JPN':'JP','JP':'JP','TYO':'JP-TYO','TKY':'JP-TYO','NRT':'JP-TYO','OSA':'JP-OSA','KIX':'JP-OSA','SG':'SG','SGP':'SG','SIN':'SG','TW':'TW','TPE':'TW-TPE','KR':'KR','ICN':'KR-SEL','DE':'DE','FRA':'DE-FRA','NL':'NL','AMS':'NL-AMS','UK':'UK','GB':'UK','AU':'AU','US':'US','USA':'US','LAX':'US-LAX','SJC':'US-SJC','SEA':'US-SEA','DAL':'US-DAL','NYC':'US-NYC','LAS':'US-LAS','LUX':'LU','FR':'FR','TH':'TH','VN':'VN','ID':'ID','MY':'MY','PH':'PH','CA':'CA','TR':'TR'}
+    for field in (name,*group.split(' / ')):
+        # A standalone region prefix followed by a separator or digit and
+        # network identifier, not a substring of arbitrary words.
+        hit=re.match(r'^([A-Z]{2,3})(?:[._ -]|(?=9929|4837|CN2|CMIN2))',clean(field),re.I)
+        if hit and hit.group(1).upper() in prefixes:hints.add(prefixes[hit.group(1).upper()])
+    # Explicit location labels in specifications, excluding sales copy.
+    for match in re.finditer(r'(?:datacenter|data center|server location|机房|機房|地区|地區|位置)\s*[:：]\s*([^/\n;；|]{1,80})',clean(p.get('specs')),re.I):
+        v=match.group(1);code=ALIASES.get(v.casefold()) or infer_location(v)
+        if code:hints.add(code)
+    countries={LOCATIONS[k][0] for k in hints}
+    if len(countries)==1:
+        country=next(iter(countries));cities={k for k in hints if '-' in k}
+        code=next(iter(cities)) if len(cities)==1 else next((k for k,v in LOCATIONS.items() if '-' not in k and v[0]==country),'')
+        if code:return LOCATIONS[code][0],LOCATIONS[code][1],code
+    return ('','','')
+
+def region_match(term,p):
+    """Canonical country/city/group filters; None means custom raw search."""
+    q=clean(term).casefold()
+    country,city,code=product_location(p)
+    if q in ('eu','europe','欧洲'):return country in EUROPE
+    if q in ('other','其他地区'):return country_group(country)=='OTHER'
+    if q in ('unknown','地区未标注','未知地区'):return not country
+    if q.upper() in COUNTRY_CODES:return country==q.upper()
+    key=ALIASES.get(q)
+    if key:
+        if '-' in key:return code==key
+        return country==LOCATIONS[key][0]
+    return None
+
+def decorate(row):
+    p=dict(row);n,s,t=map(str,(p.get('name') or '',p.get('specs') or '',p.get('traffic') or ''))
+    country,city,code=product_location(p)
+    labels=networks_for(p)
+    p['display']={'name':compact_name(p),'specs':dict(specs_for(n,s,t)),'route_labels':list(labels),'country':country,'location':city,'location_code':code,'region_group':country_group(country)}
+    return p
+def route_match(term,p):
+    q=clean(term).casefold()
+    labels=networks_for(p)
+    # Exact canonical label prevents CMI matching CMIN2 and CN2 GIA matching GT.
+    # Preserve legacy custom text conditions if not a canonical route.
+    if q=='cn2':return any(x.startswith('CN2') for x in labels)
+    known={k.casefold() for k,_ in NETWORKS}
+    aliases={'as9929':'9929','as4837':'4837','cn2-gia':'cn2 gia','cn2gia':'cn2 gia','cn2-gt':'cn2 gt','三網優化':'三网优化'}
+    q=aliases.get(q,q)
+    if q in known:return q in {x.casefold() for x in labels}
+    return q in route_search(p)
+
+def route_search(p):
+    labels=networks_for(p)
+    return (' '.join((str(p.get('route') or ''),*labels))).casefold()
+,'',n)
     if p.get('merchant')=='bwh':
         # The long BandwagonHost listing names repeat the exact same product
         # family wording and facility name; retain size, V-version, network

@@ -14,7 +14,10 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: python tools/audit-catalog-live.py
+      - run: |
+          git show e31bb61c00ab425216ba6a75c20b0ee391addace:catalog_display.py > /tmp/baseline_display.py
+          python tools/audit-catalog-live.py /tmp/baseline_display.py

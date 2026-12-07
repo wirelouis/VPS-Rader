@@ -30,7 +30,7 @@ def create(c,peer,now=None):
     c.execute('DELETE FROM bot_link_limits WHERE window<?',(now//60-1,))
     window=now//60
     row=c.execute('SELECT window,count FROM bot_link_limits WHERE peer=?',(peer,)).fetchone()
-    if (row and row['window']==window and row['count']>=12) or c.execute('SELECT count(*) FROM bot_links').fetchone()[0]>=LIMIT:
+    if (row and row['window']==window and row['count']>=60) or c.execute('SELECT count(*) FROM bot_links').fetchone()[0]>=LIMIT:
         return None
     c.execute('INSERT INTO bot_link_limits VALUES(?,?,1) ON CONFLICT(peer) DO UPDATE SET count=CASE WHEN window=excluded.window THEN count+1 ELSE 1 END,window=excluded.window',(peer,window))
     key=secrets.token_urlsafe(24);proof=secrets.token_urlsafe(32)

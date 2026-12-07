@@ -33,7 +33,7 @@ class PresentationTests(unittest.TestCase):
         self.assertEqual(d.decorate({'merchant':'other','name':'Premium','route':'fra-premium'})['display']['route_labels'],[])
     def test_network_region(self):
         p=d.decorate({'merchant':'ppflight','name':'US.LAX02 LIFT S3','route':'CN2-GIA/CUGVIP/CMIN2','region':'US-LAX'})
-        self.assertEqual(p['display']['route_labels'],['CN2 GIA','CMIN2','CUGVIP'])
+        self.assertEqual(p['display']['route_labels'],['CN2 GIA','CMIN2','CUGVIP','三网优化'])
         self.assertEqual(p['display']['country'],'US')
         self.assertTrue(features.match({'route':['cn2 gia']},p))
         self.assertEqual(d.route_labels('Standard','premium-kvm-sale','gd#8'),())
@@ -77,3 +77,18 @@ class RouteAndLocationCoverageTests(unittest.TestCase):
             self.assertEqual(d.decorate(p)['display']['location_code'],code,p)
         self.assertEqual(d.decorate({'merchant':'other','name':'Generic','region':'unknown'})['display']['location'],'')
         self.assertEqual(d.decorate({'merchant':'other','name':'LAX / Tokyo'})['display']['country'],'')
+
+    def test_actual_audit_samples(self):
+        samples=[
+            ({'merchant':'bytevirt','name':'VPS-512-KVM-TR','route_raw':'vps-tr-kvm'},'TR-IST'),
+            ({'merchant':'bytevirt','name':'NAT-4096-KVM-DYNAMICIP','url':'https://bytevirt.com/store/nat-dynamicip-kvm/nat-4096-kvm-tw'},'TW-TPE'),
+            ({'merchant':'greencloud','name':'BudgetKVMCA-2'},'CA-YTO'),
+            ({'merchant':'vps','name':'Tallinn Cloud KVM Starter'},'EE-TLL'),
+            ({'merchant':'aethercloud','name':'New-Jersey Apex'},'US-NJ'),
+            ({'merchant':'zgovps','name':'HongKong AMD VPS Starter'},'HK'),
+            ({'merchant':'highendnetwork','name':'Seednet.Matcha','url':'https://billing.highendnetwork.com/store/promotion/tpe-seednet-matcha'},'TW-TPE'),
+            ({'merchant':'panstar','name':'FR Lite FRL Mini'},'FR'),
+            ({'merchant':'zorocloud','name':'ID-BGP-Pro','route':'印尼 BGP'},'ID'),
+            ({'merchant':'666clouds','name':'美西原生IP双ISP /CU4837/G口'},'US')]
+        for p,code in samples:self.assertEqual(d.decorate(p)['display']['location_code'],code,p)
+        self.assertEqual(d.decorate({'merchant':'bwh','name':'THE PLAN'})['display']['location'],'')

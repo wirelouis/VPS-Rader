@@ -603,6 +603,8 @@ class Handler(BaseHTTPRequestHandler):
    if data is None:return self.send_error(404)
    return self.respond(data,'image/png',cache='public, max-age=86400')
   if path=='/api/telegram':return self.respond({'enabled':bool(TOKEN),'connect':bool(bot_username()),'username':bot_username()})
+  if path=='/api/subscription-options':
+   return self.respond({'merchants':[{'id':k,'name':v['name']} for k,v in registry.REGISTRY.items()],'regions':[{'id':k,'name':v[1]} for k,v in catalog_display.LOCATIONS.items()]+[{'id':'EU','name':'欧洲'},{'id':'OTHER','name':'其他地区'}],'routes':[x[0] for x in catalog_display.NETWORKS]})
   if path=='/api/brand-assets':return self.respond(brand_assets.manifest(),cache='public, max-age=3600')
   if path in ('/','/subscriptions'):
    file='index.html' if path=='/' else 'subscriptions.html'
