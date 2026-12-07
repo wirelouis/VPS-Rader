@@ -3,6 +3,7 @@ import csv, io, json, os, re, sqlite3, threading, time, gzip, socket, urllib.req
 from inventory import Engine, Aggregate
 import radar_time as rt
 import radar_config as policy
+import radar_contract as contract
 from version import VERSION
 import features
 import catalog_display
@@ -218,7 +219,8 @@ def resolve(token):
  return next((r for r in products() if (alias and r['id']==alias[0]) or token_for(r['id'])==token),None)
 
 def add_sub(chat,key):
- with db(write=True) as c:c.execute('INSERT OR IGNORE INTO subs VALUES(?,?)',(chat,key))
+ with db(write=True) as c:
+  key=contract.resolve_alias(c,key);c.execute('INSERT OR IGNORE INTO subs VALUES(?,?)',(chat,key))
 
 def chat_allowed(chat):
  ids={x.strip() for x in os.getenv('TG_ALLOWED_CHAT_IDS','').split(',') if x.strip()}
@@ -475,13 +477,16 @@ def outbox_loop():
 # Compact browser view keeps every raw field used by search/detail/price, but
 # omits repeated source observations and quote history (full API unchanged).
 BROWSE_FIELDS=frozenset('id merchant name pid kind region region_raw route route_raw category specs traffic price quote price_filter url status stock_verified stock_checked_at stock_received_at stock_changed_at stock_time_basis last_processed_at price_checked_at classification_reason archived_at archive_reason archive_evidence observed last_checked last_observed inventory_source inventory_source_label inventory_state inventory_reason stock_expires_at quote_expires_at display supplement_key subscribe_url availability_policy availability_reason availability_reference availability_expires_at last_known_stock stock_fallbacks'.split())
+def public_product_aliases():
+ with db() as c:return {r['old_id']:r['product'] for r in c.execute('SELECT old_id,product FROM product_aliases')}
+
 def dashboard_result(compact=False):
  started=rt.now_s();rows=products(started)
  for r in rows:r['subscribe_url']='https://t.me/'+BOT+'?start=sub_'+token_for(r['id']) if BOT and re.fullmatch(r'[A-Za-z0-9_]+',BOT) else ''
  health=dict(ENGINE.status(rows,now=started),delivery=delivery_status(),database=WRITE_GATE.stats(),clock=ENGINE.clock_status(started))
  cov=registry.coverage(rows,health['sources'],ENGINE.config)
  return {'version':VERSION,'health':health,'coverage':cov,'products':[{k:v for k,v in r.items() if k in BROWSE_FIELDS} for r in rows] if compact else rows,
-         'activity':recent_activity(started),'assets':brand_assets.manifest(),'snapshot_at':started,'time_contract':rt.contract()}
+         'activity':recent_activity(started),'assets':brand_assets.manifest(),'snapshot_at':started,'time_contract':rt.contract(),'contract_version':contract.VERSION,'product_aliases':public_product_aliases()}
 def dashboard_snapshot_loop():
  while not ENGINE.stop.is_set():
   ENGINE.scheduler.begin('dashboard.snapshot',rt.DASHBOARD_INTERVAL_S)
@@ -684,6 +689,7 @@ class Handler(BaseHTTPRequestHandler):
     key=obj.get('product')
     if not isinstance(key,str) or not 0<len(key)<=500:raise ValueError('商品标识无效。')
     with db(write=True) as c:
+     key=contract.resolve_alias(c,key)
      if action=='follow':
       if key.split(':',1)[0] in registry.RETIRED:raise ValueError('该商家已停止监控。')
       if not c.execute('SELECT 1 FROM products WHERE id=?',(key,)).fetchone():raise ValueError('商品不存在。')
@@ -713,6 +719,10 @@ class Handler(BaseHTTPRequestHandler):
    return self.respond((ROOT/'web'/'ui.css').read_bytes(),'text/css; charset=utf-8')
   if path=='/assets/workspace.css':
    return self.respond((ROOT/'web'/'workspace.css').read_bytes(),'text/css; charset=utf-8')
+  if path=='/assets/contract.js':
+   return self.respond(('globalThis.RadarContract='+json.dumps(contract.public_contract(),ensure_ascii=True,separators=(',',':'))+';').encode(),'text/javascript; charset=utf-8')
+  if path=='/assets/query.js':
+   return self.respond((ROOT/'web'/'query.js').read_bytes(),'text/javascript; charset=utf-8')
   if path=='/assets/time.js':
    return self.respond((ROOT/'web'/'time.js').read_bytes(),'text/javascript; charset=utf-8')
   if path=='/assets/theme.js':
@@ -729,6 +739,7 @@ class Handler(BaseHTTPRequestHandler):
    key=urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).get('id',[''])[0]
    if not 0<len(key)<=500:return self.respond({'error':'套餐不存在。'},status=404)
    with db() as c:
+    key=contract.resolve_alias(c,key)
     row=c.execute('SELECT payload FROM products WHERE id=?',(key,)).fetchone()
    if not row:return self.respond({'error':'套餐不存在。'},status=404)
    p=catalog_display.decorate(json.loads(row['payload']));m=p.get('merchant','')
@@ -765,18 +776,18 @@ class Handler(BaseHTTPRequestHandler):
    def safe_check(h):
     return {k:h.get(k) for k in ('name','status','last_success','last_success_at','reported_at','last_transport_ok_at','interval_s','mode','schedule','schedule_scope','failures','detail')}
    checks=[safe_check(h) for h in health['sources'] if h['name'].split('.')[0] in prefixes]
-   return self.respond({'version':VERSION,'server_time':now,'time_contract':rt.contract(),'coverage':{k:v for k,v in cov.items() if k!='merchants'},'sources':checks,'inventory_states':health['inventory_states'],'product_gaps':product_gaps(rows,ENGINE,checks),'runtime':dict(ENGINE.diagnostics(),database=WRITE_GATE.stats(),clock=ENGINE.clock_status(now),dashboard=DASHBOARD_CACHE.stats()),'merchants':[{k:m[k] for k in ('id','name','products','fresh','fast_fresh','direct_fresh','monitor_state','sources','catalog_only','check_failed','stale','in_stock','out_of_stock','archived','fallback_out')} for m in cov['merchants']]})
+   return self.respond({'version':VERSION,'server_time':now,'time_contract':rt.contract(),'coverage':{k:v for k,v in cov.items() if k!='merchants'},'sources':checks,'inventory_states':health['inventory_states'],'product_gaps':product_gaps(rows,ENGINE,checks),'runtime':dict(ENGINE.diagnostics(),settings=policy.public_settings(),database=WRITE_GATE.stats(),clock=ENGINE.clock_status(now),dashboard=DASHBOARD_CACHE.stats()),'merchants':[{k:m[k] for k in ('id','name','products','fresh','fast_fresh','direct_fresh','monitor_state','sources','catalog_only','check_failed','stale','in_stock','out_of_stock','archived','fallback_out')} for m in cov['merchants']]})
   if path=='/api/status':return self.respond(dict(ENGINE.status(),delivery=delivery_status(),database=WRITE_GATE.stats(),clock=ENGINE.clock_status()))
   if path=='/api/merchants':
    now=rt.now_s();rows=products(now);return self.respond(registry.coverage(rows,ENGINE.status(rows,now=now)['sources'],ENGINE.config))
   if path=='/api/history':
    key=urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).get('id',[''])[0]
    with db() as c:
-    alias=c.execute('SELECT product FROM product_aliases WHERE old_id=?',(key,)).fetchone()
-    if alias:key=alias[0]
+    key=contract.resolve_alias(c,key)
     if not c.execute('SELECT 1 FROM products WHERE id=?',(key,)).fetchone():return self.send_error(404)
     return self.respond(features.history(c,key))
-  if path=='/api/version':return self.respond({'version':VERSION})
+  if path=='/api/contract':return self.respond(contract.public_contract())
+  if path=='/api/version':return self.respond({'version':VERSION,'contract_version':contract.VERSION})
   if path=='/healthz':return self.respond({'ok':True})
   if path=='/readyz':
    health=ENGINE.status();data=json.dumps({'ready':health['fresh']>0,'fresh_products':health['fresh'],'total':health['total']}).encode()
