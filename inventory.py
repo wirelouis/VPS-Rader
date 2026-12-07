@@ -20,6 +20,7 @@ from pathlib import Path
 import features
 import radar_time as rt
 import radar_config as policy
+import radar_contract as contract
 from scheduler import Scheduler
 import catalog_quality
 from registry import REGISTRY, RETIRED, hosts_for, AGGREGATE_STOCK_ONLY, AGGREGATE_METADATA_ONLY, DIRECT_STOCK_SOURCES
@@ -654,7 +655,7 @@ class Engine:
     def winner(self, c, key, now):
         if c.execute('SELECT 1 FROM product_lifecycle WHERE product=?',(key,)).fetchone():return None
         rows = c.execute("SELECT * FROM observations WHERE product=? AND (status IN ('in','out') OR (source='ppflight' AND status='unknown')) AND observed<=? AND observed+ttl>=?", (key, now+5, now)).fetchall()
-        return max(rows, key=lambda r: (PRIORITY.get(r['source'], 0), r['observed']), default=None)
+        return next(iter(contract.valid_observations(rows,now)),None)
 
     @staticmethod
     def remember_stock(c,key,observation):
@@ -680,6 +681,7 @@ class Engine:
         # An explicit binding is a user-reviewed mapping, never a fuzzy name match.
         binding = self.config.get('bindings', {}).get(source + ':' + upstream)
         if binding:
+            binding=contract.resolve_alias(c,binding)
             dest = c.execute('SELECT payload FROM products WHERE id=?', (binding,)).fetchone()
             if not dest or json.loads(dest[0])['merchant'] != row['merchant']:
                 raise ValueError('binding references missing or different merchant')
@@ -691,7 +693,7 @@ class Engine:
                 old = json.loads(existing[0]); old_pid = old.get('pid')
                 if old['merchant'] != row['merchant'] or (old_pid and row.get('pid') and old_pid != row['pid']):
                     raise ValueError('upstream identity conflict; review binding')
-            return mapped[0]
+            return contract.resolve_alias(c,mapped[0])
         # The two public aggregates returned the same 1,784 IDs/names in the
         # 2026-12-07 contract probe. Do not merge on a similar name alone.
         if source in ('stockping','kunai'):
@@ -716,7 +718,7 @@ class Engine:
                     other=product_link(p['url'],merchant,hosts)
                     if other and other[0]==link[0]:matches.append(candidate['id'])
                 if len(matches)==1:return matches[0]
-        return row['id']
+        return contract.resolve_alias(c,row['id'])
 
     @staticmethod
     def check_product(c,key,source,reason,now,observed=None):
@@ -741,7 +743,7 @@ class Engine:
                 if v not in (None,'',False):typed.setdefault('port_mbps' if k=='bandwidth_mbps' else k,v)
             if typed:row['spec_structured']=typed
         if row.get('merchant') in RETIRED or catalog_quality.non_vps(row):return False
-        for k in ('stock_checked_at','stock_received_at','stock_changed_at','stock_time_basis','last_processed_at','price_checked_at','stock_verified','classification_reason','archived_at','archive_reason','archive_evidence','status','observed','last_observed','last_checked','inventory_reason','inventory_source','inventory_source_label','inventory_state','availability_policy','availability_reason','availability_reference','availability_expires_at','last_known_stock','stock_fallbacks','sources','subscribe_url','quote','quotes','price_filter','reference_price_filter'):
+        for k in ('display','stock_checked_at','stock_received_at','stock_changed_at','stock_time_basis','last_processed_at','price_checked_at','stock_verified','classification_reason','archived_at','archive_reason','archive_evidence','status','observed','last_observed','last_checked','inventory_reason','inventory_source','inventory_source_label','inventory_state','availability_policy','availability_reason','availability_reference','availability_expires_at','last_known_stock','stock_fallbacks','sources','subscribe_url','quote','quotes','price_filter','reference_price_filter'):
             row.pop(k,None)
         ttl = self.ttl if ttl is None else ttl
         key = self.identity(c, source, row, upstream)
@@ -900,8 +902,7 @@ class Engine:
         for r in rows:
             p=catalog_quality.normalize(json.loads(r['payload']));p['id']=r['id']; obs=observations[r['id']]
             if p.get('merchant') in RETIRED or catalog_quality.non_vps(p):continue
-            valid=[o for o in obs if (o['status'] in ('in','out') or (o['source']=='ppflight' and o['status']=='unknown')) and fresh(o['observed'],now,o['ttl'])]
-            valid.sort(key=lambda o:(PRIORITY.get(o['source'],0),o['observed']),reverse=True)
+            valid=contract.valid_observations(obs,now)
             archived=lifecycle.get(r['id'])
             w=valid[0] if valid and not archived else None
             latest=max(obs,key=lambda o:(o['received'],o['observed']),default=None)
@@ -916,8 +917,7 @@ class Engine:
             last_checked=max(last_attempt,latest['received'] if latest else 0)
             failed=bool(last_attempt and (not latest or last_attempt>=latest['received'])) or bool(latest and latest['status']=='unknown')
             inventory_state=('fresh' if w['status']!='unknown' else 'unavailable') if w else ('check_failed' if failed else 'stale' if latest or stock_reference else 'unverified')
-            verified=bool(w and w['status'] in ('in','out'))
-            classification='archived' if archived else 'in' if verified and w['status']=='in' else 'out'
+            classification,verified=contract.classify(w,bool(archived))
             classification_reason=archived['reason'] if archived else 'observed_stock' if verified else 'no_current_purchase_evidence'
             p.update(id=r['id'],status=classification,stock_verified=verified,
                      classification_reason=classification_reason,
@@ -970,8 +970,9 @@ class Engine:
             counts={r['source']:r['n'] for r in c.execute("SELECT source,COUNT(*) n FROM observations WHERE observed+ttl>=? AND observed<=? AND status IN ('in','out') AND product NOT IN (SELECT product FROM product_lifecycle) GROUP BY source",(now,now+5))}
             mapping_count=c.execute('SELECT COUNT(*) FROM source_ids').fetchone()[0]
         rows=self.products(now) if rows is None else rows
-        return {'sources':health,'coverage':counts,'total':len(rows),'fresh':sum(bool(r.get('stock_verified')) for r in rows),
-                'classification':{k:sum(r['status']==k for r in rows) for k in ('in','out','archived')},
+        stats=contract.stock_counts(rows)
+        return {'sources':health,'stock_counts':stats,'coverage':counts,'total':len(rows),'fresh':stats['verified'],
+                'classification':{k:stats[k] for k in ('in','out','archived')},
                 'inventory_states':{s:sum(r.get('inventory_state')==s for r in rows) for s in ('fresh','unavailable','check_failed','stale','unverified')},
                 'mapping_count':mapping_count, 'last_success':max((h['last_success_at'] or 0 for h in health),default=0), 'as_of':now,
                 'sync_status':'OK: 有有效观测' if any(r.get('stock_verified') for r in rows) else '尚无有效实时库存'}
