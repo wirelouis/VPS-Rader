@@ -8,8 +8,8 @@ from functools import lru_cache
 NUM=r'(\d+(?:\.\d+)?)'
 SIZE=NUM+r'\s*(TiB|GiB|MiB|TB|GB|MB|T|G|M)'
 COMPACT=re.compile(r'(?<![A-Za-z0-9])(\d{1,3})\s*C\s*(?:[/,·]\s*)?'+SIZE+r'\s*(?:[/,·]\s*)?'+SIZE+r'(?![A-Za-z0-9])',re.I)
-SLASH=re.compile(r'(?<![\w.])(\d{1,3})\s*(?:vCPU(?:\s*cores?)?|CPU\s*cores?|核)\s*/\s*'+SIZE+r'\s*/\s*'+SIZE+r'(?![A-Za-z0-9])',re.I)
-CPU=re.compile(r'(?<![\w.])(\d{1,3})\s*(?:vCPU(?:\s*(?:cores?|vcores?))?|CPU\s*(?:vcores?|cores?)|cores?|核(?:\s*CPU)?)(?![A-Za-z0-9])',re.I)
+SLASH=re.compile(r'(?<![\w.])(\d{1,3})\s*(?:vCPUs?(?:\s*cores?)?|CPU\s*cores?|核)\s*/\s*'+SIZE+r'\s*/\s*'+SIZE+r'(?![A-Za-z0-9])',re.I)
+CPU=re.compile(r'(?<![\w.])(\d{1,3})\s*(?:vCPUs?(?:\s*(?:cores?|vcores?))?|CPU\s*(?:vcores?|cores?)|cores?|核(?:\s*CPU)?)(?![A-Za-z0-9])',re.I)
 PAIR=re.compile(r'(?<!\d)(\d{1,3})\s*(?:C|核)\s*(?:[/·]\s*)?(\d+(?:\.\d+)?)\s*(GiB|MiB|GB|MB|G|M)(?![A-Za-z0-9])',re.I)
 RAM=re.compile(SIZE+r'\s*(?:(?:DDR[345]|dedicated|ECC)\s*){0,3}(?:RAM|memory|内存|內存)(?![A-Za-z])',re.I)
 RAM_FIRST=re.compile(r'(?:RAM|memory|内存|內存)\s*[:：]\s*'+SIZE+r'(?![A-Za-z0-9])',re.I)
@@ -22,7 +22,7 @@ AFTER_AT=re.compile(r'@\s*'+SIZE+r'(?![A-Za-z0-9])',re.I)
 UNLIMITED=re.compile(r'不限\s*(?:月)?\s*流量|无限\s*流量|無限\s*流量|unmetered\s*(?:bandwidth|bw|transfer|traffic)|unlimited\s*(?:bandwidth|bw|transfer|traffic)|(?:bandwidth|traffic|transfer)\s*[:：]?\s*(?:unmetered|unlimited)|@\s*不限',re.I)
 TYPE=re.compile(r'\b(?:NVMe|SSD|HDD)\b|固态|固態',re.I)
 
-def clean(x):return unicodedata.normalize('NFKC',str(x or ''))[:16000].strip()
+def clean(x):return re.sub(r'(?<=\d),(?=\d{3}(?:\D|$))','',unicodedata.normalize('NFKC',str(x or ''))[:16000]).strip()
 def num(x,maximum=1024**4):
     try:
         n=float(x);return n if 0<n<=maximum else None
@@ -43,7 +43,7 @@ def specs_for(name,specs,traffic):
             c,a,au,b,bu=m.groups();cpus.append(num(c,1024));rams.append(mb(a,au))
             d=mb(b,bu);disks.append(d/1024 if d is not None else None)
     # Explicit label-first and common merchant resource descriptions.
-    cpus += [num(m.group(1),1024) for m in re.finditer(r'(?<![\w.])(?:vCPU(?:s)?|CPU(?:\s+cores?)?|vCores?|核心数|CPU核数)\s*[:：]\s*(\d{1,3})(?![\d.])',s,re.I)]
+    cpus += [num(m.group(1),1024) for m in re.finditer(r'(?<![\w.])(?:vCPUs?(?:\s+cores?)?|CPU(?:\s+cores?)?|vCores?|核心数|CPU核数|处理器|處理器)\s*[:：]\s*(\d{1,3})(?![\d.])',s,re.I)]
     cpus += [num(m.group(1),1024) for m in CPU.finditer(s)]
     cpus += [num(m.group(1),1024) for m in re.finditer(r'(?<![\w.])(\d{1,3})\s*x\s*vCore\s+CPU\b',s,re.I)]
     rams += sizes(RAM,s)+sizes(RAM_FIRST,s)
