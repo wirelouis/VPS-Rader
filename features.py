@@ -2,6 +2,7 @@
 import json,re,shlex,time
 import radar_time as rt
 import radar_contract as contract
+import radar_db
 import catalog_quality
 import catalog_display
 from decimal import Decimal,InvalidOperation
@@ -28,7 +29,7 @@ def price_fields(text):
     return {'currency':cur,'amount':float(n),'cycle':CYCLES[cycle.lower()]}
 
 def init(c):
-    c.executescript('''
+    radar_db.statements(c,'''
     CREATE TABLE IF NOT EXISTS quotes(product TEXT NOT NULL, source TEXT NOT NULL, price TEXT NOT NULL,
       first_seen INTEGER NOT NULL, last_seen INTEGER NOT NULL, PRIMARY KEY(product,source));
     CREATE TABLE IF NOT EXISTS price_history(id INTEGER PRIMARY KEY AUTOINCREMENT, product TEXT NOT NULL,
