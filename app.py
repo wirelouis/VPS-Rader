@@ -424,10 +424,10 @@ def outbox_once():
    newer=c.execute("SELECT 1 FROM events WHERE product=? AND id>? AND kind='soldout'",(r['product'],r['event'])).fetchone()
    pending=c.execute('SELECT 1 FROM outbox WHERE event=? AND chat=? AND sent=0',(r['event'],r['chat'])).fetchone()
    payload=json.loads(payload_row['payload']) if payload_row else {}
-   message=ENGINE.alert_message(c,payload,now,winner['source']) if payload and winner else ''
+   message=ENGINE.alert_message(c,payload,now,winner['source'],r['ts']) if payload and winner else ''
    url=payload.get('url','')
   outcome='cancelled'
-  if now-r['ts']>ttl:outcome='expired'
+  if not rt.fresh(r['ts'],now,ttl):outcome='expired'
   elif pending and active and winner and winner['status']=='in' and winner['source']==r['source'] and not newer and now-r['ts']<=winner['ttl']:
    try:
     send(r['chat'],message,[[{'text':'查看商品','url':url}]] if url else None)
