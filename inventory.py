@@ -18,6 +18,8 @@ from collections import defaultdict
 from html.parser import HTMLParser
 from pathlib import Path
 import features
+import radar_time as rt
+from scheduler import Scheduler
 import catalog_quality
 from registry import REGISTRY, RETIRED, hosts_for, AGGREGATE_STOCK_ONLY, AGGREGATE_METADATA_ONLY, DIRECT_STOCK_SOURCES
 
@@ -156,20 +158,7 @@ def env_int(name, default, minimum):
     return max(minimum, int(os.getenv(name, str(default))))
 
 
-def unix(value):
-    if value is None or isinstance(value, bool):
-        return None
-    try:
-        n = float(value)
-        if n > 10**12:
-            n /= 1000
-        return int(n) if n > 0 else None
-    except (ValueError, TypeError, OverflowError):
-        try:
-            d = dt.datetime.fromisoformat(str(value).replace('Z', '+00:00'))
-            return int(d.timestamp()) if d.tzinfo else None
-        except (ValueError, TypeError, OverflowError):
-            return None
+unix = rt.parse_epoch
 
 
 def pick(row, *keys):
@@ -180,8 +169,7 @@ def stamp(row, *keys):
     return unix(pick(row, *keys))
 
 
-def fresh(ts, now, ttl):
-    return ts is not None and now - ttl <= ts <= now + 5
+fresh = rt.fresh
 
 
 def payload_rows(obj, keys):
@@ -320,6 +308,7 @@ class Engine:
         self.client = client or Client()
         self.ttl = core.TTL
         self.stop = threading.Event()
+        self.scheduler = Scheduler()
         self.risky = {core.merchant(x) for x in os.getenv('CONFIRM_MERCHANTS', 'panstar').split(',') if x.strip()}
         self.confirm_gap = env_int('CONFIRM_GAP', 20, 3)
         self.cooldown = env_int('RESTOCK_COOLDOWN', 20, 0)
@@ -416,6 +405,9 @@ class Engine:
               product TEXT NOT NULL, source TEXT NOT NULL, status TEXT NOT NULL,
               observed INTEGER NOT NULL, received INTEGER NOT NULL, ttl INTEGER NOT NULL,
               PRIMARY KEY(product,source));
+            CREATE TABLE IF NOT EXISTS observation_clock(
+              product TEXT NOT NULL, source TEXT NOT NULL, observed INTEGER NOT NULL,
+              basis TEXT NOT NULL, PRIMARY KEY(product,source));
             CREATE TABLE IF NOT EXISTS last_confirmed_stock(
               product TEXT PRIMARY KEY, status TEXT NOT NULL,
               observed INTEGER NOT NULL, source TEXT NOT NULL);
@@ -684,6 +676,12 @@ class Engine:
         old=c.execute('SELECT * FROM last_confirmed_stock WHERE product=?',(origin,)).fetchone()
         Engine.remember_stock(c,target,old)
         c.execute('DELETE FROM last_confirmed_stock WHERE product=?',(origin,))
+        # Transfer time provenance only for the observation that survived the merge.
+        c.execute("""INSERT OR REPLACE INTO observation_clock(product,source,observed,basis)
+            SELECT ?,a.source,a.observed,a.basis FROM observation_clock a
+            JOIN observations o ON o.product=? AND o.source=a.source AND o.observed=a.observed
+            WHERE a.product=? AND o.status IN ('in','out')""",(target,target,origin))
+        c.execute('DELETE FROM observation_clock WHERE product=?',(origin,))
 
     def identity(self, c, source, row, upstream):
         # An explicit binding is a user-reviewed mapping, never a fuzzy name match.
@@ -739,7 +737,7 @@ class Engine:
                 attempted=excluded.attempted,observed=excluded.observed
                 WHERE excluded.attempted>=product_checks.attempted""",(key,source,reason,now,observed))
 
-    def ingest(self, c, source, row, upstream, state, observed, now, ttl=None, notify=True, record_quote=False, snapshot_cutoff=None, check_reason=None):
+    def ingest(self, c, source, row, upstream, state, observed, now, ttl=None, notify=True, record_quote=False, snapshot_cutoff=None, check_reason=None, time_basis=None):
         row = catalog_quality.normalize(row)
         if source in ('catalog','official','vmrack','detail','buhuole','cubecloud','ovh','stockping','kunai','ppflight','akile') and (row.get('specs') or row.get('traffic')):
             from catalog_display import product_specs
@@ -750,7 +748,7 @@ class Engine:
                 if v not in (None,'',False):typed.setdefault('port_mbps' if k=='bandwidth_mbps' else k,v)
             if typed:row['spec_structured']=typed
         if row.get('merchant') in RETIRED or catalog_quality.non_vps(row):return False
-        for k in ('stock_verified','classification_reason','archived_at','archive_reason','archive_evidence','status','observed','last_observed','last_checked','inventory_reason','inventory_source','inventory_source_label','inventory_state','availability_policy','availability_reason','availability_reference','availability_expires_at','last_known_stock','stock_fallbacks','sources','subscribe_url','quote','quotes','price_filter','reference_price_filter'):
+        for k in ('stock_checked_at','stock_received_at','stock_changed_at','stock_time_basis','last_processed_at','price_checked_at','stock_verified','classification_reason','archived_at','archive_reason','archive_evidence','status','observed','last_observed','last_checked','inventory_reason','inventory_source','inventory_source_label','inventory_state','availability_policy','availability_reason','availability_reference','availability_expires_at','last_known_stock','stock_fallbacks','sources','subscribe_url','quote','quotes','price_filter','reference_price_filter'):
             row.pop(k,None)
         ttl = self.ttl if ttl is None else ttl
         key = self.identity(c, source, row, upstream)
@@ -839,6 +837,9 @@ class Engine:
         c.execute('DELETE FROM pending WHERE product=? AND source=?', (key, source))
         self.check_product(c,key,source,'ok' if state in ('in','out') else 'sales_unavailable',now,observed)
         c.execute('INSERT OR REPLACE INTO observations VALUES(?,?,?,?,?,?)', (key, source, state, observed, now, ttl))
+        if state in ('in','out'):
+            basis=time_basis or ('direct_check' if source in ('official','detail','whmcs','gap','akile','cubecloud','ovh','vmrack') else 'source_snapshot' if source in ('ppflight','spacevps','buhuole') else 'legacy_unspecified')
+            c.execute('INSERT OR REPLACE INTO observation_clock VALUES(?,?,?,?)',(key,source,observed,basis))
         archived=c.execute('SELECT archived_at FROM product_lifecycle WHERE product=?',(key,)).fetchone()
         # An explicit current positive observation, or an exact official
         # listing with explicit stock, reopens an archived product. Merely
@@ -858,12 +859,12 @@ class Engine:
             last_alert = c.execute("SELECT MAX(ts) FROM events WHERE product=? AND kind='restock' AND id<>?", (key, eid)).fetchone()[0]
             if last_alert is not None and observed-last_alert < self.cooldown:
                 return True
-            msg=self.alert_message(c,payload,now,source)
+            msg=self.alert_message(c,payload,now,source,observed)
             for chat in features.eligible_chats(c,payload,now,source):
                 c.execute('INSERT OR IGNORE INTO outbox(event,chat,message,url,queued_at_ms) VALUES(?,?,?,?,?)', (eid,chat,msg,payload.get('url',''),int(time.time()*1000)))
         return True
 
-    def alert_message(self,c,payload,now,source):
+    def alert_message(self,c,payload,now,source,observed=None):
         payload=catalog_quality.normalize(payload)
         quote=features.alert_quote(c,payload['id'],now,source)
         import catalog_display
@@ -878,7 +879,7 @@ class Engine:
         elif s['traffic_gb'] is not None:specs.append(gb(s['traffic_gb'])+' 流量')
         if s['bandwidth_mbps'] is not None:specs.append(amount(s['bandwidth_mbps']/1000)+' Gbps' if s['bandwidth_mbps']>=1000 else amount(s['bandwidth_mbps'])+' Mbps')
         price_line=quote['price'] if quote else ('参考价：'+payload['price']) if payload.get('price') else ''
-        return '\n'.join(x for x in ['🟢 补货提醒',REGISTRY.get(payload['merchant'],{}).get('name',payload['merchant'])+' · '+d['name'],d['location'],' · '.join(d['route_labels']),' / '.join(specs),price_line] if x)
+        return '\n'.join(x for x in ['🟢 补货提醒',REGISTRY.get(payload['merchant'],{}).get('name',payload['merchant'])+' · '+d['name'],d['location'],' · '.join(d['route_labels']),' / '.join(specs),price_line,('库存变化发现：'+rt.absolute(observed)+' UTC+8') if observed else ''] if x)
 
     def invalidate_merchant(self, source, merchant):
         with self.core.db(write=True) as c:
@@ -900,6 +901,8 @@ class Engine:
                 if o['product'] in keys:observations[o['product']].append(o)
             remembered={r['product']:r for r in c.execute('SELECT * FROM last_confirmed_stock') if r['product'] in keys}
             lifecycle={r['product']:r for r in c.execute('SELECT * FROM product_lifecycle') if r['product'] in keys}
+            clocks={(r['product'],r['source'],r['observed']):r['basis'] for r in c.execute('SELECT * FROM observation_clock') if r['product'] in keys}
+            changed={r['product']:r['changed'] for r in c.execute("SELECT product,MAX(ts) changed FROM events WHERE kind IN ('restock','soldout') AND ts<=? GROUP BY product",(now+rt.FUTURE_TOLERANCE_S,)) if r['product'] in keys}
         result=[]
         for r in rows:
             p=catalog_quality.normalize(json.loads(r['payload']));p['id']=r['id']; obs=observations[r['id']]
@@ -914,7 +917,7 @@ class Engine:
             if saved and 0<saved['observed']<=now+5:past.append(saved)
             last_known=w if w and w['status'] in ('in','out') else max(past,key=lambda o:(o['observed'],PRIORITY.get(o['source'],0)),default=None)
             stock_reference=dict(status=last_known['status'],observed=last_known['observed'],source=last_known['source']) if last_known else None
-            fallbacks=[dict(status=o['status'],observed=o['observed'],source=o['source'],source_label=LABELS.get(o['source'],o['source']),expires_at=o['observed']+o['ttl']+1) for o in valid[1:] if o['status'] in ('in','out')] if w else []
+            fallbacks=[dict(status=o['status'],observed=o['observed'],source=o['source'],source_label=LABELS.get(o['source'],o['source']),expires_at=rt.expiry(o['observed'],o['ttl']),received_at=o['received'],time_basis=clocks.get((r['id'],o['source'],o['observed']),'legacy_unspecified')) for o in valid[1:] if o['status'] in ('in','out')] if w else []
             last_observed=max((o['observed'] for o in obs),default=0)
             last_attempt=max((c['attempted'] for c in checks[r['id']]),default=0)
             last_checked=max(last_attempt,latest['received'] if latest else 0)
@@ -929,34 +932,52 @@ class Engine:
                      archive_reason=archived['reason'] if archived else '',
                      archive_evidence=archived['evidence'] if archived else '',
                      observed=w['observed'] if verified else 0,
+                     stock_checked_at=w['observed'] if verified else None,
+                     stock_received_at=w['received'] if verified else None,
+                     stock_changed_at=changed.get(r['id']),
+                     stock_time_basis=clocks.get((r['id'],w['source'],w['observed']),'legacy_unspecified') if verified else None,
+                     last_processed_at=last_checked or None,
                      last_observed=last_observed,last_checked=last_checked,
-                     stock_expires_at=w['observed']+w['ttl']+1 if verified else 0,
+                     stock_expires_at=rt.expiry(w['observed'],w['ttl']) if verified else 0,
                      last_known_stock=stock_reference,stock_fallbacks=fallbacks,
                      inventory_source=w['source'] if verified else '', inventory_source_label=LABELS.get(w['source'],w['source']) if verified else '',
                      inventory_state=inventory_state,inventory_reason={'fresh':'verified','unavailable':'source_unavailable','check_failed':'no_valid_signal','stale':'expired','unverified':'catalog_only'}[inventory_state],
-                     sources=[{'source':o['source'],'status':o['status'],'observed':o['observed'],'expires_at':o['observed']+o['ttl']+1,'fresh':o['status'] in ('in','out') and fresh(o['observed'],now,o['ttl'])} for o in obs])
+                     sources=[{'source':o['source'],'status':o['status'],'observed':o['observed'],'expires_at':rt.expiry(o['observed'],o['ttl']),'received_at':o['received'],'time_basis':clocks.get((r['id'],o['source'],o['observed']),'legacy_unspecified') if o['status'] in ('in','out') else None,'fresh':o['status'] in ('in','out') and fresh(o['observed'],now,o['ttl'])} for o in obs])
             result.append(p)
         with self.core.db() as c:features.attach_quotes(c,result,now)
         return result
 
-    def status(self, rows=None):
-        now=int(time.time())
+    def status(self, rows=None, now=None):
+        now=rt.now_s() if now is None else now
+        schedules=self.scheduler.records()
         with self.core.db() as c:
             health=[dict(r) for r in c.execute('SELECT * FROM source_health ORDER BY name') if r['name'].rsplit('.',1)[-1] not in RETIRED and r['name'].split('.')[0] not in RETIRED]
             for h in health:
-                if h['status']=='ok' and '.merchant.' in h['name'] and now-h['updated']>max(self.ttl,env_int('BUHUOLE_INTERVAL',600,300)*3 if h['name'].startswith('buhuole.') else env_int('SPACEVPS_INTERVAL',300,120)*3 if h['name'].startswith('spacevps.') else 1200 if h['name'].startswith('gap.') else env_int('KUNAI_INTERVAL',60,30)*3):
-                    h['status']='stale'
-                if h['status']=='ok' and h['name'].endswith(('.stream','.events')) and now-h['updated']>180:
-                    h['status']='stale'
-                if h['status']=='ok' and (h['name'].endswith('.snapshot') or h['name'].startswith(('official.','details.','custom-'))) and h['last_success'] and now-h['last_success']>max(self.ttl,env_int('DISCOVERY_INTERVAL',300,180)*3 if h['name'].startswith('official.') else env_int('DETAIL_INTERVAL',180,120)*3 if h['name'].startswith('details.') else 3600 if h['name'].startswith('custom-') else env_int('OVH_INTERVAL',300,120)*3 if h['name'].startswith('ovh.') else env_int('WHMCS_INTERVAL',180,60)*3 if h['name'].startswith('whmcs.') else env_int('VMRACK_INTERVAL',120,60)*2 if h['name'].startswith('vmrack.') else env_int('KUNAI_INTERVAL',60,30)*3 if h['name'].startswith('kunai.') else env_int('BUHUOLE_INTERVAL',600,300)*3 if h['name'].startswith('buhuole.') else env_int('SPACEVPS_INTERVAL',300,120)*3 if h['name'].startswith('spacevps.') else env_int('AKILE_INTERVAL',60,30)*3 if h['name'].startswith('akile.') else env_int('CUBECLOUD_INTERVAL',180,120)*3 if h['name'].startswith('cubecloud.') else self.ttl):
-                    h['status']='stale'
+                name=h['name'];prefix=name.split('.')[0]
+                schedule=schedules.get(name)
+                if not schedule and '.merchant.' in name:
+                    schedule=schedules.get(prefix+'.snapshot')
+                interval=(schedule or {}).get('interval_s') or rt.source_interval(name,self.core.INTERVAL)
+                mode=(schedule or {}).get('mode') or ('stream' if name.endswith('.stream') else 'long_poll' if name.endswith('.events') else 'poll')
+                budget=rt.STREAM_HEALTH_TTL_S if mode in ('stream','long_poll') else max(self.ttl,interval*3)
+                if h['status']=='ok' and h['updated'] and now-h['updated']>budget:h['status']='stale'
+                h['reported_at']=h['updated'] or None
+                h['last_success_at']=h['last_success'] or None
+                h['interval_s']=interval if mode=='poll' else None
+                h['mode']=mode
+                h['schedule']=schedule
+                # Shared merchant snapshot timing is explicitly attributed.
+                h['schedule_scope']='worker' if name in schedules else 'parent' if schedule else None
+                if mode in ('stream','long_poll'):
+                    h['last_transport_ok_at']=h['last_success'] or None
+                    h['last_success_at']=None
             counts={r['source']:r['n'] for r in c.execute("SELECT source,COUNT(*) n FROM observations WHERE observed+ttl>=? AND observed<=? AND status IN ('in','out') AND product NOT IN (SELECT product FROM product_lifecycle) GROUP BY source",(now,now+5))}
             mapping_count=c.execute('SELECT COUNT(*) FROM source_ids').fetchone()[0]
         rows=self.products(now) if rows is None else rows
         return {'sources':health,'coverage':counts,'total':len(rows),'fresh':sum(bool(r.get('stock_verified')) for r in rows),
                 'classification':{k:sum(r['status']==k for r in rows) for k in ('in','out','archived')},
                 'inventory_states':{s:sum(r.get('inventory_state')==s for r in rows) for s in ('fresh','unavailable','check_failed','stale','unverified')},
-                'mapping_count':mapping_count, 'last_success':max((h['last_success'] for h in health),default=0),
+                'mapping_count':mapping_count, 'last_success':max((h['last_success_at'] or 0 for h in health),default=0), 'as_of':now,
                 'sync_status':'OK: 有有效观测' if any(r.get('stock_verified') for r in rows) else '尚无有效实时库存'}
 
     def clear_redundant_direct_stock(self):
@@ -1046,18 +1067,25 @@ class Adapter:
     def __init__(self, engine, name, interval):
         self.e=engine;self.name=name;self.interval=interval
 
+    def begin_cycle(self,name=None,mode='poll'):
+        return self.e.scheduler.begin(name or self.name+'.snapshot',self.interval,mode)
+
+    def finish_cycle(self,result,delay=None,name=None,minimum=1):
+        return self.e.scheduler.wait(self.e.stop,name or self.name+'.snapshot',result,self.interval,delay,minimum)
+
     def loop(self):
         delay=self.interval
         while not self.e.stop.is_set():
+            self.begin_cycle()
             try:
                 detail=self.snapshot()
                 self.e.health(self.name+'.snapshot','ok',detail)
-                delay=self.interval
+                delay=self.interval;result='ok'
             except Exception as ex:
                 self.e.health(self.name+'.snapshot','error',fetch_error_detail(ex))
                 locked=isinstance(ex,sqlite3.OperationalError) and ('locked' in str(ex).lower() or 'busy' in str(ex).lower())
-                delay=3 if locked else max(self.interval,min(delay*2,120 if isinstance(self,(Aggregate,PPFlight)) else 900),getattr(ex,'retry',0))
-            self.e.stop.wait(delay)
+                delay=3 if locked else max(self.interval,min(delay*2,120 if isinstance(self,(Aggregate,PPFlight)) else 900),getattr(ex,'retry',0));result='error'
+            self.finish_cycle(result,delay if result=='error' else None)
 
 
 class Aggregate(Adapter):
@@ -1138,6 +1166,12 @@ class Aggregate(Adapter):
             poll=self.merchant_poll.get(merchant)
         return max(self.ttl, min(900, int(poll*3))) if poll else self.ttl
 
+    @staticmethod
+    def time_basis(r,event=False):
+        if event and stamp(r,'ts','timestamp','created_at','createdAt','occurred_at','occurredAt','event_time','time'):return 'upstream_event'
+        if stamp(r,'observed_at','observedAt','checked_at','checkedAt','last_checked_at','lastCheckedAt','last_checked','lastChecked','last_success','lastSuccess','stock_updated_at','stockUpdatedAt','stock_checked_at','stockCheckedAt','last_seen_at','lastSeenAt'):return 'product_observation'
+        return 'merchant_observation'
+
     def observation_check(self, r, item, now, event=False):
         merchant=item['merchant'];ttl=self.merchant_ttl(merchant)
         with self.lock:
@@ -1209,7 +1243,7 @@ class Aggregate(Adapter):
                     key=self.e.identity(c,self.name,item,upstream)
                     if state=='unknown' or not features.price_fields(item.get('price')):
                         c.execute('DELETE FROM quotes WHERE product=? AND source=? AND last_seen<=?',(key,self.name,min(ts,requested) if ts is not None else requested))
-                    self.e.ingest(c,self.name,item,upstream,state,ts,now,ttl=ttl,record_quote=(state!='unknown'),snapshot_cutoff=requested,check_reason=reason)
+                    self.e.ingest(c,self.name,item,upstream,state,ts,now,ttl=ttl,record_quote=(state!='unknown'),snapshot_cutoff=requested,check_reason=reason,time_basis=self.time_basis(r))
                     c.execute('RELEASE aggregate_item')
                 except ValueError:
                     c.execute('ROLLBACK TO aggregate_item');c.execute('RELEASE aggregate_item')
@@ -1290,7 +1324,7 @@ class Aggregate(Adapter):
         digest=hashlib.sha256(f'{upstream}|{state}|{ts}'.encode()).hexdigest()
         if c.execute('INSERT OR IGNORE INTO seen_events VALUES(?,?,?)',(self.name,digest,now)).rowcount==0:
             return True
-        self.e.ingest(c,self.name,item,upstream,state,ts,now,ttl=ttl,notify=notify,record_quote=event_has_quote)
+        self.e.ingest(c,self.name,item,upstream,state,ts,now,ttl=ttl,notify=notify,record_quote=event_has_quote,time_basis=self.time_basis(event,True))
         return True
 
     def safe_event_record(self,c,event,now,notify,sse_id=None,event_name=None):
@@ -1408,14 +1442,15 @@ class Aggregate(Adapter):
             if self._is_standby():
                 self.e.health(self.name+'.stream','standby','主源事件通道及备用商品覆盖正常；保留备用快照')
                 self.e.stop.wait(15);continue
+            self.begin_cycle(self.name+'.stream','stream')
             try:
                 self.stream()
-                delay=3
+                result='standby';delay=3
                 self.e.health(self.name+'.stream','standby','事件流断开，正在重连')
             except Exception as ex:
                 self.e.health(self.name+'.stream','error',f'{type(ex).__name__}: {ex}')
-                delay=max(min(delay*2,120),getattr(ex,'retry',0))
-            self.e.stop.wait(delay)
+                delay=max(min(delay*2,120),getattr(ex,'retry',0));result='error'
+            self.finish_cycle(result,delay,self.name+'.stream')
 
     def event_loop(self):
         while not self.ready.wait(1):
@@ -1429,15 +1464,16 @@ class Aggregate(Adapter):
             if self._is_standby():
                 self.e.health(self.name+'.events','standby','主源事件通道及备用商品覆盖正常；保留备用快照')
                 self.e.stop.wait(15);continue
+            self.begin_cycle(self.name+'.events','long_poll')
             try:
                 n,h,initial=self.poll_events(0 if self.e.get_cursor(self.name+'.bootstrapped')!='1' else 30)
                 self.e.health(self.name+'.events','standby' if initial or (n and not h) else 'ok',f'事件补偿：识别 {h}/{n}'+('；初始化历史游标' if initial else ''))
                 delay=3
                 # Don't hammer an endpoint that returns an empty response immediately.
-                self.e.stop.wait(1 if n else 3)
+                self.finish_cycle('ok',1 if n else 3,self.name+'.events')
             except Exception as ex:
                 self.e.health(self.name+'.events','error',f'{type(ex).__name__}: {ex}')
-                delay=max(min(delay*2,120),getattr(ex,'retry',0));self.e.stop.wait(delay)
+                delay=max(min(delay*2,120),getattr(ex,'retry',0));self.finish_cycle('error',delay,self.name+'.events')
 
 
 def sse_frames(stream):
@@ -1612,7 +1648,7 @@ class WHMCS(Adapter):
         reports={};lock=threading.Lock()
         def work(m):
             while not self.e.stop.is_set():
-                started=time.monotonic()
+                job='whmcs.merchant.'+m;started=self.begin_cycle(job)
                 try:
                     detail=self.snapshot(m);status='ok'
                 except Exception as ex:
@@ -1620,7 +1656,7 @@ class WHMCS(Adapter):
                 with lock:reports[m]=(status,detail)
                 delay=self.gap if self.backlog.get(m) else min(20,self.interval)
                 current=time.monotonic()
-                self.e.stop.wait(max(self.gap,delay-(current-started),self.next_due.get(m,0)-current))
+                self.finish_cycle(status,max(self.gap,delay-(current-started),self.next_due.get(m,0)-current),job)
         for m in merchants:
             threading.Thread(target=work,args=(m,),name='whmcs-'+m,daemon=True).start()
         while not self.e.stop.is_set():
