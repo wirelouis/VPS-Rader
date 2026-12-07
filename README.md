@@ -4,11 +4,11 @@
 
 当前为 **P6–P11 开发预览版（尚未正式发行）**。目标商家 58 家，预置档案 88 条。档案数量、上游宣称覆盖与实际实时库存覆盖分别统计。
 
-真实 GitHub 验收已确认 StockPing、KunAI、PPFlight、OVH 核心接口，以及 CloudCone、DigitalVirt、MatrixIDC 部分商品库存；一次完整运行曾达到 43/58 家、2,153 条有效库存记录，58 家目标仍未通过。VMRack 匿名套餐搜索返回登录要求，不能将公开机房资源池库存视为特价套餐库存，实验适配器仍关闭。实时事件流实际补货帧、真实 Telegram 投递与 72 小时长稳测试仍待验证。详见 Actions 和本轮回归报告。
+真实 GitHub 验收已确认 StockPing、KunAI、PPFlight、OVH 核心接口，以及 CloudCone、DigitalVirt、MatrixIDC 部分商品库存；上一版完整运行达到 45/58 家、2,155 条有效库存记录（7 家具备直连库存），58 家目标仍未通过。VMRack 匿名套餐搜索返回登录要求，不能将公开机房资源池库存视为特价套餐库存，实验适配器仍关闭。实时事件流实际补货帧、真实 Telegram 投递与 72 小时长稳测试仍待验证。详见 Actions 和本轮回归报告。
 
 ## GitHub 联网验收
 
-普通推送运行 Docker Compose、回归、浏览器检查、4 个已验证核心源、3 个已验证官方适配器和已观察的 43 家实时基线；`workflow_dispatch` 手动运行来源/商家诊断时执行完整实验矩阵，手动运行 `Live inventory acceptance` 时仍必须同时达到 58 家快速库存覆盖。低频快照不计入该门槛。诊断失败保持失败，不将未实现的实验接口混入正常构建。独立商家门槛为至少一条有效直连库存观测。Actions 中下载各来源的 JSON 报告及容器日志。`python tools/check-sources.py stockping --events --http-evidence --report verification/stockping.json` 可生成公开响应字段形状和错误分类，避免提交原始响应或凭据。
+普通推送运行 Docker Compose、回归、浏览器检查、5 个核心源（含新增 Akile）、4 个官方适配器（含 HostDare）及 45 家具名实时基线；新增 60 秒真实网络采样，不能替代 72 小时验收；`workflow_dispatch` 手动运行来源/商家诊断时执行完整实验矩阵，手动运行 `Live inventory acceptance` 时仍必须同时达到 58 家快速库存覆盖。低频快照不计入该门槛。诊断失败保持失败，不将未实现的实验接口混入正常构建。独立商家门槛为至少一条有效直连库存观测。Actions 中下载各来源的 JSON 报告及容器日志。`python tools/check-sources.py stockping --events --http-evidence --report verification/stockping.json` 可生成公开响应字段形状和错误分类，避免提交原始响应或凭据。
 
 ## 快速启动 / 原项目升级
 
@@ -29,9 +29,9 @@ docker compose logs -f radar
 ## P2：商家发现、档案与库存覆盖
 
 - `data/merchants.json` 是完整目标商家表；`data/sources.json` 是外部参考目录，后者不自动导入未授权的第三方批量数据。
-- 新增 9 家 WHMCS 类官方目录发现（RackNerd、PQS、BuyVM、SpartanHost、HostDare、RFCHOST、CubeCloud、DediOne、LisaHost），只从公开页面提取明确 PID 和对应商品卡片的明确库存信号。当前规则是实验性通用规则，页面无有效标识或只显示购买按钮时返回未知。
+- 新增 9 家 WHMCS 类官方目录发现（RackNerd、PQS、BuyVM、SpartanHost、HostDare、RFCHOST、CubeCloud、DediOne、LisaHost），只从公开页面提取明确 PID 和对应商品卡片的明确库存信号。当前为通用规则，HostDare 11 个公开目录页已独立验证 71 条明确库存观测；页面无有效标识或只显示购买按钮时返回未知。
 - OVH 使用官方公开目录和 datacenter API，按法国站型号、机房、Linux/Windows、存储变体分别建档。MatrixIDC 使用官方公开对比表的明确库存列。两者均已通过此前真实联网诊断。
-- CloudCone、SHLII 启动具体商品详情检查；CloudCone 仅识别明确库存数量或售罄，SHLII 仅识别已知商品地址的明确售罄，不能单凭购买按钮判定恢复有货。DigitalVirt 新增官方 PID 与商品详情地址映射，收录 4 条档案；Akile、EVOXT、Nosla、LightLayer 仍以官方目录发现为主；仍需提供实际公开接口/HTML 样本才能形成完整独立库存监控。EVOXT 的认证 API 未接入。
+- CloudCone、SHLII 启动具体商品详情检查；CloudCone 仅识别明确库存数量或售罄，SHLII 仅识别已知商品地址的明确售罄，不能单凭购买按钮判定恢复有货。DigitalVirt 新增官方 PID 与商品详情地址映射，收录 4 条档案；Akile 已新增独立的官方 JSON 商店适配；EVOXT、Nosla、LightLayer 仍以官方目录发现为主；仍需提供实际公开接口/HTML 样本才能形成完整独立库存监控。EVOXT 的认证 API 未接入。
 - VMRack 的实验性定价表解析器仍默认关闭（`VMRACK_ENABLED=0`），待真实响应验证后开启。旧版已知 PID WHMCS 购物车探测也仍默认关闭，避免与目录扫描重复请求。
 - 发现服务默认启用，单商家默认 300 秒一轮、每请求至少间隔 10 秒、每轮最多 12 页，全局并发 4；库存缺失和 HTTP 失败不自动变成缺货。`DISCOVERY_ENABLED=0` 可关闭新官方目录发现；`data/monitor.json` 中 `disabled_merchants` 可以停止对应目录、详情及自定义 JSON 工作者。OVH 等其他主适配器各自使用环境变量开关。修改配置后需重启。
 - `custom_json` 默认空列表。新增商家公开 JSON 适配可配置 `id`、`merchant`、`url`、`rows_path`、`id_field`、`name_field`、`state_field`、`states` 和 `timestamp_field`，或经核实后设置 `direct_freshness: true`。默认只接受显式映射的状态，须使用已登记 HTTPS 主机，不能猜测接口字段；不需要登录凭据。绑定使用来源前缀和稳定上游标识。不要填写未验证的接口或将未经授权的数据源加入自动监控。
@@ -49,6 +49,7 @@ docker compose logs -f radar
 
 | 数据源 | 默认 | 实现 | 实际联调状态 |
 | --- | --- | --- | --- |
+| Akile | 开启 | 官方公开商店 API，地区/节点/套餐独立标识，明确库存数量及预售标志 | 已针对真实合同修复；空节点不推断库存 |
 | PPFlight | 开启 | 官方公共库存 API，严格 schema、PID、UTC 时间、销售开关、ETag、304、429/503 退避 | 已通过真实联网快照诊断 |
 | StockPing | 开启 | 商家健康与商品快照，SSE、事件长轮询、持久化游标、补偿、去重 | 快照及 SSE 握手通过；实际补货帧仍待验收 |
 | KunAI | 开启 | 备用快照；主源快照异常时尝试备用事件流 | 快照及握手通过；与 StockPing 共用商品 ID，不能独立交叉验证 |
@@ -62,7 +63,7 @@ docker compose logs -f radar
 ### 状态策略
 
 - 每个商品/来源分别保存库存状态、上游观测时间、本地接收时间、TTL、来源 ID；网络异常不等同缺货，过期状态不再显示实时库存。
-- PPFlight、OVH、VMRack 的有效官方观测优先；新官方目录 / 详情与已配置 JSON 其次；StockPing、KunAI、旧 WHMCS 作为后续来源。PPFlight 明确的暂不可用或暂停销售状态不会被较低优先级的「有货」覆盖。
+- Akile、PPFlight、OVH、VMRack 的有效官方观测优先；新官方目录 / 详情与已配置 JSON 其次；StockPing、KunAI、旧 WHMCS 作为后续来源。PPFlight 明确的暂不可用或暂停销售状态不会被较低优先级的「有货」覆盖。
 - 首次观测、过期恢复、主备切换不生成补货。只在同一当前有效来源发生已确认的缺货→有货变化时通知。这是为减少误报而选择的保守策略，可能漏掉恰好发生在故障或切换期间的短暂补货。
 - StockPing/KunAI 需要可信上游观测时间及商家健康证据，不能将本地 HTTP 接收时间当作上游采集时间。字段不匹配时可保留可识别商品档案，但不发送通知；检测到分页或 ID 冲突时拒绝将不完整目录当成完整快照。
 - SSE 和长轮询事件按来源持久化；初次启动从历史游标追赶但不回放历史补货；已有游标断线恢复时只接受仍在 TTL 内的事件。SSE 在有效快照后独立连接，不阻塞于历史游标追赶；长轮询同时负责补偿和游标恢复。长轮询与 SSE 使用语义去重。未验证字段的事件不会触发通知。
@@ -87,7 +88,7 @@ docker compose logs -f radar
 
 ### 环境配置
 
-参考 `.env.example`。StockPing/KunAI/PPFlight 可独立禁用；`SSE_ENABLED=0` 使用长轮询。`POLL_INTERVAL` 默认 30 秒，`KUNAI_INTERVAL` 60 秒，`OBSERVATION_TTL` 默认 120 秒（每个来源的有效期同时考虑其自身轮询间隔）。PPFlight 不低于官方建议 30 秒。WHMCS 和 VMRack 均需在真实样本验证、确认允许轮询后才设置 `WHMCS_ENABLED=1` / `VMRACK_ENABLED=1`；WHMCS 仅 GET 已知官方商品配置页，不扫描 PID、登录、提交订单或绕过验证码。独立官网请求共享商家级限流，遇到限流遵守 Retry-After。可在配置中缩小商家范围。
+参考 `.env.example`。StockPing/KunAI/PPFlight/Akile 可独立禁用；Akile 使用 `AKILE_ENABLED=1`、`AKILE_INTERVAL=60`（最少 30 秒）；`SSE_ENABLED=0` 使用长轮询。`POLL_INTERVAL` 默认 30 秒，`KUNAI_INTERVAL` 60 秒，`OBSERVATION_TTL` 默认 120 秒（每个来源的有效期同时考虑其自身轮询间隔）。PPFlight 不低于官方建议 30 秒。WHMCS 和 VMRack 均需在真实样本验证、确认允许轮询后才设置 `WHMCS_ENABLED=1` / `VMRACK_ENABLED=1`；WHMCS 仅 GET 已知官方商品配置页，不扫描 PID、登录、提交订单或绕过验证码。独立官网请求共享商家级限流，遇到限流遵守 Retry-After。可在配置中缩小商家范围。
 
 ## 自检与联调
 
@@ -115,7 +116,7 @@ docker compose cp radar:/state/radar-preupgrade.db ./radar-preupgrade.db
 chmod 600 ./radar-preupgrade.db
 ```
 
-备份文件含订阅用户 ID 和运行状态，需私密保存，绝不上传公开仓库。脚本拒绝覆盖已有文件。恢复时须先停止服务，备份现存数据库，并在同一卷中用已核验的备份替换数据库，清理旧 WAL/SHM 后再启动；不要直接覆盖运行中的数据库。恢复演练、镜像发布和生产环境验收仍待完成。
+备份文件含订阅用户 ID 和运行状态，需私密保存，绝不上传公开仓库。脚本拒绝覆盖已有文件。恢复时须先停止服务，备份现存数据库，并在同一卷中用已核验的备份替换数据库，清理旧 WAL/SHM 后再启动；不要直接覆盖运行中的数据库。真实生产恢复演练和生产环境验收仍待完成。
 
 ### 长时间验收与预览镜像
 
@@ -127,8 +128,31 @@ python tools/soak.py --hours 72 --minimum-merchants 58 --fraction 0.99 --report 
 
 这是库存覆盖的 72 小时验收工具，不代表已完成 72 小时运行，也不验证 Telegram 实际发送。GitHub Actions 的 `Build and publish preview image` 在 main 的推送构建及回归通过后自动构建 AMD64/ARM64 预览镜像，也支持手动触发。使用完整提交哈希的 GHCR 标签，不创建 `latest` 或正式发行标签。镜像是否可拉取以实际工作流及包访问权限为准。Compose 默认继续从源码构建，并限制权限、根文件系统写入及日志大小。
 
+### 直接部署已验证的预览镜像
+
+如果使用镜像而非本机编译，保留项目目录、`.env`、`data/monitor.json` 和原卷。以下为已成功构建并推送的不可变预览标签示例；升级时在 Actions 中确认目标提交的镜像发布成功后替换标签。若 GHCR 包需要权限，请自行配置只读登录凭据。
+
+```sh
+export RADAR_IMAGE=ghcr.io/wirelouis/vps-rader:preview-b637e6ed98533ccc0f88ff300a2fdc854ca8aca0
+docker compose -f compose.yaml -f compose.image.yaml pull radar
+docker compose -f compose.yaml -f compose.image.yaml up -d --no-build
+```
+
+### 真实 Telegram 投递验收
+
+在已配置 Bot Token 的部署机器运行。只检查 `getMe` 时不发送消息。要验证真实投递，先在 Bot 私聊发送 `/start`，然后将下方变量替换为自己的已允许私聊 ID。显式测试使用临时 SQLite 库创建一条模拟补货，经真实 outbox 发送醒目标为测试的消息，不修改生产订阅或真实库存；API 确认送达不代表用户已阅读。不要将凭据或聊天 ID 上传到 GitHub。
+
+```sh
+docker compose exec -T radar python tools/verify-telegram.py
+# Explicitly send one synthetic test notification:
+docker compose exec -T radar python tools/verify-telegram.py --send-test --chat-id "$RADAR_TEST_CHAT_ID"
+```
+
+真实凭据、私聊接收及 72 小时实际运行需要部署环境；本仓库测试使用隔离模拟传输，不声称真实 Telegram 已验证。长稳工具支持 `--require-merchant-ids akile,hostdare`，同时检查指定商家和数量。`/api/summary` 不返回商品列表，供持续监测使用。
+
 ## 参考与边界
 
+- Akile 官方 API：<https://api.akile.io/swagger/ui/index.html>；商店：<https://akile.ai/zh-cn/shop/server>（已核对价格为人民币分、周期 1/12；当前每个套餐保留一个可过滤报价，月付优先、年付次之，其他周期不猜测）。
 - PPFlight 官方 FAQ：<https://www.ppflight.com/faq-page.html>
 - StockPing API 发布帖：<https://www.nodeseek.com/post-1088748-1>
 - KunAI API 说明：<https://ai.ikunl.net/v1>

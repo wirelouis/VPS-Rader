@@ -19,12 +19,15 @@ jobs:
         run: |
           sed -E 's/^([A-Z_]+_ENABLED)=.*/\1=0/' .env.example > .env
           docker compose config --quiet
+          RADAR_IMAGE=ghcr.io/wirelouis/vps-rader:preview-b637e6ed98533ccc0f88ff300a2fdc854ca8aca0 docker compose -f compose.yaml -f compose.image.yaml config --quiet
           docker compose up -d --build --wait --wait-timeout 90
           docker compose exec -T radar python -c "import os; assert os.getuid() != 0"
           curl -fsS http://127.0.0.1:8080/healthz
           test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/readyz)" = 503
           curl -fsS http://127.0.0.1:8080/api/dashboard > /tmp/dashboard.json
           python -c "import json; x=json.load(open('/tmp/dashboard.json')); assert len(x['products'])==88 and x['coverage']['target_merchants']==58 and x['health']['fresh']==0"
+          curl -fsS http://127.0.0.1:8080/api/summary > /tmp/summary.json
+          python -c "import json; x=json.load(open('/tmp/summary.json')); assert 'products' not in x and x['coverage']['target_merchants']==58"
           docker compose restart radar
           for n in $(seq 1 20); do curl -fsS http://127.0.0.1:8080/healthz && break; sleep 1; done
           curl -fsS http://127.0.0.1:8080/api/dashboard > /tmp/dashboard-restart.json

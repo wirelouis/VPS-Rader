@@ -9,3 +9,8 @@ class SoakTests(unittest.TestCase):
         rows[3]['merchants']=57
         self.assertFalse(soak.summarize(rows,100,100,10,58,.99)['passed'])
         self.assertFalse(soak.summarize(rows[:2]+rows[7:],100,100,10,58,.5)['passed'])
+    def test_named_merchant_gap(self):
+        rows=[{'elapsed':i,'ok':True,'merchants':58,'missing_required':[]} for i in range(0,100,10)]
+        self.assertTrue(soak.summarize(rows,100,100,10,58,.99)['passed'])
+        rows[3]['missing_required']=['akile']
+        self.assertFalse(soak.summarize(rows,100,100,10,58,.99)['passed'])

@@ -1,5 +1,7 @@
 """Akile public VPS catalogue. Stock comes from documented per-plan stock, not a buy button."""
 import json,time
+from decimal import Decimal
+from features import price_fields
 from inventory import Adapter,env_int
 from discovery import direct_time,digest
 
@@ -17,6 +19,30 @@ def text(value,limit=200):
     return ' '.join(value.split())[:limit] if isinstance(value,str) else ''
 
 
+def quote(plan):
+    # Verified against the public shop: integer CNY cents, cycle 1/month and 12/year.
+    # One source quote per plan: prefer monthly, then annual; ambiguous values are not used.
+    rates=plan.get('price_datas');amounts={1:set(),12:set()}
+    if not isinstance(rates,list):return ''
+    for rate in rates:
+        if not isinstance(rate,dict):continue
+        cycle=rate.get('cycle');price=rate.get('price')
+        if type(cycle) is int and cycle in amounts and type(price) is int and 0<price<=1000000000:
+            amounts[cycle].add(price)
+    for cycle,label in ((1,'month'),(12,'year')):
+        if len(amounts[cycle])==1:return f'CNY {Decimal(next(iter(amounts[cycle])))/100:.2f} {label}'
+    return ''
+
+
+def specs_and_traffic(plan):
+    parts=[]
+    for field,unit in (('cpu','vCPU'),('memory','MB RAM'),('disk','GB disk'),('bandwidth','Mbps')):
+        v=plan.get(field)
+        if type(v) is int and v>0:parts.append(f'{v} {unit}')
+    flow=plan.get('flow');traffic=f'{flow} GB/month' if type(flow) is int and flow>0 else 'Unlimited' if type(flow) is int and flow==0 else ''
+    return ' / '.join(parts),traffic
+
+
 def parse_store(raw):
     if not isinstance(raw,dict) or type(raw.get('status_code')) is not int or raw['status_code']!=0:raise ValueError('Akile store did not report success')
     data=raw.get('data');areas=data.get('areas') if isinstance(data,dict) else None
@@ -29,7 +55,9 @@ def parse_store(raw):
         for node in nodes:
             if not isinstance(node,dict):raise ValueError('invalid Akile node')
             nid=checked_id(node.get('id'));group=text(node.get('group_name'));plans=node.get('plans')
-            if not group or not isinstance(plans,list) or len(plans)>1000:raise ValueError('invalid Akile plan list')
+            if not group or 'plans' not in node:raise ValueError('invalid Akile plan list')
+            if plans is None:continue # Observed empty node groups; never infer sold-out stock.
+            if not isinstance(plans,list) or len(plans)>1000:raise ValueError('invalid Akile plan list')
             for plan in plans:
                 if not isinstance(plan,dict):raise ValueError('invalid Akile plan')
                 pid=checked_id(plan.get('id'));name=text(plan.get('plan_name'))
@@ -39,10 +67,8 @@ def parse_store(raw):
                 if len(seen)>10000:raise ValueError('too many Akile plans')
                 stock=plan.get('stock');pre=plan.get('is_pre_sale')
                 state=('in' if stock>0 else 'out') if type(stock) is int and stock>=0 and pre is False else 'unknown'
-                # Public schema documents the integer quantity and preorder flag, but not price units
-                # or billing cycle enums. Do not guess currency/price from integer amounts.
-                cpu=plan.get('cpu');specs=f'{cpu} vCPU' if type(cpu) is int and cpu>0 else ''
-                item=dict(id=key,merchant='akile',pid='',name=group+' · '+name,region=region,route=text(plan.get('tag')),price='',specs=specs,traffic='',kind='unclassified',url='https://akile.ai/zh-cn/shop/server',source=DOC,note='Akile 官方商店；库存按地区、节点和套餐隔离，预售或不明状态不推送；价格单位尚未验证。')
+                specs,traffic=specs_and_traffic(plan)
+                item=dict(id=key,merchant='akile',pid='',name=name if name.casefold().startswith(group.casefold()) else group+' · '+name,region=region,route='',price=quote(plan),specs=specs,traffic=traffic,kind='unclassified',url='https://akile.ai/zh-cn/shop/server',source=DOC,note='Akile 官方商店；库存按地区、节点和套餐隔离；预售不推送；报价优先月付，其次年付。')
                 rows.append((item,uid,state))
     if not rows:raise ValueError('empty Akile plan list')
     return rows
@@ -59,7 +85,9 @@ class Akile(Adapter):
             c.execute('BEGIN IMMEDIATE')
             for item,uid,state in rows:
                 key=self.e.identity(c,self.name,item,uid);seen.add(key)
-                self.e.ingest(c,self.name,item,uid,state if ts is not None else 'unknown',ts,now,ttl=ttl,record_quote=False)
+                if ts is not None and (state=='unknown' or not price_fields(item['price'])):
+                    c.execute('DELETE FROM quotes WHERE product=? AND source=? AND last_seen<=?',(key,self.name,ts))
+                self.e.ingest(c,self.name,item,uid,state if ts is not None else 'unknown',ts,now,ttl=ttl,record_quote=state in ('in','out'))
                 valid+=int(ts is not None and state in ('in','out'))
             if ts is not None:self.e.reconcile_snapshot(c,self.name,seen,requested)
         if not valid:raise ValueError(f'{len(rows)} Akile plans, no valid current stock')

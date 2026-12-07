@@ -26,7 +26,7 @@ def main():
     p.add_argument('--require-all-merchants',action='store_true',help='Fail unless all target merchants have fresh observations at report time')
     p.add_argument('--require-direct-merchant',choices=sorted(REGISTRY),help='Require fresh official/detail stock for this merchant; individual source failures remain visible')
     p.add_argument('--telegram',action='store_true',help='Optionally check getMe with configured token; sends no messages')
-    a=p.parse_args();names=a.sources or ['ppflight','stockping','kunai','vmrack','ovh']
+    a=p.parse_args();names=a.sources or ['ppflight','stockping','kunai','ovh','akile']
     if a.all:
         names=list(dict.fromkeys(names+['whmcs']+['official:'+k for k,v in REGISTRY.items() if v['adapter'] in ('whmcs','links','table') and v['pages']]+['details:'+k for k,v in REGISTRY.items() if v.get('check_product_pages')]))
     for n in names:

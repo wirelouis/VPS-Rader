@@ -183,7 +183,7 @@ def tg(method,params):
 def send(chat,text,buttons=None):
  params={'chat_id':chat,'text':text[:4000],'link_preview_options':{'is_disabled':True}}
  if buttons:params['reply_markup']={'inline_keyboard':buttons}
- tg('sendMessage',params)
+ return tg('sendMessage',params)
 
 def token_for(key):return hashlib.sha256(key.encode()).hexdigest()[:24]
 
@@ -398,12 +398,14 @@ class Handler(BaseHTTPRequestHandler):
   if path in ('/','/subscriptions'):
    file='index.html' if path=='/' else 'subscriptions.html'
    return self.respond((ROOT/'web'/file).read_bytes(),'text/html; charset=utf-8')
-  if path in ('/api/products','/api/dashboard'):
+  if path in ('/api/products','/api/dashboard','/api/summary'):
    rows=products()
    for r in rows:r['subscribe_url']='https://t.me/'+BOT+'?start=sub_'+token_for(r['id']) if BOT and re.fullmatch(r'[A-Za-z0-9_]+',BOT) else ''
-   if path=='/api/dashboard':
+   if path in ('/api/dashboard','/api/summary'):
     health=dict(ENGINE.status(rows),delivery=delivery_status())
-    return self.respond({'products':rows,'health':health,'coverage':registry.coverage(rows,health['sources'],ENGINE.config)})
+    result={'health':health,'coverage':registry.coverage(rows,health['sources'],ENGINE.config)}
+    if path=='/api/dashboard':result['products']=rows
+    return self.respond(result)
    return self.respond(rows)
   if path=='/api/status':return self.respond(dict(ENGINE.status(),delivery=delivery_status()))
   if path=='/api/merchants':

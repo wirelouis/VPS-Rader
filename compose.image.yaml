@@ -1,0 +1,4 @@
+# Optional overlay. Keep the same Compose project and data volume.
+services:
+  radar:
+    image: ${RADAR_IMAGE:?set RADAR_IMAGE to a verified immutable image tag}
