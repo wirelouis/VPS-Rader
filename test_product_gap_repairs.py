@@ -257,3 +257,28 @@ class GapRepairs(unittest.TestCase):
         self.assertIsNone(catalog_display.product_specs(dict(row,name='Different plan'))['cpu'])
         self.assertIsNone(catalog_display.product_specs(dict(row,specs='2 vCPU'))['ram_mb'])
 
+
+    def test_panstar_exact_reviewed_conflict(self):
+        for pid,ram,port,tb in [(771,2,200,2),(772,4,300,4),(773,8,300,8)]:
+            key='panstar:'+str(pid)
+            ref=catalog_display.RESEARCHED_SPECS[key]
+            sig=ref['repair_signature']
+            p=dict(id=key,merchant='panstar',pid=str(pid),name=ref['name'],specs=sig['specs'],traffic=sig['traffic'],spec_structured=sig['typed'])
+            s=catalog_display.product_specs(p)
+            self.assertEqual((s['ram_mb'],s['bandwidth_mbps'],s['traffic_gb']),(ram*1024,port,tb*1024))
+            self.assertIn('traffic_gb',s['reference_fields'])
+            self.assertIsNone(catalog_display.product_specs(dict(p,traffic='other'))['traffic_gb'])
+            self.assertIsNone(catalog_display.product_specs(dict(p,pid='9999'))['traffic_gb'])
+            self.assertIsNone(catalog_display.product_specs(p,include_reference=False)['traffic_gb'])
+            self.assertEqual(p['spec_structured']['traffic_gb'],tb*2048)
+
+    def test_reviewed_legacy_pid_and_ppflight_scrap(self):
+        key='spartanhost:115'
+        ref=catalog_display.RESEARCHED_SPECS[key]
+        p=dict(id=key,merchant='spartanhost',pid='115',name='SEA',url=ref['required_url'])
+        s=catalog_display.product_specs(p)
+        self.assertEqual((s['cpu'],s['ram_mb'],s['disk_gb'],s['bandwidth_mbps'],s['traffic_gb']),(4,8192,400,1000,9000))
+        self.assertIsNone(catalog_display.product_specs(dict(p,url=ref['required_url'].replace('115','217')))['cpu'])
+        name='US.LAX02 边角料（集邮者套餐）'
+        s=catalog_display.product_specs(dict(id='ppflight:upstream:ppf:'+name,merchant='ppflight',name=name))
+        self.assertEqual((s['cpu'],s['ram_mb'],s['disk_gb'],s['bandwidth_mbps'],s['traffic_gb']),(1,768,20,888,888))

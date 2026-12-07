@@ -480,9 +480,10 @@
         "cpu": 1,
         "ram_mb": 1024,
         "port_mbps": 300,
-        "traffic_gb": 800
+        "traffic_gb": 800,
+        "disk_gb": 10
       },
-      "source": "https://www.nodeseek.com/post-1099297-1",
+      "source": "https://www.daniao.org/30880.html",
       "reviewed_on": "2026-12-07",
       "level": "community_reference"
     },
@@ -492,9 +493,10 @@
         "cpu": 1,
         "ram_mb": 1024,
         "port_mbps": 300,
-        "traffic_gb": 800
+        "traffic_gb": 800,
+        "disk_gb": 10
       },
-      "source": "https://www.nodeseek.com/post-1099297-1",
+      "source": "https://www.daniao.org/30880.html",
       "reviewed_on": "2026-12-07",
       "level": "community_reference"
     },
@@ -543,9 +545,10 @@
         "cpu": 4,
         "ram_mb": 3072,
         "port_mbps": 500,
-        "traffic_gb": 3000
+        "traffic_gb": 3000,
+        "disk_gb": 60
       },
-      "source": "https://www.nodeseek.com/post-1099297-1",
+      "source": "https://www.daniao.org/30880.html",
       "reviewed_on": "2026-12-07",
       "level": "community_reference"
     },
@@ -555,9 +558,10 @@
         "cpu": 4,
         "ram_mb": 3072,
         "port_mbps": 500,
-        "traffic_gb": 3000
+        "traffic_gb": 3000,
+        "disk_gb": 60
       },
-      "source": "https://www.nodeseek.com/post-1099297-1",
+      "source": "https://www.daniao.org/30880.html",
       "reviewed_on": "2026-12-07",
       "level": "community_reference"
     },
@@ -2638,6 +2642,301 @@
       "source": "https://www.nodeseek.com/post-909399-1",
       "level": "community_reference",
       "reviewed_on": "2026-12-07"
+    },
+    "spartanhost:111": {
+      "name": "PID 111",
+      "fields": {
+        "cpu": 2,
+        "ram_mb": 1024,
+        "disk_gb": 50,
+        "port_mbps": 1000,
+        "traffic_gb": 2000,
+        "disk_type": "HDD"
+      },
+      "source": "https://spartanhost.org/vps",
+      "level": "official_reference",
+      "reviewed_on": "2026-12-07",
+      "required_url": "https://billing.spartanhost.net/cart.php?a=add&pid=111"
+    },
+    "spartanhost:112": {
+      "name": "PID 112",
+      "fields": {
+        "cpu": 3,
+        "ram_mb": 2048,
+        "disk_gb": 100,
+        "port_mbps": 1000,
+        "traffic_gb": 3000,
+        "disk_type": "HDD"
+      },
+      "source": "https://spartanhost.org/vps",
+      "level": "official_reference",
+      "reviewed_on": "2026-12-07",
+      "required_url": "https://billing.spartanhost.net/cart.php?a=add&pid=112"
+    },
+    "spartanhost:113": {
+      "name": "PID 113",
+      "fields": {
+        "cpu": 3,
+        "ram_mb": 3072,
+        "disk_gb": 150,
+        "port_mbps": 1000,
+        "traffic_gb": 4000,
+        "disk_type": "HDD"
+      },
+      "source": "https://spartanhost.org/vps",
+      "level": "official_reference",
+      "reviewed_on": "2026-12-07",
+      "required_url": "https://billing.spartanhost.net/cart.php?a=add&pid=113"
+    },
+    "spartanhost:114": {
+      "name": "PID 114",
+      "fields": {
+        "cpu": 4,
+        "ram_mb": 4096,
+        "disk_gb": 200,
+        "port_mbps": 1000,
+        "traffic_gb": 5000,
+        "disk_type": "HDD"
+      },
+      "source": "https://spartanhost.org/vps",
+      "level": "official_reference",
+      "reviewed_on": "2026-12-07",
+      "required_url": "https://billing.spartanhost.net/cart.php?a=add&pid=114"
+    },
+    "spartanhost:115": {
+      "name": "SEA",
+      "fields": {
+        "cpu": 4,
+        "ram_mb": 8192,
+        "disk_gb": 400,
+        "port_mbps": 1000,
+        "traffic_gb": 9000,
+        "disk_type": "HDD"
+      },
+      "source": "https://spartanhost.org/vps",
+      "level": "official_reference",
+      "reviewed_on": "2026-12-07",
+      "required_url": "https://billing.spartanhost.net/cart.php?a=add&pid=115"
+    },
+    "spartanhost:216": {
+      "name": "SEA",
+      "fields": {
+        "cpu": 4,
+        "ram_mb": 6144,
+        "disk_gb": 300,
+        "port_mbps": 1000,
+        "traffic_gb": 7000,
+        "disk_type": "HDD"
+      },
+      "source": "https://spartanhost.org/vps",
+      "level": "official_reference",
+      "reviewed_on": "2026-12-07",
+      "required_url": "https://billing.spartanhost.net/cart.php?a=add&pid=216"
+    },
+    "spartanhost:217": {
+      "name": "SEA",
+      "fields": {
+        "cpu": 4,
+        "ram_mb": 10240,
+        "disk_gb": 500,
+        "port_mbps": 1000,
+        "traffic_gb": 11000,
+        "disk_type": "HDD"
+      },
+      "source": "https://spartanhost.org/vps",
+      "level": "official_reference",
+      "reviewed_on": "2026-12-07",
+      "required_url": "https://billing.spartanhost.net/cart.php?a=add&pid=217"
+    },
+    "spartanhost:official:7827ac0aaae55755de8cb3a7": {
+      "name": "商品 7827ac0a",
+      "fields": {
+        "cpu": 3,
+        "ram_mb": 3072,
+        "disk_gb": 45,
+        "port_mbps": 10000,
+        "traffic_gb": 4000,
+        "disk_type": "NVMe"
+      },
+      "source": "https://spartanhost.org/vps",
+      "level": "official_reference",
+      "reviewed_on": "2026-12-07",
+      "required_url": "https://billing.spartanhost.net/store/ddos-protected-ssd-e5-kvm-vps-seattle/3072mb-seabkvm"
+    },
+    "spartanhost:official:c26ee51e33d3b04c86c2e53a": {
+      "name": "商品 c26ee51e",
+      "fields": {
+        "cpu": 2,
+        "ram_mb": 2048,
+        "disk_gb": 30,
+        "port_mbps": 10000,
+        "traffic_gb": 3000,
+        "disk_type": "NVMe"
+      },
+      "source": "https://spartanhost.org/vps",
+      "level": "official_reference",
+      "reviewed_on": "2026-12-07",
+      "required_url": "https://billing.spartanhost.net/store/ddos-protected-ssd-e5-kvm-vps-seattle/2048mb-seabkvm"
+    },
+    "ppflight:upstream:ppf:US.LAX02 GLOBAL XL2": {
+      "name": "US.LAX02 GLOBAL XL2",
+      "fields": {
+        "cpu": 4,
+        "ram_mb": 8192,
+        "disk_gb": 100,
+        "port_mbps": 2000,
+        "traffic_gb": 20000,
+        "disk_type": "NVMe"
+      },
+      "source": "https://www.daniao.org/30880.html",
+      "level": "community_reference",
+      "reviewed_on": "2026-12-07"
+    },
+    "ppflight:upstream:ppf:US.LAX02 GLOBAL MAX2": {
+      "name": "US.LAX02 GLOBAL MAX2",
+      "fields": {
+        "cpu": 8,
+        "ram_mb": 16384,
+        "disk_gb": 200,
+        "port_mbps": 2000,
+        "disk_type": "NVMe"
+      },
+      "source": "https://www.daniao.org/30880.html",
+      "level": "community_reference",
+      "reviewed_on": "2026-12-07",
+      "note": "Historical sources disagree on unlimited/FUP versus 100 TB; do not present an unverified exact quota."
+    },
+    "ppflight:upstream:ppf:US.LAX02 边角料套餐": {
+      "name": "US.LAX02 边角料套餐",
+      "fields": {
+        "cpu": 1,
+        "ram_mb": 768,
+        "disk_gb": 20,
+        "port_mbps": 888,
+        "traffic_gb": 888,
+        "disk_type": "NVMe"
+      },
+      "source": "https://www.nodeseek.com/post-1099055-1",
+      "level": "community_reference",
+      "reviewed_on": "2026-12-07",
+      "note": "Same SCRAP offer reviewed 2026-12-02; transfer is one-way."
+    },
+    "ppflight:upstream:ppf:US.LAX02 边角料（集邮者套餐）": {
+      "name": "US.LAX02 边角料（集邮者套餐）",
+      "fields": {
+        "cpu": 1,
+        "ram_mb": 768,
+        "disk_gb": 20,
+        "port_mbps": 888,
+        "traffic_gb": 888,
+        "disk_type": "NVMe"
+      },
+      "source": "https://www.nodeseek.com/post-1099055-1",
+      "level": "community_reference",
+      "reviewed_on": "2026-12-07",
+      "note": "Same SCRAP offer reviewed 2026-12-02; transfer is one-way."
+    },
+    "bwh:155": {
+      "name": "The Tokyo Plan v2",
+      "fields": {
+        "port_mbps": 5000
+      },
+      "source": "https://github.com/duszkt/bandwagon-limited-comparison",
+      "level": "community_reference",
+      "reviewed_on": "2026-12-07",
+      "note": "Exact PID 155 cross-reference and matching 2C/2GB/40GB/1TB; other listings may use a different PID."
+    },
+    "vmrack:archive:l3-community-49-year": {
+      "name": "L3 年付 $49（论坛档案）",
+      "fields": {
+        "cpu": 1,
+        "ram_mb": 2048,
+        "disk_gb": 20,
+        "port_mbps": 500,
+        "traffic_gb": 1000
+      },
+      "source": "https://blog.ittellyou.com/39696.html",
+      "level": "community_reference",
+      "reviewed_on": "2026-12-07"
+    },
+    "saltyfish:archive:p1-nano-community-40-year": {
+      "name": "P1 Nano 年付 $40（论坛档案）",
+      "fields": {
+        "cpu": 1,
+        "ram_mb": 1024,
+        "disk_gb": 10,
+        "traffic_gb": 600
+      },
+      "source": "https://www.nodeseek.com/post-382495-1",
+      "level": "community_reference",
+      "reviewed_on": "2026-12-07",
+      "note": "Multiple $40/year regions share these documented fields; port remains unverified."
+    },
+    "panstar:771": {
+      "name": "JP Sony JPSony Mini",
+      "fields": {
+        "traffic_gb": 2048,
+        "port_mbps": 200
+      },
+      "source": "https://vps.error.moe/events/evt_7958d0539d09158d8e5a4d864c356238/",
+      "level": "community_reference",
+      "reviewed_on": "2026-12-07",
+      "note": "Exact raw specification and traffic string corroborated by archived public event.",
+      "repair_signature": {
+        "specs": "2C2G40GB 200Mbps@2TB/月",
+        "traffic": "200 Mbps · 2048 GB/月",
+        "typed": {
+          "cpu": 2,
+          "ram_mb": 2048,
+          "disk_gb": 40,
+          "port_mbps": 200,
+          "traffic_gb": 4096
+        }
+      }
+    },
+    "panstar:772": {
+      "name": "JP Sony JPSony Starter",
+      "fields": {
+        "traffic_gb": 4096,
+        "port_mbps": 300
+      },
+      "source": "https://vps.error.moe/events/evt_8dc9eb26cb70466b6bbdde14e8d3b487/",
+      "level": "community_reference",
+      "reviewed_on": "2026-12-07",
+      "note": "Exact raw specification and traffic string corroborated by archived public event.",
+      "repair_signature": {
+        "specs": "2C4G60GB 300Mbps@4TB/月",
+        "traffic": "300 Mbps · 4096 GB/月",
+        "typed": {
+          "cpu": 2,
+          "ram_mb": 4096,
+          "disk_gb": 60,
+          "port_mbps": 300,
+          "traffic_gb": 8192
+        }
+      }
+    },
+    "panstar:773": {
+      "name": "JP Sony JPSony Growth",
+      "fields": {
+        "traffic_gb": 8192,
+        "port_mbps": 300
+      },
+      "source": "https://vps.error.moe/events/evt_719919a681f477803910b27667df55a5/",
+      "level": "community_reference",
+      "reviewed_on": "2026-12-07",
+      "note": "Exact raw specification and traffic string corroborated by archived public event.",
+      "repair_signature": {
+        "specs": "4C8G80GB 300Mbps@8TB/月",
+        "traffic": "300 Mbps · 8192 GB/月",
+        "typed": {
+          "cpu": 4,
+          "ram_mb": 8192,
+          "disk_gb": 80,
+          "port_mbps": 400,
+          "traffic_gb": 16384
+        }
+      }
     }
   }
 }

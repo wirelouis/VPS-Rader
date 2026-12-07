@@ -512,6 +512,19 @@ def spec_reference(p):
 def product_specs(p, *, include_reference=True):
     result=dict(specs_for(str(p.get('name') or ''),str(p.get('specs') or ''),str(p.get('traffic') or '')))
     typed=structured_spec(p.get('spec_structured'))
+    # Exact, reviewed inconsistent upstream snapshots only. Keep original
+    # source text and typed payload intact; correct the presentation projection.
+    correction,correction_url={},''
+    if include_reference:
+        ref=RESEARCHED_SPECS.get(str(p.get('id') or ''),{})
+        signature=ref.get('repair_signature')
+        reference,source=spec_reference(p) if signature else ({},'')
+        if (reference and clean(p.get('specs'))==clean(signature.get('specs'))
+                and clean(p.get('traffic'))==clean(signature.get('traffic'))
+                and typed==signature.get('typed')):
+            correction={k:v for k,v in reference.items() if k in ('traffic_gb','port_mbps') and typed.get(k)!=v}
+            typed={**typed,**correction}
+            correction_url=source
     # Existing Buhuole NoSLA / VMRack records use exactly three cells:
     # "1 vCPU · 1.5 GB · 15 GB NVMe" (CPU / memory / disk).
     # Restrict positional interpretation to that source and complete shape.
@@ -577,6 +590,12 @@ def product_specs(p, *, include_reference=True):
                     result[key]=v
                     result['reference_url']=reference_url
                     result.setdefault('reference_fields',[]).append(key)
+    if correction:
+        fields=['bandwidth_mbps' if k=='port_mbps' else k for k in correction]
+        confirmed=[k for k in fields if result.get(k)==correction.get('port_mbps' if k=='bandwidth_mbps' else k)]
+        if confirmed:
+            result['reference_url']=correction_url
+            result['reference_fields']=list(dict.fromkeys(result.get('reference_fields',[])+confirmed))
     # DataWave plan names explicitly encode the transfer allowance, e.g. 4T.
     # Do not extrapolate other hardware or infer a value from the BF code.
     if p.get('merchant')=='datawave' and result['traffic_gb'] is None and not result['traffic_unlimited'] and not p.get('traffic') and not typed.get('traffic_gb'):

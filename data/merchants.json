@@ -563,7 +563,11 @@
       "/store/storage-kvm-vps-dallas/1750gb-kvm": "99",
       "/store/storage-kvm-vps-dallas/2000gb-kvm": "100",
       "/store/ddos-protected-hdd-e3-kvm-vps-seattle/1024mb-seahkvm": "111",
-      "/store/ddos-protected-hdd-e3-kvm-vps-seattle/2048mb-seahkvm": "112"
+      "/store/ddos-protected-hdd-e3-kvm-vps-seattle/2048mb-seahkvm": "112",
+      "/store/ddos-protected-hdd-e3-kvm-vps-seattle/4096mb-seahkvm": "114",
+      "/store/ddos-protected-hdd-e3-kvm-vps-seattle/8192mb-seahkvm": "115",
+      "/store/ddos-protected-hdd-e3-kvm-vps-seattle/6144mb-seahkvm": "216",
+      "/store/ddos-protected-hdd-e3-kvm-vps-seattle/10240mb-seahkvm": "217"
     }
   },
   {
