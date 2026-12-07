@@ -197,3 +197,7 @@ V.PS 每小时读取官方地点页，仅按订单 ID 更新现有商品的缺�
 2026-12-07 库存缺口修复：搬瓦工公开 `/order/catalog.json` 仅用于同 PID 一致硬件配置，缺席的限量 PID 继续查精确购物车；修复 BWH/BuyVM 的明确缺货文本及 SpartanHost 已核实的 PID→slug 跳转。DediOne 加入全部六个官方 VPS 分类、优先补测未确认详情；NoSLA 仅在同组同名且 CPU/内存/盘/带宽/流量与价格无冲突时迁移既有重复 ID，保留历史/订阅。NoSLA 已撤下公开订购入口的旧黑五/特惠五个组以默认缺货显示（非实测库存，有新鲜观测时自动恢复真实状态）。配置参考补入 DataWave 黑五、港台明确标准款、GreenCloud WinPromo、Zouter SLC Lite、Akile DE9929-Lite（流量及速率有冲突不填）、DediOne。未找到明确参考的字段留空。
 
 **2026-12-07 静态配置复核补充：** V.PS 各地点的明确 Cloud KVM / Amsterdam Storage KVM 端口规格、SpartanHost Dallas / Ashburn / Seattle 各官方订购分类的精确产品配置已按记录 ID 写入 `data/researched-specs.json`，保留资料出处、实际字段冲突保护。CMIN2 非对称端口不强行归并成单值；旧地区/旧套餐没有确切同款资料的不填。AkkoCloud、ZoroCloud 的 25 条经官方独立服务器分类确认的非 VPS 记录不参与 VPS 展示和缺配置统计；数据库记录不删除，其他 VPS 不受影响。
+
+### 2026-12-08：补全配置与购买状态分层
+
+论坛、实测博客和公开补货历史只作为精确商品配置参考；原始配置缺失或存在冲突时仍留空。已核对的短期订单页缺货或停售证据放在 `data/reviewed-unavailable.json`，不生成库存观测、补货事件或通知，不计入实时监控覆盖；新鲜实时观测优先。人工复核有截止日期；BWH 已审查的停售 PID 仅在返回健康完整目录且原型号及已知替代身份缺失时续期。403、超时、空白页、登录页及单独 404 不会确认停售。原有归档政策也检查同名已知替代身份。compact 接口传递可购状态，诊断另列待确认、参考缺货及停售，原始 unknown 保留。

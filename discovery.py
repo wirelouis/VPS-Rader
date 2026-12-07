@@ -666,6 +666,7 @@ def detail_state(html,url,merchant,expected_key,hosts,requested_url=None,expecte
             return whmcs_state(html,url,link[1],hosts)
         # Exact slug identity was checked above. A product-specific sold-out
         # message is sufficient; absence of it never implies stock.
+        if re.search(r'\bwe are currently out of stock on this (?:plan|item|product)\b',text,re.I):return 'out'
         if re.search(r'\b(?:the (?:plan|product) you (?:selected|have selected)|this (?:product|plan)) (?:is|has been) (?:currently |temporarily )?(?:out of stock|sold out)\b|该产品已售罄|此产品已售罄',text,re.I):return 'out'
         return 'unknown'
     if merchant=='lightlayer':

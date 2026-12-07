@@ -26,7 +26,7 @@ class DashboardCache:
             # timestamp. Do not reuse a response once any included live stock
             # or quote can have expired, nor after a wall-clock adjustment.
             end=time.time()
-            expiries=[x for p in result.get('products',[]) for x in (p.get('stock_expires_at'),p.get('quote_expires_at')) if isinstance(x,(int,float)) and x>0]
+            expiries=[x for p in result.get('products',[]) for x in (p.get('stock_expires_at'),p.get('quote_expires_at'),p.get('availability_expires_at')) if isinstance(x,(int,float)) and x>0]
             deadline=min([now+self.max_age,*expiries])
             if mono+self.max_age>time.monotonic() and deadline>end:
                 if len(self.entries)>=4:self.entries.clear()

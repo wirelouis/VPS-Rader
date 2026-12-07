@@ -769,10 +769,12 @@
       "fields": {
         "cpu": 1,
         "ram_mb": 512,
-        "traffic_gb": 1024
+        "traffic_gb": 1024,
+        "disk_gb": 10,
+        "port_mbps": 2000
       },
-      "source": "https://www.nodeseek.com/post-1076583-1",
-      "reviewed_on": "2026-12-07",
+      "source": "https://www.nodeseek.com/post-1079357-1",
+      "reviewed_on": "2026-12-08",
       "level": "community_reference"
     },
     "datawave:upstream:datawave:53:148": {
@@ -780,10 +782,12 @@
       "fields": {
         "cpu": 1,
         "ram_mb": 1024,
-        "traffic_gb": 2048
+        "traffic_gb": 2048,
+        "disk_gb": 10,
+        "port_mbps": 5000
       },
-      "source": "https://www.nodeseek.com/post-1076583-1",
-      "reviewed_on": "2026-12-07",
+      "source": "https://www.nodeseek.com/post-1077264-1",
+      "reviewed_on": "2026-12-08",
       "level": "community_reference"
     },
     "datawave:upstream:datawave:53:149": {
@@ -802,10 +806,12 @@
       "fields": {
         "cpu": 1,
         "ram_mb": 512,
-        "traffic_gb": 500
+        "traffic_gb": 500,
+        "disk_gb": 10,
+        "port_mbps": 500
       },
-      "source": "https://www.nodeseek.com/post-1076583-1",
-      "reviewed_on": "2026-12-07",
+      "source": "https://www.nodeseek.com/post-1101481-1",
+      "reviewed_on": "2026-12-08",
       "level": "community_reference"
     },
     "datawave:upstream:datawave:56:151": {
@@ -835,11 +841,13 @@
       "fields": {
         "cpu": 1,
         "ram_mb": 1024,
-        "traffic_gb": 666
+        "traffic_gb": 666,
+        "port_mbps": 1000
       },
-      "source": "https://www.nodeseek.com/post-1076583-1",
-      "reviewed_on": "2026-12-07",
-      "level": "community_reference"
+      "source": "https://www.nodeseek.com/post-1106657-1",
+      "reviewed_on": "2026-12-08",
+      "level": "community_reference",
+      "note": "Exact renewal/traffic variant; disk remains unverified."
     },
     "datawave:upstream:datawave:57:136": {
       "name": "美国 A1 LAX Premium BF-B",
@@ -1639,11 +1647,14 @@
         "ram_mb": 8192,
         "disk_gb": 200,
         "traffic_gb": 4096,
-        "disk_type": "NVMe"
+        "disk_type": "NVMe",
+        "port_mbps": 400
       },
       "source": "https://billing.spartanhost.net/store/cmin2-premium-kvm-vps-seattle",
-      "reviewed_on": "2026-12-07",
-      "level": "official_reference"
+      "reviewed_on": "2026-12-08",
+      "level": "official_reference",
+      "note": "AS9929-CMIN2 advertised egress; ingress 10000 Mbps; post-quota rate is not port speed.",
+      "required_url": "https://billing.spartanhost.net/store/cmin2-premium-kvm-vps-seattle/8192mb-seakvm-cmin2"
     },
     "spartanhost:official:3afc5cd481976b1a34efd0d5": {
       "name": "SEA",
@@ -1736,11 +1747,14 @@
         "ram_mb": 10240,
         "disk_gb": 250,
         "traffic_gb": 5120,
-        "disk_type": "NVMe"
+        "disk_type": "NVMe",
+        "port_mbps": 500
       },
       "source": "https://billing.spartanhost.net/store/cmin2-premium-kvm-vps-seattle",
-      "reviewed_on": "2026-12-07",
-      "level": "official_reference"
+      "reviewed_on": "2026-12-08",
+      "level": "official_reference",
+      "note": "AS9929-CMIN2 advertised egress; ingress 10000 Mbps; post-quota rate is not port speed.",
+      "required_url": "https://billing.spartanhost.net/store/cmin2-premium-kvm-vps-seattle/10240mb-seakvm-cmin2"
     },
     "spartanhost:official:7341d3d9f439b22b71573813": {
       "name": "16384MB SEAKVM AS9929-CMIN2",
@@ -1749,11 +1763,14 @@
         "ram_mb": 16384,
         "disk_gb": 400,
         "traffic_gb": 8192,
-        "disk_type": "NVMe"
+        "disk_type": "NVMe",
+        "port_mbps": 800
       },
       "source": "https://billing.spartanhost.net/store/cmin2-premium-kvm-vps-seattle",
-      "reviewed_on": "2026-12-07",
-      "level": "official_reference"
+      "reviewed_on": "2026-12-08",
+      "level": "official_reference",
+      "note": "AS9929-CMIN2 advertised egress; ingress 10000 Mbps; post-quota rate is not port speed.",
+      "required_url": "https://billing.spartanhost.net/store/cmin2-premium-kvm-vps-seattle/16384mb-seakvm-cmin2"
     },
     "spartanhost:official:7a64c0e73d523973988a9366": {
       "name": "4096MB SEABKVM",
@@ -2014,11 +2031,14 @@
         "ram_mb": 6144,
         "disk_gb": 150,
         "traffic_gb": 3072,
-        "disk_type": "NVMe"
+        "disk_type": "NVMe",
+        "port_mbps": 300
       },
       "source": "https://billing.spartanhost.net/store/cmin2-premium-kvm-vps-seattle",
-      "reviewed_on": "2026-12-07",
-      "level": "official_reference"
+      "reviewed_on": "2026-12-08",
+      "level": "official_reference",
+      "note": "AS9929-CMIN2 advertised egress; ingress 10000 Mbps; post-quota rate is not port speed.",
+      "required_url": "https://billing.spartanhost.net/store/cmin2-premium-kvm-vps-seattle/6144mb-seakvm-cmin2"
     },
     "spartanhost:official:f9f6d7c91747d194f1b2195e": {
       "name": "SEA",
@@ -2266,7 +2286,7 @@
       "required_url": "https://billing.spartanhost.net/store/dallas-premium-vps/10240mb-dalkvm"
     },
     "spartanhost:official:c3bc100c4c012877743411ed": {
-      "name": "DAL",
+      "name": "24576MB DALKVM",
       "fields": {
         "cpu": 7,
         "ram_mb": 24576,
@@ -2416,7 +2436,7 @@
       "required_url": "https://billing.spartanhost.net/store/storage-kvm-vps-dallas/10000gb"
     },
     "spartanhost:official:fc5ef9c349a63016f52d1854": {
-      "name": "1000GB KVM -20gb SSD root",
+      "name": "1000GB KVM - 20gb SSD root",
       "fields": {
         "cpu": 1,
         "ram_mb": 1024,
@@ -2937,6 +2957,112 @@
           "traffic_gb": 16384
         }
       }
+    },
+    "spartanhost:official:e657c05d8d7bb1712ec65171": {
+      "name": "20480MB SEAKVM",
+      "fields": {
+        "cpu": 6,
+        "ram_mb": 20480,
+        "disk_gb": 500,
+        "port_mbps": 10000,
+        "traffic_gb": 21504,
+        "disk_type": "NVMe"
+      },
+      "source": "https://billing.spartanhost.net/store/ddos-protected-ssd-premium-kvm-vps-seattle",
+      "level": "official_reference",
+      "reviewed_on": "2026-12-08",
+      "required_url": "https://billing.spartanhost.net/store/ddos-protected-ssd-premium-kvm-vps-seattle/24576mb-seakvm",
+      "note": "Official card explicitly links the 20 GB RAM plan to this misleading slug."
+    },
+    "spartanhost:official:ea6efd24ac30ff2d9a7d6dc1": {
+      "name": "24576MB SEAKVM",
+      "fields": {
+        "cpu": 7,
+        "ram_mb": 24576,
+        "disk_gb": 600,
+        "port_mbps": 10000,
+        "traffic_gb": 25600,
+        "disk_type": "NVMe"
+      },
+      "source": "https://billing.spartanhost.net/store/ddos-protected-ssd-premium-kvm-vps-seattle",
+      "level": "official_reference",
+      "reviewed_on": "2026-12-08",
+      "required_url": "https://billing.spartanhost.net/store/ddos-protected-ssd-premium-kvm-vps-seattle/24576mb-seakvm-1",
+      "note": "Exact official card order link."
+    },
+    "datawave:upstream:datawave:53:71": {
+      "name": "新加坡 A1 SG Standard 1T",
+      "fields": {
+        "cpu": 1,
+        "ram_mb": 512,
+        "disk_gb": 10,
+        "port_mbps": 2000,
+        "traffic_gb": 1024
+      },
+      "source": "https://vps.error.moe/events/evt_38c0e5acfd5d9c896dd3ffa7e86bb81c/",
+      "level": "community_reference",
+      "reviewed_on": "2026-12-08",
+      "note": "2026-12-02 event record, not current inventory."
+    },
+    "datawave:upstream:datawave:59:111": {
+      "name": "香港 A2 HK STD 1T",
+      "fields": {
+        "cpu": 1,
+        "ram_mb": 512,
+        "disk_gb": 10,
+        "disk_type": "SSD",
+        "port_mbps": 2000,
+        "traffic_gb": 1024
+      },
+      "source": "https://www.ecscoupon.com/26415.html",
+      "level": "community_reference",
+      "reviewed_on": "2026-12-08",
+      "note": "Exact A2 Standard family and quota, not the A1 or BF edition."
+    },
+    "datawave:upstream:datawave:59:112": {
+      "name": "香港 A2 HK STD 2T",
+      "fields": {
+        "cpu": 1,
+        "ram_mb": 1024,
+        "disk_gb": 10,
+        "disk_type": "SSD",
+        "port_mbps": 5000,
+        "traffic_gb": 2048
+      },
+      "source": "https://www.ecscoupon.com/26415.html",
+      "level": "community_reference",
+      "reviewed_on": "2026-12-08",
+      "note": "Exact A2 Standard family and quota, not the A1 or BF edition."
+    },
+    "datawave:upstream:datawave:59:115": {
+      "name": "香港 A2 HK STD 10T",
+      "fields": {
+        "cpu": 4,
+        "ram_mb": 4096,
+        "disk_gb": 10,
+        "disk_type": "SSD",
+        "port_mbps": 5000,
+        "traffic_gb": 10240
+      },
+      "source": "https://www.ecscoupon.com/26415.html",
+      "level": "community_reference",
+      "reviewed_on": "2026-12-08",
+      "note": "Exact A2 Standard family and quota, not the A1 or BF edition."
+    },
+    "datawave:upstream:datawave:59:116": {
+      "name": "香港 A2 HK STD 20T",
+      "fields": {
+        "cpu": 4,
+        "ram_mb": 4096,
+        "disk_gb": 10,
+        "disk_type": "SSD",
+        "port_mbps": 5000,
+        "traffic_gb": 20480
+      },
+      "source": "https://www.ecscoupon.com/26415.html",
+      "level": "community_reference",
+      "reviewed_on": "2026-12-08",
+      "note": "Exact A2 Standard family and quota, not the A1 or BF edition."
     }
   }
 }

@@ -1,0 +1,165 @@
+{
+  "schema_version": 1,
+  "records": {
+    "bwh:94": {
+      "merchant": "bwh",
+      "pid": "94",
+      "name": "CN2 GIA-E 10G",
+      "kind": "explicit_out",
+      "url": "https://bandwagonhost.com/cart.php?a=add&pid=94",
+      "reviewed_on": "2026-12-07",
+      "expires_on": "2026-12-10"
+    },
+    "bwh:104": {
+      "merchant": "bwh",
+      "pid": "104",
+      "name": "OSAKA LE 10G",
+      "kind": "explicit_out",
+      "url": "https://bandwagonhost.com/cart.php?a=add&pid=104",
+      "reviewed_on": "2026-12-07",
+      "expires_on": "2026-12-10"
+    },
+    "bwh:121": {
+      "merchant": "bwh",
+      "pid": "121",
+      "name": "HK85 LE",
+      "kind": "explicit_out",
+      "url": "https://bandwagonhost.com/cart.php?a=add&pid=121",
+      "reviewed_on": "2026-12-07",
+      "expires_on": "2026-12-10"
+    },
+    "bwh:129": {
+      "merchant": "bwh",
+      "pid": "129",
+      "name": "THE PLAN",
+      "kind": "explicit_out",
+      "url": "https://bandwagonhost.com/cart.php?a=add&pid=129",
+      "reviewed_on": "2026-12-07",
+      "expires_on": "2026-12-10"
+    },
+    "bwh:130": {
+      "merchant": "bwh",
+      "pid": "130",
+      "name": "THE CHICKEN",
+      "kind": "explicit_out",
+      "url": "https://bandwagonhost.com/cart.php?a=add&pid=130",
+      "reviewed_on": "2026-12-07",
+      "expires_on": "2026-12-10"
+    },
+    "bwh:131": {
+      "merchant": "bwh",
+      "pid": "131",
+      "name": "THE PLAN v2",
+      "kind": "explicit_out",
+      "url": "https://bandwagonhost.com/cart.php?a=add&pid=131",
+      "reviewed_on": "2026-12-07",
+      "expires_on": "2026-12-10"
+    },
+    "bwh:145": {
+      "merchant": "bwh",
+      "pid": "145",
+      "name": "The DC9 Plan",
+      "kind": "explicit_out",
+      "url": "https://bandwagonhost.com/cart.php?a=add&pid=145",
+      "reviewed_on": "2026-12-07",
+      "expires_on": "2026-12-10"
+    },
+    "bwh:149": {
+      "merchant": "bwh",
+      "pid": "149",
+      "name": "The DC6 Plan",
+      "kind": "explicit_out",
+      "url": "https://bandwagonhost.com/cart.php?a=add&pid=149",
+      "reviewed_on": "2026-12-07",
+      "expires_on": "2026-12-10"
+    },
+    "bwh:151": {
+      "merchant": "bwh",
+      "pid": "151",
+      "name": "MINIBOX",
+      "kind": "unlisted",
+      "url": "https://bandwagonhost.com/cart.php?a=add&pid=151",
+      "reviewed_on": "2026-12-07",
+      "expires_on": "2026-12-10",
+      "catalog_url": "https://bandwagonhost.com/cart.php",
+      "catalog_check": "All VPS Services; old PID redirects to generic catalogue; exact model absent; no alternative PID located in reviewed public listings.",
+      "aliases": [
+        "MINIBOX-10-512"
+      ]
+    },
+    "bwh:152": {
+      "merchant": "bwh",
+      "pid": "152",
+      "name": "BIGGERBOX",
+      "kind": "unlisted",
+      "url": "https://bandwagonhost.com/cart.php?a=add&pid=152",
+      "reviewed_on": "2026-12-07",
+      "expires_on": "2026-12-10",
+      "catalog_url": "https://bandwagonhost.com/cart.php",
+      "catalog_check": "All VPS Services; old PID redirects to generic catalogue; exact model absent; no alternative PID located in reviewed public listings.",
+      "aliases": [
+        "BIGGERBOX-20-1024"
+      ]
+    },
+    "bwh:153": {
+      "merchant": "bwh",
+      "pid": "153",
+      "name": "POWERBOX",
+      "kind": "explicit_out",
+      "url": "https://bandwagonhost.com/cart.php?a=add&pid=153",
+      "reviewed_on": "2026-12-07",
+      "expires_on": "2026-12-10"
+    },
+    "bwh:154": {
+      "merchant": "bwh",
+      "pid": "154",
+      "name": "SAKURABOX",
+      "kind": "explicit_out",
+      "url": "https://bandwagonhost.com/cart.php?a=add&pid=154",
+      "reviewed_on": "2026-12-07",
+      "expires_on": "2026-12-10"
+    },
+    "bwh:155": {
+      "merchant": "bwh",
+      "pid": "155",
+      "name": "The Tokyo Plan v2",
+      "kind": "explicit_out",
+      "url": "https://bandwagonhost.com/cart.php?a=add&pid=155",
+      "reviewed_on": "2026-12-07",
+      "expires_on": "2026-12-10",
+      "alternate_pids": [
+        "163"
+      ],
+      "alternate_urls": [
+        "https://bandwagonhost.com/cart.php?a=add&pid=163"
+      ]
+    },
+    "bwh:156": {
+      "merchant": "bwh",
+      "pid": "156",
+      "name": "BIGGERBOX-PRO",
+      "kind": "explicit_out",
+      "url": "https://bandwagonhost.com/cart.php?a=add&pid=156",
+      "reviewed_on": "2026-12-07",
+      "expires_on": "2026-12-10"
+    },
+    "bwh:157": {
+      "merchant": "bwh",
+      "pid": "157",
+      "name": "MEGABOX-PRO",
+      "kind": "explicit_out",
+      "url": "https://bandwagonhost.com/cart.php?a=add&pid=157",
+      "reviewed_on": "2026-12-07",
+      "expires_on": "2026-12-10"
+    },
+    "bwh:158": {
+      "merchant": "bwh",
+      "pid": "158",
+      "name": "MINICHICKEN",
+      "kind": "explicit_out",
+      "url": "https://bandwagonhost.com/cart.php?a=add&pid=158",
+      "reviewed_on": "2026-12-07",
+      "expires_on": "2026-12-10"
+    }
+  }
+}
