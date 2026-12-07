@@ -454,7 +454,9 @@ class Engine:
             # and the aggregate lookup prefix, rather than rewriting archived IDs.
             self.migrate_merchant_aliases(c)
             self.migrate_ppf_public(c)
-            self.migrate_lifecycle(c,int(time.time()))
+            from gap_review import reconcile_exact_catalogue
+            reconcile_exact_catalogue(self,c,rt.now_s())
+            self.migrate_lifecycle(c,rt.now_s())
             c.execute('DELETE FROM product_checks WHERE product NOT IN (SELECT id FROM products)')
             # Upgrade existing databases without treating old observations as fresh.
             c.execute("""INSERT OR IGNORE INTO last_confirmed_stock(product,status,observed,source)
