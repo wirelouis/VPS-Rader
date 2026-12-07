@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - 'inventory.py'
+      - 'dmit_special.py'
       - 'vmrack_render.py'
       - 'data/seed.json'
       - 'data/official-seed.json'
@@ -23,7 +24,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Probe the twelve special PIDs
+      - name: Probe third-party DMIT special sources
         run: |
           mkdir -p verification
           set -o pipefail

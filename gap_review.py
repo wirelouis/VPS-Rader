@@ -258,7 +258,7 @@ class GapReview(Adapter):
             bound={r[0] for r in c.execute("SELECT DISTINCT product FROM observations WHERE source IN ('stockping','kunai') AND status IN ('in','out') AND observed<=? AND observed+ttl>=?",(now+5,now))}
         result=[]
         for p in self.e.products(merchant=self.merchant):
-            if p['merchant']=='dmit' and p.get('kind')=='special' and p.get('pid') and env_bool('DMITPID_ENABLED',True) and env_bool('WHMCS_ENABLED',True):continue
+            if p['merchant']=='dmit':continue
             if p['id'] in bound or p.get('inventory_source') not in ('','gap'):continue
             link=product_link(p.get('url') or '',self.merchant,self.hosts)
             if not link:continue

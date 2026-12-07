@@ -46,7 +46,7 @@ def render_catalog(stop=None,timeout=150):
         browser=p.chromium.launch(executable_path=browser_path(),headless=True,
                                   args=['--disable-dev-shm-usage'],timeout=15000)
         try:
-            ctx=browser.new_context(locale='zh-CN',service_workers='block',accept_downloads=False)
+            ctx=browser.new_context(locale='zh-CN',viewport={'width':1440,'height':1000},service_workers='block',accept_downloads=False)
             def intercept(route):
                 request=route.request
                 if allowed_request(request.url,request.method):route.continue_()
@@ -60,8 +60,11 @@ def render_catalog(stop=None,timeout=150):
             response=page.goto(URL,wait_until='domcontentloaded',timeout=25000)
             if not response or response.status!=200 or not allowed_request(page.url,'GET'):
                 raise ValueError('VMRack public page unavailable')
-            table=page.locator('table').filter(has_text=re.compile(r'vCPU|核心',re.I)).filter(has_text=re.compile(r'内存|RAM|memory',re.I)).filter(has_text=re.compile(r'存储|硬盘|SSD|storage',re.I)).first
-            table.wait_for(state='visible',timeout=15000)
+            table=page.locator('table:visible').filter(has_text=re.compile(r'vCPU|核心',re.I)).filter(has_text=re.compile(r'内存|RAM|memory',re.I)).filter(has_text=re.compile(r'存储|硬盘|SSD|storage',re.I)).first
+            try:table.wait_for(state='visible',timeout=25000)
+            except PWTimeout:
+                tables=page.locator('table:visible');summaries=[tables.nth(i).inner_text(timeout=2000)[:200] for i in range(min(tables.count(),6))]
+                raise ValueError('VMRack visible table not identified: '+repr(summaries))
             # Restrict all clicks to the VPS pricing section, never the order controls.
             if not table.evaluate("""table=>{let e=table;while(e&&e!==document.body){const t=e.innerText||'';if(t.includes('流量计费')&&t.includes('LAX-DC1')&&t.includes('三网精品')){e.setAttribute('data-radar-vps-scope','1');return true}e=e.parentElement}return false}"""):
                 raise ValueError('VMRack pricing controls not identified')

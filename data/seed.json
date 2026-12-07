@@ -1084,5 +1084,50 @@
     "url": "https://www.dmit.io/cart.php?a=add&pid=228",
     "status": "unknown",
     "note": "Reference catalog, inventory not verified."
+  },
+  {
+    "id": "dmit:217",
+    "merchant": "dmit",
+    "name": "HKG.Pro.MongKok",
+    "pid": "217",
+    "kind": "special",
+    "region": "HKG",
+    "price": "$149.90/year",
+    "specs": "1C / 1GB / 20GB SSD",
+    "traffic": "",
+    "source": "https://stock.qixi.me/?region=special",
+    "url": "https://www.dmit.io/cart.php?a=add&pid=217",
+    "status": "unknown",
+    "note": "Third-party catalogue reference; not live stock or current quote. Conflicting historical traffic omitted."
+  },
+  {
+    "id": "dmit:233",
+    "merchant": "dmit",
+    "name": "HKG.Pro.Tsuenwan",
+    "pid": "233",
+    "kind": "special",
+    "region": "HKG",
+    "price": "$259.90/year",
+    "specs": "1C / 1GB / 40GB SSD",
+    "traffic": "500GB",
+    "source": "https://stock.qixi.me/?region=special",
+    "url": "https://www.dmit.io/cart.php?a=add&pid=233",
+    "status": "unknown",
+    "note": "Third-party catalogue reference; not live stock or current quote. Conflicting historical traffic omitted."
+  },
+  {
+    "id": "dmit:187",
+    "merchant": "dmit",
+    "name": "HKG.Pro.Lokmachau",
+    "pid": "187",
+    "kind": "special",
+    "region": "HKG",
+    "price": "$358.88/year",
+    "specs": "2C / 2GB / 80GB SSD",
+    "traffic": "",
+    "source": "https://stock.qixi.me/?region=special",
+    "url": "https://www.dmit.io/cart.php?a=add&pid=187",
+    "status": "unknown",
+    "note": "Third-party catalogue reference; not live stock or current quote. Conflicting historical traffic omitted."
   }
 ]

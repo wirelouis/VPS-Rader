@@ -7,6 +7,7 @@ import inventory as inv
 import registry
 import radar_contract
 import vmrack_render
+from dmit_special import DmitSpecial,parse,SPECIAL
 
 class V21(unittest.TestCase):
     def setUp(self):
@@ -16,9 +17,9 @@ class V21(unittest.TestCase):
         self.e.stop.set();app.DB=self.old;self.tmp.cleanup()
 
     def test_all_twelve_seed_pids_and_persistence(self):
-        rows=inv.DmitPID(self.e).candidates()
-        self.assertEqual({p['pid'] for p in rows},{'178','179','181','182','183','186','188','209','218','219','220','231'})
-        self.assertEqual(len(rows),12)
+        rows=list(DmitSpecial(self.e,'dmitea').candidates().values())
+        self.assertEqual({p['pid'] for p in rows},{'178','179','181','182','183','186','187','188','209','217','218','219','220','231','233'})
+        self.assertEqual(len(rows),15)
         self.assertTrue(all(p['kind']=='special' and 'pid='+p['pid'] in p['url'] for p in rows))
         self.assertTrue(all(p['status']=='out' and not p['stock_verified'] for p in rows))
         p=next(p for p in rows if p['pid']=='231')
@@ -27,26 +28,26 @@ class V21(unittest.TestCase):
         with app.db() as c:
             self.assertEqual(radar_contract.resolve_alias(c,'dmit:231'),p['id'])
             self.assertTrue(c.execute('SELECT 1 FROM subs WHERE chat=42 AND product=?',(p['id'],)).fetchone())
-        self.assertEqual(len(inv.DmitPID(app.ENGINE).candidates()),12)
+        self.assertEqual(len(DmitSpecial(app.ENGINE,'dmitea').candidates()),15)
 
     def test_direct_pid_overrides_aggregate_and_alert_once(self):
-        p=next(p for p in inv.DmitPID(self.e).candidates() if p['pid']=='231')
+        p=DmitSpecial(self.e,'dmitea').candidates()['231']
         app.add_sub(42,p['id'])
         with app.db(write=True) as c:
             self.e.ingest(c,'stockping',p,p['id'],'out',self.now,self.now,ttl=300)
-            self.e.ingest(c,'dmitpid',p,'dmit:'+p['pid'],'in',self.now+1,self.now+1,ttl=300)
+            self.e.ingest(c,'dmitea',p,'dmit:'+p['pid'],'in',self.now+1,self.now+1,ttl=300)
             self.e.ingest(c,'stockping',p,p['id'],'in',self.now+2,self.now+2,ttl=300)
-            self.e.ingest(c,'dmitpid',p,'dmit:'+p['pid'],'in',self.now+3,self.now+3,ttl=300)
+            self.e.ingest(c,'dmitea',p,'dmit:'+p['pid'],'in',self.now+3,self.now+3,ttl=300)
             self.assertEqual(c.execute("SELECT COUNT(*) FROM events WHERE product=? AND kind='restock'",(p['id'],)).fetchone()[0],1)
         p=next(r for r in self.e.products(now=self.now+3) if r['id']==p['id'])
-        self.assertEqual((p['status'],p['inventory_source']),('in','dmitpid'))
+        self.assertEqual((p['status'],p['inventory_source']),('in','dmitea'))
 
     def test_withdrawal_history_is_not_third_classification(self):
         p=next(p for p in self.e.products() if p['id']=='dmit:186')
         with app.db(write=True) as c:self.e.archive_product(c,p['id'],'reviewed_unlisted',p['url'],self.now)
         row=next(x for x in self.e.products(now=self.now+1) if x['id']==p['id'])
         self.assertEqual(row['status'],'out');self.assertFalse(row['stock_verified'])
-        with app.db(write=True) as c:self.e.ingest(c,'dmitpid',p,'dmit:186','in',self.now+2,self.now+2,ttl=300)
+        with app.db(write=True) as c:self.e.ingest(c,'dmitea',p,'dmit:186','in',self.now+2,self.now+2,ttl=300)
         row=next(x for x in self.e.products(now=self.now+2) if x['id']==p['id'])
         self.assertEqual(row['status'],'in')
         counts=radar_contract.stock_counts(self.e.products(now=self.now+2))
@@ -76,8 +77,15 @@ class V21(unittest.TestCase):
         self.assertFalse(vmrack_render.allowed_request('https://example.org/','GET'))
 
     def test_operation_and_coverage_are_independent(self):
-        cov=registry.coverage(self.e.products(),[{'name':'dmitpid.snapshot','status':'error'}],self.e.config)
+        cov=registry.coverage(self.e.products(),[{'name':'dmitea.snapshot','status':'error'}],self.e.config)
         d=next(r for r in cov['merchants'] if r['id']=='dmit')
         self.assertEqual(d['operation_state'],'error')
         self.assertEqual(d['products'],d['in_stock']+d['out_of_stock'])
         self.assertEqual(d['inventory_coverage'],0)
+
+    def test_third_party_exact_time_and_no_official_requests(self):
+        html='<table><tr><td>洛杉矶 Pro Wee-$39.9 PID: 587bce30</td><td>❌ 无货</td><td>10分钟</td><td>2026-12-08 04:45:07</td><td>购买</td></tr></table>'
+        rows=parse('dmitea',html)
+        self.assertEqual(rows[0][:3],('183','587bce30','out'))
+        self.assertEqual(len(parse('dmitea',html.replace('Pro Wee','Pro MINI'))),0)
+        with self.assertRaises(inv.FetchError):self.e.merchant_get('dmit','https://www.dmit.io/cart.php?a=add&pid=183')

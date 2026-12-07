@@ -1,38 +1,21 @@
 #!/usr/bin/env python3
-"""Read-only acceptance of the production DMIT special PID worker in a disposable database."""
-import json
-import pathlib
-import sys
-import tempfile
-import time
+"""Acceptance of third-party public sources in a disposable database."""
+import json,pathlib,sys,tempfile,time
 sys.path.insert(0,str(pathlib.Path(__file__).resolve().parents[1]))
 import app
-from inventory import DmitPID
-
-EXPECTED={'178','179','181','182','183','186','188','209','218','219','220','231'}
-
+from dmit_special import DmitSpecial,SOURCES
 def main():
     with tempfile.TemporaryDirectory(prefix='radar-dmit-probe-') as tmp:
-        app.DB=str(pathlib.Path(tmp)/'radar.db')
-        app.init()
-        worker=DmitPID(app.ENGINE)
-        candidates=worker.candidates()
-        start=time.monotonic()
-        error=None
-        try:
-            detail=worker.snapshot()
-        except Exception as exc:
-            detail=''
-            error=str(exc)[:300]
-        with app.db() as c:
-            rows=[]
-            for p in candidates:
-                o=c.execute("SELECT status,observed FROM observations WHERE product=? AND source='dmitpid'",(p['id'],)).fetchone()
-                check=c.execute("SELECT reason,attempted FROM product_checks WHERE product=? AND source='dmitpid'",(p['id'],)).fetchone()
-                rows.append({'pid':p['pid'],'name':p['name'],'state':o['status'] if o else None,'observed':o['observed'] if o else None,'check':dict(check) if check else None})
-        verified=sum(p['state'] in ('in','out') for p in rows)
-        report={'merchant':'dmit','elapsed_s':round(time.monotonic()-start,1),'expected':len(EXPECTED),'candidates':len(rows),'verified_stock':verified,'detail':detail,'error':error,'products':rows}
+        app.DB=str(pathlib.Path(tmp)/'radar.db');app.init()
+        checks=[]
+        for name in SOURCES:
+            start=time.monotonic()
+            try:detail=DmitSpecial(app.ENGINE,name).snapshot();error=None
+            except Exception as e:detail='';error=str(e)[:300]
+            checks.append({'source':name,'detail':detail,'error':error,'elapsed_s':round(time.monotonic()-start,1)})
+        rows=app.ENGINE.products(merchant='dmit')
+        special=[p for p in rows if p.get('kind')=='special']
+        report={'merchant':'dmit','checks':checks,'special':len(special),'verified':sum(p['stock_verified'] for p in special),'products':[{'pid':p.get('pid'),'name':p['name'],'stock_verified':p['stock_verified'],'source':p['inventory_source'],'observed':p['stock_checked_at']} for p in special]}
         print(json.dumps(report,ensure_ascii=False,indent=2),flush=True)
-        return int(bool(error) or {p['pid'] for p in rows}!=EXPECTED or verified!=len(EXPECTED))
-
+        return int(report['special']<15 or report['verified']<13)
 if __name__=='__main__':sys.exit(main())

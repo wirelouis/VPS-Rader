@@ -50,12 +50,12 @@ def coverage(products, health, config):
         rows=groups[key]; stats=stock_counts(rows);live=[p for p in rows if verified(p)]
         fast=[p for p in live if p.get('inventory_source') not in LOW_FREQUENCY]
         slow=[p for p in live if p.get('inventory_source') in LOW_FREQUENCY]
-        direct=[p for p in live if any(o.get('fresh') and o.get('status') in ('in','out') and o['source'] not in {'stockping','kunai',*LOW_FREQUENCY} for o in p.get('sources',[]))]
+        direct=[p for p in live if any(o.get('fresh') and o.get('status') in ('in','out') and o['source'] not in {'stockping','kunai',*config_policy.DMIT_SPECIAL_SOURCES,*LOW_FREQUENCY} for o in p.get('sources',[]))]
         seen={o['source'] for p in live for o in p.get('sources',[]) if o.get('fresh') and o.get('status') in ('in','out')}
         # Report actual relevant workers, not generic adapter labels. Aggregate
         # transport errors apply to its known merchants, even before any product exists.
         h=[x for x in health if x['name'].endswith('.'+key) or x['name']==key+'.snapshot']
-        if key=='dmit':h += [x for x in health if x['name']=='dmitpid.snapshot']
+        if key=='dmit':h += [x for x in health if x['name'].split('.')[0] in config_policy.DMIT_SPECIAL_SOURCES]
         if entry['aggregate']:
             h += [x for x in health if x['name'] in ('stockping.snapshot','kunai.snapshot')]
         h=list({x['name']:x for x in h}.values())
@@ -70,7 +70,7 @@ def coverage(products, health, config):
         elif h and not active:monitor='disabled'
         elif rows:monitor='catalogued'
         else:monitor='pending' 
-        specific=[x for x in active if x['name'].endswith('.'+key) or x['name']==key+'.snapshot' or key=='dmit' and x['name']=='dmitpid.snapshot']
+        specific=[x for x in active if x['name'].endswith('.'+key) or x['name']==key+'.snapshot' or key=='dmit' and x['name'].split('.')[0] in config_policy.DMIT_SPECIAL_SOURCES]
         relevant=specific or active
         if monitor=='disabled':operation='disabled'
         elif any(x['status'] in ('error','stale') for x in relevant):operation='degraded' if any(x['status']=='ok' for x in relevant) else 'error'
@@ -83,7 +83,7 @@ def coverage(products, health, config):
         else:status='pending'
         out.append(dict(id=key,name=entry['name'],target=key in REGISTRY,aggregate_reported=entry['aggregate'],adapter=entry['adapter'],
             official_pages=entry['pages'],products=stats['total'],in_stock=stats['in'],out_of_stock=stats['out'],fresh=stats['verified'],fast_fresh=stats['fast'],slow_fresh=stats['slow'],direct_fresh=len(direct),fallback_out=stats['fallback_out'],active_products=stats['active'],inventory_coverage=stats['coverage'],check_failed=sum(p.get('inventory_state')=='check_failed' for p in rows),stale=sum(p.get('inventory_state')=='stale' for p in rows),catalog_only=sum(p.get('inventory_state')=='unverified' for p in rows),
-            special=sum(p.get('kind')=='special' for p in rows),with_pid=sum(bool(p.get('pid')) for p in rows),
+            special=sum(p.get('kind')=='special' for p in rows),special_verified=sum(p.get('kind')=='special' and verified(p) for p in rows),with_pid=sum(bool(p.get('pid')) for p in rows),
             sources=sorted(seen),state=status,monitor_state=monitor,operation_state=operation,last_stock_checked_at=max((p.get('stock_checked_at') or 0 for p in live),default=0) or None,checks=h))
     enabled=[x for x in out if x['target'] and x['monitor_state']!='disabled']
     enabled_ids={x['id'] for x in enabled};active_stats=stock_counts(p for p in products if p['merchant'] in enabled_ids)

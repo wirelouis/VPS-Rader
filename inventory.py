@@ -316,8 +316,6 @@ class Engine:
         self._merchant_due = {}
         self._merchant_blocked = {}
         self._merchant_denials = {}
-        self._dmit_pid_gap=20
-        self._dmit_pid_clean_rounds=0
         self._stock_check_lock=threading.Lock()
         self._stock_check_inflight=set()
         self._stock_check_completed={}
@@ -338,6 +336,8 @@ class Engine:
 
     def merchant_get(self, merchant, url, headers=None, timeout=20, allowed_hosts=None):
         """Serialize public page requests per merchant across all workers; honor Retry-After."""
+        if merchant=='dmit' or urllib.parse.urlsplit(url).hostname in hosts_for('dmit'):
+            raise FetchError('DMIT official collection disabled by policy')
         with self._gate_lock:
             lock = self._merchant_locks.setdefault(merchant, threading.Lock())
         with lock:
@@ -346,7 +346,7 @@ class Engine:
                 raise FetchError(blocked[1],max(1,int(blocked[0]-time.monotonic())),blocked[2],deferred=True)
             if self.stop.wait(max(0, self._merchant_due.get(merchant,0)-time.monotonic())):
                 raise FetchError('monitor stopping')
-            gap=self._dmit_pid_gap if merchant=='dmit' else max(env_int('DISCOVERY_GAP'),20 if merchant in SENSITIVE_STORES else 0)
+            gap=max(env_int('DISCOVERY_GAP'),20 if merchant in SENSITIVE_STORES else 0)
             request_headers=dict(headers or {})
             if merchant in SENSITIVE_STORES and 'text/html' in request_headers.get('Accept',''):
                 # Allow normal CDN caching. direct_time still enforces Age, Date and TTL.
@@ -361,8 +361,6 @@ class Engine:
                 return result
             except Exception as ex:
                 retry=getattr(ex,'retry',0)
-                if merchant=='dmit':
-                    self._dmit_pid_gap=20;self._dmit_pid_clean_rounds=0
                 if str(ex)=='HTTP 403':
                     n=min(self._merchant_denials.get(merchant,0)+1,6)
                     self._merchant_denials[merchant]=n
@@ -465,6 +463,10 @@ class Engine:
             self.migrate_merchant_aliases(c)
             self.migrate_ppf_public(c)
             self.migrate_dmit_special(c)
+            # Retire only live direct DMIT claims; historical events and prices survive.
+            for table in ('observations','pending','product_checks','observation_clock'):
+                c.execute(f"DELETE FROM {table} WHERE source IN ('dmitpid','official','detail','whmcs','gap','custom') AND product IN (SELECT id FROM products WHERE json_extract(payload,'$.merchant')='dmit')")
+            c.execute("DELETE FROM source_health WHERE name IN ('dmitpid.snapshot','gap.dmit','official.dmit','details.dmit','whmcs.merchant.dmit')")
             from gap_review import reconcile_exact_catalogue
             reconcile_exact_catalogue(self,c,rt.now_s())
             self.migrate_lifecycle(c,rt.now_s())
@@ -686,7 +688,7 @@ class Engine:
         return {'transport':transport,'contracts':contracts,
                 'switches':{k:env_bool(k,default) for k,default in (
                     ('STOCKPING_ENABLED',True),('KUNAI_ENABLED',True),('SSE_ENABLED',True),('PPFLIGHT_ENABLED',True),
-                    ('WHMCS_ENABLED',True),('DMITPID_ENABLED',True),('VMRACK_ENABLED',True),('BUHUOLE_ENABLED',False),('DISCOVERY_ENABLED',True),('SPACEVPS_ENABLED',False),('OVH_ENABLED',True),('CUBECLOUD_ENABLED',True),('AKILE_ENABLED',True))},
+                    ('WHMCS_ENABLED',True),('DMITEA_ENABLED',True),('DMITQIXI_ENABLED',True),('DMITDING_ENABLED',True),('VMRACK_ENABLED',True),('BUHUOLE_ENABLED',False),('DISCOVERY_ENABLED',True),('SPACEVPS_ENABLED',False),('OVH_ENABLED',True),('CUBECLOUD_ENABLED',True),('AKILE_ENABLED',True))},
                 'observation_ttl_s':self.ttl,'poll_interval_s':self.core.INTERVAL}
 
     def get_cursor(self, name):
@@ -701,7 +703,8 @@ class Engine:
     def winner(self, c, key, now):
         lifecycle=c.execute('SELECT archived_at FROM product_lifecycle WHERE product=?',(key,)).fetchone()
         rows = c.execute("SELECT * FROM observations WHERE product=? AND (status IN ('in','out') OR (source='ppflight' AND status='unknown')) AND observed<=? AND observed+ttl>=? AND observed>=?", (key, now+5, now,lifecycle[0] if lifecycle else 0)).fetchall()
-        return next(iter(contract.valid_observations(rows,now)),None)
+        special=bool(key.startswith('dmit:') and c.execute("SELECT 1 FROM products WHERE id=? AND json_extract(payload,'$.kind')='special'",(key,)).fetchone())
+        return next(iter(contract.valid_observations(rows,now,newest=special)),None)
 
     @staticmethod
     def remember_stock(c,key,observation):
@@ -782,6 +785,7 @@ class Engine:
 
     def ingest(self, c, source, row, upstream, state, observed, now, ttl=None, notify=True, record_quote=False, snapshot_cutoff=None, check_reason=None, time_basis=None):
         row = catalog_quality.normalize(row)
+        if row.get('merchant')=='dmit' and source in ('dmitpid','official','detail','whmcs','gap','custom'):return False
         if source in ('catalog','official','vmrack','detail','buhuole','cubecloud','ovh','stockping','kunai','ppflight','akile') and (row.get('specs') or row.get('traffic')):
             from catalog_display import product_specs
             parsed=product_specs(row,include_reference=False)
@@ -884,7 +888,7 @@ class Engine:
         self.check_product(c,key,source,'ok' if state in ('in','out') else 'sales_unavailable',now,observed)
         c.execute('INSERT OR REPLACE INTO observations VALUES(?,?,?,?,?,?)', (key, source, state, observed, now, ttl))
         if state in ('in','out'):
-            basis=time_basis or ('direct_check' if source in ('official','detail','whmcs','dmitpid','gap','akile','cubecloud','ovh','vmrack') else 'source_snapshot' if source in ('ppflight','spacevps','buhuole') else 'legacy_unspecified')
+            basis=time_basis or ('direct_check' if source in ('official','detail','whmcs','gap','akile','cubecloud','ovh','vmrack') else 'source_snapshot' if source in ('ppflight','spacevps','buhuole','dmitea','dmitqixi','dmitding') else 'legacy_unspecified')
             c.execute('INSERT OR REPLACE INTO observation_clock VALUES(?,?,?,?)',(key,source,observed,basis))
         archived=c.execute('SELECT archived_at FROM product_lifecycle WHERE product=?',(key,)).fetchone()
         winner = self.winner(c, key, now)
@@ -895,8 +899,11 @@ class Engine:
             c.execute('INSERT OR IGNORE INTO sales_lifecycle_history VALUES(?,?,?,?,?)',(key,'reopened',now,'verified_purchase',source))
             c.execute('DELETE FROM product_lifecycle WHERE product=?',(key,))
             c.execute('INSERT OR REPLACE INTO lifecycle_restored VALUES(?,?)',(key,now))
-        direct_restock=bool(source in ('dmitpid','gap','whmcs') and state=='in' and previous_confirmed and previous_confirmed['status']=='out' and observed>previous_confirmed['observed'] and (not previous or previous['status']=='out'))
+        direct_restock=bool((source in ('gap','whmcs') or source in policy.DMIT_SPECIAL_SOURCES or (payload.get('merchant')=='dmit' and payload.get('kind')=='special' and source in policy.AGGREGATES)) and state=='in' and previous_confirmed and previous_confirmed['status']=='out' and observed>previous_confirmed['observed'] and (not previous or previous['status']=='out'))
         changed=bool(previous and previous['source']==source and previous['status'] in ('in','out') and previous['status']!=state)
+        if payload.get('merchant')=='dmit' and payload.get('kind')=='special' and previous_confirmed and winner and winner['status']=='in' and previous_confirmed['status']=='in':
+            # Replayed data or source replacement is not another restock.
+            changed=False;direct_restock=False;reopened=False
         self.remember_stock(c,key,winner)
         if not notify or not winner or winner['source']!=source or winner['status'] not in ('in','out') or not (changed or reopened or direct_restock):
             return False
@@ -956,7 +963,7 @@ class Engine:
             p=catalog_quality.normalize(json.loads(r['payload']));p['id']=r['id']; obs=observations[r['id']]
             if p.get('merchant') in RETIRED or catalog_quality.non_vps(p):continue
             archived=lifecycle.get(r['id'])
-            valid=contract.valid_observations([o for o in obs if not archived or o['observed']>=archived['archived_at']],now)
+            valid=contract.valid_observations([o for o in obs if not archived or o['observed']>=archived['archived_at']],now,newest=p.get('merchant')=='dmit' and p.get('kind')=='special')
             w=valid[0] if valid else None
             latest=max(obs,key=lambda o:(o['received'],o['observed']),default=None)
             past=[o for o in obs if o['status'] in ('in','out') and 0<o['observed']<=now+5]
@@ -1046,6 +1053,7 @@ class Engine:
         from akile import Akile
         from cubecloud import CubeCloud
         from gap_review import GapReview
+        from dmit_special import DmitSpecial
         with self.core.db(write=True) as c:
             if not env_bool('DISCOVERY_ENABLED',True):c.execute("DELETE FROM observations WHERE source IN ('official','detail','gap')");c.execute("DELETE FROM pending WHERE source IN ('official','detail','gap')");c.execute("DELETE FROM source_health WHERE name LIKE 'gap.%'")
             # Custom mappings may change on restart: discard cached stock and establish a fresh baseline.
@@ -1064,9 +1072,9 @@ class Engine:
         self.adapters = [
             Aggregate(self,'stockping',policy.api_url('STOCKPING_API'),self.core.INTERVAL),
             Aggregate(self,'kunai',policy.api_url('KUNAI_API'),env_int('KUNAI_INTERVAL')),
-            PPFlight(self), WHMCS(self), DmitPID(self), VMRack(self), OVH(self), Buhuole(self), SpaceVPS(self), Akile(self), CubeCloud(self)]
+            PPFlight(self), WHMCS(self), DmitSpecial(self,'dmitea'), DmitSpecial(self,'dmitqixi'), DmitSpecial(self,'dmitding'), VMRack(self), OVH(self), Buhuole(self), SpaceVPS(self), Akile(self), CubeCloud(self)]
         for adapter in self.adapters:
-            enabled = env_bool(adapter.name.upper()+'_ENABLED', adapter.name not in ('buhuole','spacevps')) and (adapter.name not in ('akile','cubecloud','ppflight','ovh','vmrack') or adapter.name not in self.config.get('disabled_merchants',[])) and (adapter.name!='dmitpid' or 'dmit' not in self.config.get('disabled_merchants',[]) and env_bool('WHMCS_ENABLED',True))
+            enabled = env_bool(adapter.name.upper()+'_ENABLED', adapter.name not in ('buhuole','spacevps')) and (adapter.name not in ('akile','cubecloud','ppflight','ovh','vmrack') or adapter.name not in self.config.get('disabled_merchants',[])) and (adapter.name not in policy.DMIT_SPECIAL_SOURCES or 'dmit' not in self.config.get('disabled_merchants',[]))
             if not enabled:
                 self.health(adapter.name+'.snapshot','disabled','配置中未启用')
                 if isinstance(adapter,Aggregate):
@@ -1085,6 +1093,7 @@ class Engine:
                 threading.Thread(target=adapter.event_loop,daemon=True,name=adapter.name+'-events').start()
         # All registered merchant pages have independent workers and failures are isolated.
         for key,entry in REGISTRY.items():
+            if key=='dmit':continue
             if key in AGGREGATE_STOCK_ONLY and key not in AGGREGATE_METADATA_ONLY:continue
             if key=='cubecloud':
                 self.invalidate_merchant('official',key);self.invalidate_merchant('detail',key)
@@ -1100,7 +1109,7 @@ class Engine:
         # Only unbound, already catalogued exact product addresses can enter
         # this low-frequency queue. No new full merchant discovery workers.
         if env_bool('DISCOVERY_ENABLED',True):
-            for merchant in sorted(AGGREGATE_STOCK_ONLY-set(self.config.get('disabled_merchants',[]))):
+            for merchant in sorted(AGGREGATE_STOCK_ONLY-set(self.config.get('disabled_merchants',[]))-{'dmit'}):
                 if not hosts_for(merchant) or (REGISTRY[merchant]['adapter'] not in ('whmcs','links') and merchant!='vps'):continue
                 gap=GapReview(self,merchant);self.adapters.append(gap)
                 threading.Thread(target=gap.loop,daemon=True,name=gap.health_name).start()
@@ -1811,74 +1820,6 @@ def dmit_model(name):
     text=re.sub(r'[^a-z0-9.]','',str(name or '').casefold())
     text=text.removeprefix('pvm.').replace('shinawaga','shinagawa')
     return text
-
-
-class DmitPID(Adapter):
-    """Dedicated reviewed special PID sweep. Never infer stock from a missing page."""
-    def __init__(self,e):
-        super().__init__(e,'dmitpid',env_int('DMIT_PID_INTERVAL'))
-
-    def candidates(self):
-        rows=self.e.products(merchant='dmit')
-        out={}
-        for p in rows:
-            pid=str(p.get('pid') or '')
-            if p.get('kind')!='special' or not pid.isdigit():continue
-            u=urllib.parse.urlsplit(p.get('url') or '')
-            q=dict(urllib.parse.parse_qsl(u.query))
-            if u.scheme!='https' or u.hostname not in HOSTS['dmit'] or not u.path.endswith('/cart.php') or q.get('a')!='add' or q.get('pid')!=pid:continue
-            if pid in out:
-                # Prefer numeric canonical product; never poll one PID twice.
-                if p['id']=='dmit:'+pid:out[pid]=p
-            else:out[pid]=p
-        return sorted(out.values(),key=lambda p:int(p['pid']))
-
-    def snapshot(self):
-        from discovery import direct_time,Tree,CHALLENGE
-        rows=self.candidates()
-        if not rows:raise ValueError('No reviewed DMIT special PID')
-        started=time.monotonic();valid=attempted=transport_ok=0
-        ttl=max(self.e.ttl,self.interval*3,len(rows)*(self.e._dmit_pid_gap+5)*2)
-        for p in rows:
-            if self.e.stop.is_set():break
-            if not self.e.claim_stock_check(p['id'],time.monotonic()):continue
-            attempted+=1;pid=p['pid'];url=p['url']
-            try:
-                code,h,body,final=self.e.merchant_get('dmit',url,{'Accept':'text/html'},timeout=15,allowed_hosts=HOSTS['dmit'])
-                html=body.decode('utf-8',errors='replace');now=int(time.time())
-                if CHALLENGE.search(Tree(html).root.text()[:6000]):
-                    self.e._dmit_pid_gap=20;self.e._dmit_pid_clean_rounds=0
-                    raise FetchError('DMIT challenge; stopped',900)
-                if code==200:transport_ok+=1
-                st=whmcs_state(html,final,pid,HOSTS['dmit'],url,p.get('name')) if code==200 else 'unknown'
-                if st=='in':
-                    # A reassigned PID is not the same special offer. Match an
-                    # explicit model heading (including PVM prefix/known typo).
-                    model=dmit_model(p['name'])
-                    headings=[dmit_model(n.text()) for n in Tree(html).root.walk() if n.tag in ('h1','h2','h3','h4','h5','strong','label')]
-                    if not any(v==model for v in headings):st='unknown'
-                ts=direct_time(h,now,ttl)
-                with self.e.core.db(write=True) as c:
-                    if st in ('in','out') and ts is not None:
-                        self.e.ingest(c,self.name,p,'dmit:'+pid,st,ts,now,ttl=ttl)
-                        valid+=1
-                    else:self.e.check_product(c,p['id'],self.name,'no_explicit_stock_signal',now,ts)
-            except Exception as ex:
-                if not getattr(ex,'deferred',False):
-                    match=re.fullmatch(r'HTTP (\d{3})',str(ex))
-                    with self.e.core.db(write=True) as c:self.e.check_product(c,p['id'],self.name,'http_'+match.group(1) if match else 'transport_error',int(time.time()))
-                self.e._dmit_pid_clean_rounds=0;self.e._dmit_pid_gap=20
-                if getattr(ex,'retry',0):raise
-            finally:self.e.release_stock_check(p['id'])
-        if attempted==len(rows) and transport_ok==attempted and valid>0:
-            self.e._dmit_pid_clean_rounds+=1
-            if self.e._dmit_pid_clean_rounds>=3:
-                self.e._dmit_pid_gap=max(env_int('WHMCS_REQUEST_GAP'),self.e._dmit_pid_gap-2)
-                self.e._dmit_pid_clean_rounds=0
-        else:self.e._dmit_pid_clean_rounds=0
-        if valid!=len(rows):raise (CoverageIncomplete if valid else ValueError)(f'{valid}/{len(rows)} 明确库存；{attempted} 个已检查；请求间隔 {self.e._dmit_pid_gap} 秒')
-        elapsed=round(time.monotonic()-started)
-        return f'{valid}/{len(rows)} 明确库存；{attempted} 个已检查；本轮 {elapsed} 秒；请求间隔 {self.e._dmit_pid_gap} 秒'
 
 
 class VMRackEmptyCatalog(ValueError):

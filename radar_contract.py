@@ -54,10 +54,18 @@ def resolve_alias(c,key):
 def observation_rank(o):
     return policy.PRIORITY.get(o['source'],0),o['observed'],o['source']
 
-def valid_observations(rows,now):
-    return sorted((o for o in rows if (o['status'] in ('in','out') or
+def valid_observations(rows,now,newest=False):
+    valid=sorted((o for o in rows if (o['status'] in ('in','out') or
         o['source']=='ppflight' and o['status']=='unknown') and rt.fresh(o['observed'],now,o['ttl'])),
-        key=observation_rank,reverse=True)
+        key=(lambda o:(o['observed'],*observation_rank(o))) if newest else observation_rank,reverse=True)
+    if newest and valid:
+        # Conflicting evidence at the newest identical observation time is not
+        # proof of availability. Never fall through to an older positive.
+        latest=valid[0]['observed']
+        if len({o['status'] for o in valid if o['observed']==latest})>1:return []
+        # Older observations are not allowed to resurrect a newer known out.
+        return [o for o in valid if o['status']==valid[0]['status']]
+    return valid
 
 def classify(winner,archived=False):
     # Lifecycle is evidence provenance, not a third stock classification.

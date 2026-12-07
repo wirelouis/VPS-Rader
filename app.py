@@ -543,7 +543,9 @@ def product_gaps(rows, engine=None, checks=None, now=None):
   if adapter in ('whmcs','links','table'):candidates.add('official')
   if entry.get('check_product_pages'):candidates.add('detail')
   if adapter in ('vmrack','ppflight','ovh','akile','cubecloud'):candidates.add(adapter)
-  if merchant=='dmit' and p.get('kind')=='special' and p.get('pid'):candidates.add('dmitpid')
+  if merchant=='dmit':
+   candidates.difference_update(('dmitpid','official','detail','whmcs','gap','custom'))
+   if p.get('kind')=='special':candidates.update(policy.DMIT_SPECIAL_SOURCES)
   if merchant=='cubecloud':candidates.add('cubecloud')
   if engine is not None:
    if merchant in engine.config.get('whmcs_merchants',[]):candidates.add('whmcs')
@@ -555,7 +557,7 @@ def product_gaps(rows, engine=None, checks=None, now=None):
    refs=[source+'.merchant.'+merchant,('details.' if source=='detail' else source+'.')+merchant,source+'.snapshot']
    h=next((health[x] for x in refs if x in health),{})
    o=status_by_source.get(source);a=attempts.get(source,{})
-   disabled=(merchant in registry.AGGREGATE_STOCK_ONLY and source in registry.DIRECT_STOCK_SOURCES) or h.get('status')=='disabled' or (source in ('whmcs','dmitpid','vmrack','ppflight','buhuole','stockping','kunai','spacevps','ovh','akile','cubecloud') and switches.get(source.upper()+'_ENABLED') is False) or (source in ('official','detail','gap') and switches.get('DISCOVERY_ENABLED') is False)
+   disabled=(merchant in registry.AGGREGATE_STOCK_ONLY and source in registry.DIRECT_STOCK_SOURCES) or h.get('status')=='disabled' or (source in ('whmcs','dmitea','dmitqixi','dmitding','vmrack','ppflight','buhuole','stockping','kunai','spacevps','ovh','akile','cubecloud') and switches.get(source.upper()+'_ENABLED') is False) or (source in ('official','detail','gap') and switches.get('DISCOVERY_ENABLED') is False)
    if disabled:reason='source_disabled'
    elif a and (not o or a['attempted']>=o['received']):reason=a['reason']
    elif o and o['status']=='unknown':reason='unknown_legacy_observation'

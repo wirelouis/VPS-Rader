@@ -135,7 +135,7 @@ def current_quote(c,key,now,source=None):
 
 def alert_quote(c,key,now,source):
     # Match alerts against the same quote displayed in the sent message.
-    if source in ('ppflight','ovh','vmrack','official','detail','whmcs','dmitpid','gap','custom'):
+    if source in ('ppflight','ovh','vmrack','official','detail','whmcs','gap','custom'):
         return current_quote(c,key,now,source)
     if not source:return None
     row=c.execute('SELECT * FROM quotes WHERE product=? AND source=? AND last_seen>=? AND last_seen<=?',(key,source,now-rt.PRICE_TTL_S,now+rt.FUTURE_TOLERANCE_S)).fetchone()

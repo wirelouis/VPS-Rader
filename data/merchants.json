@@ -243,7 +243,7 @@
     "adapter": "whmcs",
     "evidence": "official_page_reference",
     "live_verified": false,
-    "note": "Current official product and pricing pages; reference prices and ambiguous model names are not live PID stock.",
+    "note": "StockPing/KunAI plus DMITea special offers; Qixi and VPSding are supplementary, timestamps required. Official PID retained only as identity/link.",
     "retired": false,
     "aliases": [],
     "link_hosts": [
