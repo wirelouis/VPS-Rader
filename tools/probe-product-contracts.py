@@ -73,7 +73,7 @@ def bhl():
         out[m]={'counts':dict(collections.Counter(s for _,_,s,_ in rr)),'examples':[{'name':r['name'],'key':k,'region':r['region'],'url':r['url'],'price':r['price'],'specs':r['specs'],'traffic':r['traffic'],'state':s} for r,k,s,t in rr[:3]]}
     return out
 def main():
-    tasks={'aggregate':aggregate,'ovh':ovh,'cubecloud':cube,'hostdare':lambda:page('hostdare',REGISTRY['hostdare']['pages'][0]),'dedione':lambda:page('dedione',REGISTRY['dedione']['pages'][0]),'digitalvirt':lambda:page('digitalvirt','https://www.digitalvirt.com/store/jp-vps-lite'),'nosla':lambda:page('nosla',REGISTRY['nosla']['pages'][1]),'buhuole':bhl,'digitalvirt_detail':lambda:details('digitalvirt','https://www.digitalvirt.com/cart.php?a=add&pid=42','JP-L1-1C1G','digitalvirt:42'),'dedione_detail':lambda:details('dedione','https://dedione.com/store/special-vps-plans/20250927-kc-special-2099','20250927-KC-Special-20.99','dedione:official:6c56fd1cee2feda3a82aeb0e')}
+    tasks={'aggregate':aggregate,'ovh':ovh,'cubecloud':cube,'hostdare':lambda:page('hostdare',REGISTRY['hostdare']['pages'][0]),'digitalvirt':lambda:page('digitalvirt','https://www.digitalvirt.com/store/jp-vps-lite'),'nosla':lambda:page('nosla',REGISTRY['nosla']['pages'][1]),'buhuole':bhl,'digitalvirt_detail':lambda:details('digitalvirt','https://www.digitalvirt.com/cart.php?a=add&pid=42','JP-L1-1C1G','digitalvirt:42')}
     out={}
     def run(key,fn):
         try:return key,fn()
