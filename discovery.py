@@ -71,6 +71,14 @@ def product_link(url, m, hosts):
     if pid.isdigit() and (p.path.endswith('/cart.php') and q.get('a')=='add' or p.path.endswith('/aff.php')):
         u=urllib.parse.urlunsplit(('https',p.netloc,p.path.rsplit('/',1)[0]+'/cart.php',urllib.parse.urlencode({'a':'add','pid':pid}),''))
         return m+':'+pid,pid,u
+    # WHMCS SEO links are stable two-segment product routes, not category IDs.
+    # Keep them source-local until a merchant-provided PID binding is verified.
+    route=q.get('rp','') or p.path
+    if REGISTRY.get(m,{}).get('adapter')=='whmcs' and m!='digitalvirt' and re.fullmatch(r'/store/[a-zA-Z0-9_-]+/[a-zA-Z0-9_-]+/?',route):
+        path=route.rstrip('/')
+        if EXCLUDE_GROUP.search(path):return None
+        u=urllib.parse.urlunsplit(('https',p.netloc,path,'',''))
+        return m+':official:'+digest(path),'',u
     if m=='digitalvirt' and re.fullmatch(r'/store/[a-zA-Z0-9_-]+/[a-zA-Z0-9_-]+/?',p.path):
         # Official product slug, not a PID or group URL. Keep it distinct from historical PID archives.
         path=p.path.rstrip('/');u=urllib.parse.urlunsplit(('https',p.netloc,path,'',''))
@@ -116,8 +124,9 @@ def parse_catalog(html,base,merchant,hosts,allow_stock=True):
     if CHALLENGE.search(text):raise ValueError('challenge or maintenance page')
     links={};groups=set();anchors={}
     for n in nodes:
-        if n.tag!='a' or not n.attrs.get('href'):continue
-        url=urllib.parse.urljoin(base,n.attrs['href']);link=product_link(url,merchant,hosts)
+        href=n.attrs.get('href') if n.tag=='a' else n.attrs.get('data-href') if n.tag=='button' else ''
+        if not href:continue
+        url=urllib.parse.urljoin(base,href);link=product_link(url,merchant,hosts)
         if link:anchors[n]=link
         g=category_url(url,n.text(),hosts) if not link else ''
         if g:groups.add(g)
@@ -275,9 +284,14 @@ def detail_state(html,url,merchant,expected_key,hosts):
     if not link or link[0]!=expected_key:return 'unknown'
     text=Tree(html).root.text()
     if CHALLENGE.search(text[:6000]):return 'unknown'
-    if merchant in ('buyvm','spartanhost') and link[1]:
-        from inventory import whmcs_state
-        return whmcs_state(html,url,link[1],hosts)
+    if REGISTRY.get(merchant,{}).get('adapter')=='whmcs' and merchant!='digitalvirt':
+        if link[1]:
+            from inventory import whmcs_state
+            return whmcs_state(html,url,link[1],hosts)
+        # Exact slug identity was checked above. A product-specific sold-out
+        # message is sufficient; absence of it never implies stock.
+        if re.search(r'\b(?:the (?:plan|product) you (?:selected|have selected)|this (?:product|plan)) (?:is|has been) (?:currently |temporarily )?(?:out of stock|sold out)\b|该产品已售罄|此产品已售罄',text,re.I):return 'out'
+        return 'unknown'
     if merchant=='cloudcone':
         out=bool(re.search(r'\bthis plan is out of stock\b',text,re.I))
         count=re.findall(r'\bonly\s+(\d+)\s+available in stock\b',text,re.I)

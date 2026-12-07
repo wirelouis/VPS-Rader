@@ -1,10 +1,10 @@
 FROM python:3.12-alpine
 WORKDIR /app
-COPY app.py inventory.py registry.py discovery.py features.py /app/
+COPY app.py inventory.py registry.py discovery.py features.py subscriptions.py supplement.py /app/
 COPY web /app/web
 COPY tools /app/tools
-COPY data/seed.json data/official-seed.json data/monitor.json data/merchants.json data/sources.json /app/data/
-ENV PYTHONUNBUFFERED=1 DB_PATH=/state/radar.db
+COPY data/seed.json data/official-seed.json data/archive-extra.json data/monitor.json data/merchants.json data/sources.json /app/data/
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 DB_PATH=/state/radar.db
 RUN mkdir /state && adduser -D -u 10001 radar && chown radar /state
 USER radar
 EXPOSE 8080

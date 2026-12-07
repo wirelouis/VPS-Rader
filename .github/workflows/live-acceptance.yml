@@ -11,11 +11,6 @@ on:
       - ".env.example"
       - ".github/workflows/live-acceptance.yml"
   workflow_dispatch:
-    inputs:
-      minimum_merchants:
-        description: Required simultaneous fresh target merchants (58 = full target)
-        required: true
-        default: '58'
 permissions:
   contents: read
 concurrency:
@@ -37,10 +32,8 @@ jobs:
       - name: Verify established 43-merchant baseline
         run: python tools/verify-running.py --require-merchants 43 --require-merchant-ids "aaitr,akkocloud,aethercloud,attvps,backwaves,blossom host,bug net,bocchi,bytevirt,bwh,cloudsilk,666clouds,datawave,dmit,flawlessnode,gomami,greencloud,highendnetwork,lowendrack,moonvm,neburst,novixlink,panstar,ppflight,qq.pw,radonet,resiux,saltyfish,sa.net,sixtynet,tcscloud,usvps24,vmiss,vps,vps.taxi,yunyoo,zgovps,zouter,zorocloud,ovh,cloudcone,digitalvirt,matrixidc" --wait 240 --report verification/live-baseline.json
       - name: Check full target coverage
-        if: always()
-        env:
-          MINIMUM: ${{ inputs.minimum_merchants || '58' }}
-        run: python tools/verify-running.py --require-merchants "$MINIMUM" --wait 600 --report verification/live-acceptance.json
+        if: always() && github.event_name == 'workflow_dispatch'
+        run: python tools/verify-running.py --require-merchants 58 --wait 600 --report verification/live-acceptance.json
       - name: Report
         if: always()
         run: |

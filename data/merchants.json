@@ -174,6 +174,7 @@
     "name": "GreenCloud",
     "aggregate": true,
     "pages": [
+      "https://billing.greencloudvps.com/cart.php",
       "https://greencloudvps.com/"
     ],
     "hosts": [
@@ -431,6 +432,7 @@
     "name": "RackNerd",
     "aggregate": false,
     "pages": [
+      "https://my.racknerd.com/cart.php",
       "https://my.racknerd.com/index.php?rp=/store/new-year-specials",
       "https://my.racknerd.com/index.php?rp=/store/special-promos",
       "https://www.racknerd.com/"
@@ -442,7 +444,8 @@
     ],
     "adapter": "whmcs",
     "evidence": "official_page_reference",
-    "live_verified": false
+    "live_verified": false,
+    "check_product_pages": true
   },
   {
     "id": "cloudcone",
@@ -501,6 +504,7 @@
     "name": "BuyVM",
     "aggregate": false,
     "pages": [
+      "https://my.frantech.ca/cart.php",
       "https://buyvm.net/kvm-dedicated-server-slices"
     ],
     "hosts": [
@@ -550,7 +554,8 @@
     ],
     "adapter": "whmcs",
     "evidence": "official_page_reference",
-    "live_verified": false
+    "live_verified": false,
+    "check_product_pages": true
   },
   {
     "id": "digitalvirt",
@@ -592,7 +597,8 @@
     ],
     "adapter": "whmcs",
     "evidence": "official_page_reference",
-    "live_verified": false
+    "live_verified": false,
+    "check_product_pages": true
   },
   {
     "id": "cubecloud",
@@ -607,7 +613,8 @@
     ],
     "adapter": "whmcs",
     "evidence": "official_page_reference",
-    "live_verified": false
+    "live_verified": false,
+    "check_product_pages": true
   },
   {
     "id": "dedione",
@@ -622,7 +629,8 @@
     ],
     "adapter": "whmcs",
     "evidence": "official_page_reference",
-    "live_verified": false
+    "live_verified": false,
+    "check_product_pages": true
   },
   {
     "id": "evoxt",
@@ -650,6 +658,7 @@
     "name": "LisaHost",
     "aggregate": false,
     "pages": [
+      "https://lisahost.com/cart.php",
       "https://lisahost.com/cart.php?gid=13"
     ],
     "hosts": [
@@ -658,7 +667,8 @@
     ],
     "adapter": "whmcs",
     "evidence": "official_page_reference",
-    "live_verified": false
+    "live_verified": false,
+    "check_product_pages": true
   },
   {
     "id": "nosla",

@@ -14,10 +14,10 @@ def main():
  while True:
   try:
    with urllib.request.urlopen(a.url.rstrip('/')+'/api/dashboard',timeout=10) as r:data=json.load(r)
-   c=data['coverage'];h=data['health'];missing=[x['id'] for x in c['merchants'] if x['target'] and not x['fresh']]
-   missing_required=sorted(required-{x['id'] for x in c['merchants'] if x['target'] and x['fresh']});passed=c['live_merchants']>=a.require_merchants and not missing_required
+   c=data['coverage'];h=data['health'];missing=[x['id'] for x in c['merchants'] if x['target'] and not x.get('fast_fresh',x['fresh'])]
+   missing_required=sorted(required-{x['id'] for x in c['merchants'] if x['target'] and x.get('fast_fresh',x['fresh'])});passed=c['live_merchants']>=a.require_merchants and not missing_required
    last={'mode':'running_service','checked_at':int(time.time()),'passed':passed,'required_live_merchants':a.require_merchants,'coverage':{k:v for k,v in c.items() if k!='merchants'},'missing_live_merchants':missing,'missing_required_merchants':missing_required,'fresh_products':h['fresh'],'sources':h['sources']}
-   last['merchants']=[{k:x[k] for k in ('id','name','target','products','fresh','direct_fresh','state','sources')} for x in c['merchants']]
+   last['merchants']=[{k:x[k] for k in ('id','name','target','products','fresh','fast_fresh','slow_fresh','direct_fresh','state','sources')} for x in c['merchants']]
    if best is None or c['live_merchants']>best['live_merchants']:best={'live_merchants':c['live_merchants'],'direct_live_merchants':c['direct_live_merchants'],'checked_at':last['checked_at'],'missing_live_merchants':missing}
    print(f"{c['live_merchants']}/{c['target_merchants']} merchants, {h['fresh']} fresh products; threshold {a.require_merchants}",flush=True)
   except Exception as e:

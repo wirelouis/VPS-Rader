@@ -2,6 +2,7 @@
 import csv, io, json, os, re, sqlite3, threading, time, urllib.request, urllib.parse, urllib.error, hashlib, pathlib, sys, logging
 from inventory import Engine, Aggregate
 import features
+import subscriptions
 import registry
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -28,8 +29,9 @@ def init():
  with db() as c:
   c.execute('PRAGMA journal_mode=WAL')
   c.executescript('''CREATE TABLE IF NOT EXISTS products(id TEXT PRIMARY KEY, payload TEXT NOT NULL, status TEXT DEFAULT 'unknown', observed INTEGER DEFAULT 0); CREATE TABLE IF NOT EXISTS subs(chat INTEGER, product TEXT, PRIMARY KEY(chat,product)); CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY AUTOINCREMENT, product TEXT, kind TEXT, ts INTEGER); CREATE TABLE IF NOT EXISTS outbox(event INTEGER, chat INTEGER, message TEXT, url TEXT, sent INTEGER DEFAULT 0, PRIMARY KEY(event,chat)); CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT);''')
-  for r in json.loads((ROOT/'data/seed.json').read_text())+json.loads((ROOT/'data/official-seed.json').read_text()): c.execute('INSERT OR IGNORE INTO products(id,payload) VALUES(?,?)',(r['id'],json.dumps(r,ensure_ascii=False)))
+  for r in json.loads((ROOT/'data/seed.json').read_text())+json.loads((ROOT/'data/official-seed.json').read_text())+json.loads((ROOT/'data/archive-extra.json').read_text()): c.execute('INSERT OR IGNORE INTO products(id,payload) VALUES(?,?)',(r['id'],json.dumps(r,ensure_ascii=False)))
  ENGINE=Engine(sys.modules[__name__]); ENGINE.init()
+ with db() as c:subscriptions.init(c)
 
 def http_json(url,data=None,timeout=15):
  headers={'Accept':'application/json','User-Agent':'VPS-Radar/0.4 (self-hosted; public API)'}
@@ -194,11 +196,15 @@ def resolve(token):
 def add_sub(chat,key):
  with db() as c:c.execute('INSERT OR IGNORE INTO subs VALUES(?,?)',(chat,key))
 
+def chat_allowed(chat):
+ ids=os.getenv('TG_ALLOWED_CHAT_IDS','').strip()
+ return not ids or str(chat) in {x.strip() for x in ids.split(',')}
+
 def handle(update):
  cb=update.get('callback_query')
  if cb:
   chat=cb.get('message',{}).get('chat',{});data=cb.get('data','')
-  if chat.get('type')!='private':return
+  if chat.get('type')!='private' or not chat_allowed(chat.get('id')):return
   tg('answerCallbackQuery',{'callback_query_id':cb['id']})
   op,_,tok=data.partition(':')
   if op=='ruleoff' and tok.isdigit():
@@ -212,13 +218,19 @@ def handle(update):
    send(chat['id'],'已取消 '+r['name'])
   return
  msg=update.get('message',{});chat=msg.get('chat',{});text=msg.get('text','').strip()
- if chat.get('type')!='private' or not text:return
+ if chat.get('type')!='private' or not text or not chat_allowed(chat.get('id')):return
  cid=chat['id'];cmd,_,arg=text.partition(' ');cmd=cmd.split('@')[0];arg=arg.strip()
+ if cmd=='/web':
+  with db() as c:code=subscriptions.create_pair(c,cid)
+  return send(cid,'网页订阅管理：打开你自己的 VPS Radar 网页，选择「订阅管理」，粘贴以下一次性配对码。5 分钟内有效，不要转发。\n\n'+code)
+ if cmd=='/webstop':
+  with db() as c:subscriptions.revoke(c,cid)
+  return send(cid,'网页会话已撤销。现有订阅保留。')
  if cmd=='/start':
   if arg.startswith('sub_'):
    r=resolve(arg[4:]);
    if r:return send(cid,'确认订阅 '+r['name']+'？',[[{'text':'订阅','callback_data':'sub:'+token_for(r['id'])}]])
-  return send(cid,'VPS 雷达\n默认没有任何订阅。\n/search MALIBU — 搜索商品\n/subscriptions — 管理单品订阅\n/watch — 条件订阅\n/rules — 管理条件订阅\n/stop — 取消所有订阅')
+  return send(cid,'VPS 雷达\n默认没有任何订阅。\n/search MALIBU — 搜索商品\n/subscriptions — 管理单品订阅\n/watch — 条件订阅\n/rules — 管理条件订阅\n/web — 网页订阅管理\n/stop — 取消所有订阅')
  if cmd=='/search':
   if not arg:return send(cid,'请输入商品名称，例如 /search MALIBU')
   matches=[r for r in products() if arg.lower() in (r['name']+' '+r['merchant']+' '+r['id']).lower()][:12]
@@ -232,11 +244,11 @@ def handle(update):
   except ValueError as e:return send(cid,str(e))
   return send(cid,'已添加条件订阅 #'+str(rid)+'\n'+features.rule_text(rule))
  if cmd=='/rules':
-  with db() as c: rows=[dict(r) for r in c.execute('SELECT id,filters FROM rules WHERE chat=? ORDER BY id',(cid,))]
+  with db() as c: rows=[dict(r) for r in c.execute('SELECT id,filters,enabled FROM rules WHERE chat=? ORDER BY id',(cid,))]
   if not rows:return send(cid,'当前没有条件订阅。')
   for start in range(0,len(rows),20):
    page=rows[start:start+20]
-   send(cid,'条件订阅 '+str(start+1)+'–'+str(start+len(page))+' / '+str(len(rows)),[[{'text':('#'+str(r['id'])+' '+features.rule_text(json.loads(r['filters'])))[:58],'callback_data':'ruleoff:'+str(r['id'])}] for r in page])
+   send(cid,'条件订阅 '+str(start+1)+'–'+str(start+len(page))+' / '+str(len(rows)),[[{'text':(('[暂停] ' if not r['enabled'] else '')+'#'+str(r['id'])+' '+features.rule_text(json.loads(r['filters'])))[:58],'callback_data':'ruleoff:'+str(r['id'])}] for r in page])
   return
  if cmd=='/unwatch':
   if not arg.isdigit():return send(cid,'使用 /unwatch 编号 删除条件订阅。')
@@ -252,7 +264,7 @@ def handle(update):
    page=rows[start:start+20];send(cid,f'单品订阅 {start+1}–{start+len(page)} / {len(rows)}，点击取消：',[[{'text':('取消 '+r['name'])[:60],'callback_data':'unsub:'+token_for(r['id'])}] for r in page])
   return
  if cmd=='/stop':
-  with db() as c:c.execute('DELETE FROM subs WHERE chat=?',(cid,));c.execute('DELETE FROM rules WHERE chat=?',(cid,));c.execute("UPDATE outbox SET sent=1,delivery_state='cancelled',finished_at=? WHERE chat=? AND sent=0",(int(time.time()),cid))
+  with db() as c:subscriptions.revoke(c,cid); c.execute('DELETE FROM subs WHERE chat=?',(cid,));c.execute('DELETE FROM rules WHERE chat=?',(cid,));c.execute("UPDATE outbox SET sent=1,delivery_state='cancelled',finished_at=? WHERE chat=? AND sent=0",(int(time.time()),cid))
   return send(cid,'已取消全部订阅。')
  send(cid,'使用 /search 搜索套餐，或 /subscriptions 管理订阅。')
 
@@ -279,7 +291,7 @@ def outbox_once():
   with db() as c:
    payload_row=c.execute('SELECT payload FROM products WHERE id=?',(r['product'],)).fetchone()
    winner=ENGINE.winner(c,r['product'],now)
-   active=payload_row and r['chat'] in features.eligible_chats(c,json.loads(payload_row['payload']),now,winner['source'] if winner else None)
+   active=payload_row and chat_allowed(r['chat']) and r['chat'] in features.eligible_chats(c,json.loads(payload_row['payload']),now,winner['source'] if winner else None)
    newer=c.execute("SELECT 1 FROM events WHERE product=? AND id>? AND kind='soldout'",(r['product'],r['event'])).fetchone()
    pending=c.execute('SELECT 1 FROM outbox WHERE event=? AND chat=? AND sent=0',(r['event'],r['chat'])).fetchone()
    payload=json.loads(payload_row['payload']) if payload_row else {}
@@ -317,12 +329,75 @@ def outbox_loop():
   time.sleep(1)
 
 class Handler(BaseHTTPRequestHandler):
- def respond(self,data,ctype='application/json; charset=utf-8'):
+ def respond(self,data,ctype='application/json; charset=utf-8',status=200):
   if not isinstance(data,bytes):data=json.dumps(data,ensure_ascii=False).encode()
-  self.send_response(200);self.send_header('Content-Type',ctype);self.send_header('Content-Length',str(len(data)));self.send_header('Cache-Control','no-store');self.end_headers();self.wfile.write(data)
+  self.send_response(status);self.send_header('X-Content-Type-Options','nosniff');self.send_header('Referrer-Policy','no-referrer');self.send_header('X-Frame-Options','DENY');self.send_header('Content-Security-Policy',"default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'");self.send_header('Content-Type',ctype);self.send_header('Content-Length',str(len(data)));self.send_header('Cache-Control','no-store');self.end_headers();self.wfile.write(data)
+ def do_POST(self):
+  path=urllib.parse.urlsplit(self.path).path
+  if path not in ('/api/session','/api/subscriptions'):return self.send_error(404)
+  try:
+   origin=self.headers.get('Origin')
+   if origin and urllib.parse.urlsplit(origin).netloc!=self.headers.get('Host',''):return self.respond({'error':'不允许跨站请求。'},status=403)
+   length=int(self.headers.get('Content-Length','0'))
+   if not 0<length<=16384 or self.headers.get('Content-Type','').split(';')[0].strip()!='application/json':raise ValueError('请求格式无效。')
+   self.connection.settimeout(10)
+   obj=json.loads(self.rfile.read(length))
+   if not isinstance(obj,dict):raise ValueError('请求格式无效。')
+   if path=='/api/session':
+    if not TOKEN:return self.respond({'error':'Telegram 尚未配置。'},status=503)
+    with db() as c:result=subscriptions.exchange(c,obj.get('code'))
+    if not result:return self.respond({'error':'配对码无效、已过期或已使用。'},status=401)
+    return self.respond(result)
+   if not TOKEN:return self.respond({'error':'Telegram 尚未配置。'},status=503)
+   auth=self.headers.get('Authorization','')
+   token=auth[7:] if auth.startswith('Bearer ') else ''
+   with db() as c:chat=subscriptions.session_chat(c,token)
+   if chat is None or not chat_allowed(chat):return self.respond({'error':'请重新绑定 Telegram。'},status=401)
+   action=obj.get('action')
+   if action=='list':
+    with db() as c:return self.respond(subscriptions.list_for(c,chat))
+   if action=='logout':
+    with db() as c:subscriptions.revoke(c,chat)
+    return self.respond({'ok':True})
+   if action in ('preview','save'):
+    rule=subscriptions.parse_fields(obj.get('filters'),merchant)
+    if action=='preview':
+     rows=products()
+     with db() as c:return self.respond(subscriptions.preview(c,rows,rule))
+    with db() as c:subscriptions.save_rule(c,chat,rule,obj)
+   elif action in ('toggle','remove'):
+    rid=subscriptions.rule_id(obj)
+    with db() as c:
+     if action=='toggle':
+      if type(obj.get('enabled')) is not bool:raise ValueError('启停状态无效。')
+      count=c.execute('UPDATE rules SET enabled=? WHERE id=? AND chat=?',(int(obj['enabled']),rid,chat)).rowcount
+     else:count=c.execute('DELETE FROM rules WHERE id=? AND chat=?',(rid,chat)).rowcount
+     if not count:raise ValueError('未找到该订阅。')
+   elif action in ('follow','unfollow'):
+    key=obj.get('product')
+    if not isinstance(key,str) or not 0<len(key)<=500:raise ValueError('商品标识无效。')
+    with db() as c:
+     if action=='follow':
+      if not c.execute('SELECT 1 FROM products WHERE id=?',(key,)).fetchone():raise ValueError('商品不存在。')
+      if c.execute('SELECT COUNT(*) FROM subs WHERE chat=?',(chat,)).fetchone()[0]>=1000:raise ValueError('单品订阅最多 1000 条。')
+      c.execute('INSERT OR IGNORE INTO subs VALUES(?,?)',(chat,key))
+     else:c.execute('DELETE FROM subs WHERE chat=? AND product=?',(chat,key))
+   elif action=='test':
+    if not TOKEN:return self.respond({'error':'Telegram 尚未配置。'},status=503)
+    with db() as c:allowed=subscriptions.reserve_test(c,chat)
+    if not allowed:return self.respond({'error':'测试通知间隔至少 60 秒。'},status=429)
+    try:send(chat,'VPS Radar · 测试通知\n这是你主动发起的测试，不是实际补货。')
+    except Exception:return self.respond({'error':'Telegram 投递失败，请检查机器人配置。'},status=502)
+    return self.respond({'ok':True})
+   else:raise ValueError('未知操作。')
+   with db() as c:return self.respond(subscriptions.list_for(c,chat))
+  except (ValueError,TypeError,UnicodeError) as e:return self.respond({'error':str(e)[:180]},status=400)
+  except (TimeoutError,OSError):return self.respond({'error':'请求超时，请重试。'},status=408)
  def do_GET(self):
   path=urllib.parse.urlsplit(self.path).path
-  if path=='/':return self.respond((ROOT/'web/index.html').read_bytes(),'text/html; charset=utf-8')
+  if path in ('/','/subscriptions'):
+   file='index.html' if path=='/' else 'subscriptions.html'
+   return self.respond((ROOT/'web'/file).read_bytes(),'text/html; charset=utf-8')
   if path in ('/api/products','/api/dashboard'):
    rows=products()
    for r in rows:r['subscribe_url']='https://t.me/'+BOT+'?start=sub_'+token_for(r['id']) if BOT and re.fullmatch(r'[A-Za-z0-9_]+',BOT) else ''

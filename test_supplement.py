@@ -1,0 +1,33 @@
+import tempfile,time,unittest,os
+from unittest.mock import patch
+import app,registry,supplement
+
+class SupplementalTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp=tempfile.TemporaryDirectory();self.previous=app.DB
+        app.DB=self.tmp.name+'/test.db';app.init();self.e=app.ENGINE;self.now=int(time.time());self.key='plan:opaque  key'
+        self.cat={'version':1,'products':[{'key':self.key,'provider':'VMRack','model':'L3 sample','price':'USD 49/year','url':'https://vmrack.net/'}]}
+        self.snap={'version':1,'snapshotAt':self.now*1000,'publishedAt':self.now*1000,'products':{self.key:{'stock':'out','observedAt':(self.now-20)*1000,'archived':False}}}
+    def tearDown(self):
+        self.e.stop.set();app.DB=self.previous;self.tmp.cleanup()
+    def parse(self):return supplement.parse(self.cat,self.snap,self.now,app,{'vmrack'})
+    def test_preserve_opaque_identity_and_freshness(self):
+        row,key,state,ts=self.parse()[0];self.assertEqual(key,self.key);self.assertEqual(state,'out');self.assertEqual(ts,self.now-20)
+        self.snap['products'][key]['observedAt']=(self.now-5401)*1000
+        self.assertEqual(self.parse()[0][2],'unknown')
+        self.snap['snapshotAt']=(self.now-7201)*1000
+        with self.assertRaises(ValueError):self.parse()
+    def test_unknown_and_no_notification_or_price_quote(self):
+        row,key,state,ts=self.parse()[0]
+        with app.db() as c:
+            c.execute('INSERT INTO subs(chat,product) VALUES(?,?)',(1,row['id']))
+            self.e.ingest(c,'buhuole',row,key,state,ts,self.now,ttl=5400,notify=False,record_quote=False)
+            self.e.ingest(c,'buhuole',row,key,'in',self.now-10,self.now,ttl=5400,notify=False,record_quote=False)
+            self.assertEqual(c.execute('SELECT count(*) FROM outbox').fetchone()[0],0)
+            self.assertEqual(c.execute('SELECT count(*) FROM quotes').fetchone()[0],0)
+        coverage=registry.coverage(self.e.products(),[],self.e.config)
+        self.assertEqual(coverage['live_merchants'],0);self.assertEqual(coverage['observed_merchants'],1);self.assertEqual(coverage['low_frequency_merchants'],1)
+        self.snap['products'][key]['archived']=True;self.assertEqual(self.parse()[0][2],'unknown')
+    def test_archive_reference_is_not_observed_quote(self):
+        rows=app.products();archive=[r for r in rows if r['id'] in ('vmrack:archive:l3-community-49-year','saltyfish:archive:p1-nano-community-40-year')];self.assertEqual(len(archive),2)
+        for row in archive:self.assertEqual(row['status'],'unknown');self.assertFalse(row['price_filter'])

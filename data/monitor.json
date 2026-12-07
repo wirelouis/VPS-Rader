@@ -15,5 +15,12 @@
   ],
   "bindings": {},
   "disabled_merchants": [],
-  "custom_json": []
+  "custom_json": [],
+  "buhuole_merchants": [
+    "vmrack",
+    "akile",
+    "buyvm",
+    "nosla",
+    "spartanhost"
+  ]
 }

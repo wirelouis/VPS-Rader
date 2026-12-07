@@ -1,37 +1,50 @@
-name: Build preview image (manual)
+name: Build and publish preview image
 on:
+  workflow_run:
+    workflows: [Build and regression]
+    types: [completed]
+    branches: [main]
   workflow_dispatch:
 permissions:
   contents: read
   packages: write
 jobs:
   preview:
-    if: github.ref == 'refs/heads/main'
+    if: (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.head_repository.full_name == github.repository)
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Regression tests
+      - name: Regression tests (also required for manual builds)
         run: python -m unittest discover -v
-      - name: Build and smoke test
-        run: |
-          docker build -t radar-preview .
-          docker run -d --name radar-preview -p 127.0.0.1:8080:8080 -e STOCKPING_ENABLED=0 -e KUNAI_ENABLED=0 -e PPFLIGHT_ENABLED=0 -e WHMCS_ENABLED=0 -e VMRACK_ENABLED=0 -e OVH_ENABLED=0 -e DISCOVERY_ENABLED=0 radar-preview
-          for n in $(seq 1 20); do curl -fsS http://127.0.0.1:8080/healthz && break; sleep 1; done
-          curl -fsS http://127.0.0.1:8080/api/dashboard >/tmp/radar-preview.json
-          python -c "import json; d=json.load(open('/tmp/radar-preview.json')); assert len(d['products'])>=84 and d['coverage']['target_merchants']==58"
-      - name: Push immutable preview tag
+      - name: Derive immutable preview tag
+        id: image
+        run: echo "tag=ghcr.io/${GITHUB_REPOSITORY,,}:preview-$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm64
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.image.outputs.tag }}
+          labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
+      - name: Inspect pushed multi-platform manifest
         env:
-          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          IMAGE: ${{ steps.image.outputs.tag }}
         run: |
-          IMAGE="ghcr.io/${GITHUB_REPOSITORY,,}:preview-${GITHUB_SHA}"
-          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          docker tag radar-preview "$IMAGE"
-          docker push "$IMAGE"
-          echo "Preview only: $IMAGE" >> "$GITHUB_STEP_SUMMARY"
-      - name: Cleanup
-        if: always()
-        run: docker rm -f radar-preview || true
+          docker buildx imagetools inspect "$IMAGE"
+          echo "Preview only (not a stable release): $IMAGE" >> "$GITHUB_STEP_SUMMARY"

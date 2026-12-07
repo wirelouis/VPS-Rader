@@ -8,6 +8,7 @@ import app
 import inventory as inv
 from discovery import OfficialStore, OVH, ProductDetails, CustomJSON
 from registry import REGISTRY, coverage
+from supplement import Buhuole
 from http_evidence import EvidenceClient, error_class
 
 def write_report(path,report):
@@ -16,7 +17,7 @@ def write_report(path,report):
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
-    p.add_argument('sources',nargs='*',help='ppflight, stockping, kunai, vmrack, whmcs, ovh, official:MERCHANT, details:MERCHANT')
+    p.add_argument('sources',nargs='*',help='ppflight, stockping, kunai, vmrack, whmcs, ovh, buhuole, official:MERCHANT, details:MERCHANT')
     p.add_argument('--all',action='store_true',help='Probe every configured official adapter, including experimental ones')
     p.add_argument('--http-evidence',action='store_true',help='Record bounded public HTTP response shapes and failure categories, not raw bodies or cookies')
     p.add_argument('--events',action='store_true',help='Check aggregate cursor and SSE handshake after a valid snapshot')
@@ -28,7 +29,7 @@ def main():
     if a.all:
         names=list(dict.fromkeys(names+['whmcs']+['official:'+k for k,v in REGISTRY.items() if v['adapter'] in ('whmcs','links','table') and v['pages']]+['details:'+k for k,v in REGISTRY.items() if v.get('check_product_pages')]))
     for n in names:
-        if n not in ('ppflight','stockping','kunai','vmrack','whmcs','ovh') and not (n.startswith(('official:','details:')) and n.split(':',1)[1] in REGISTRY):p.error('unknown source '+n)
+        if n not in ('ppflight','stockping','kunai','vmrack','whmcs','ovh','buhuole') and not (n.startswith(('official:','details:')) and n.split(':',1)[1] in REGISTRY):p.error('unknown source '+n)
     report={'version':2,'mode':'live_http','started_at':int(time.time()),'sources':[],'limitations':['One snapshot per adapter; no actual restock event or Telegram message required/claimed. Coverage is evaluated at report time, so early observations can expire during a long sweep.']}
     if a.require_direct_merchant and any(n not in ('official:'+a.require_direct_merchant,'details:'+a.require_direct_merchant) for n in names):p.error('--require-direct-merchant requires only that merchant official/detail sources')
     failures=False
@@ -36,7 +37,7 @@ def main():
         app.DB=os.path.join(d,'check.db');app.init();e=app.ENGINE
         evidence=EvidenceClient() if a.http_evidence else None
         if evidence is not None:e.client=evidence
-        adapters={'ppflight':inv.PPFlight(e),'stockping':inv.Aggregate(e,'stockping',app.API,app.INTERVAL),'kunai':inv.Aggregate(e,'kunai',os.getenv('KUNAI_API','https://ai.ikunl.net/v1'),60),'vmrack':inv.VMRack(e),'whmcs':inv.WHMCS(e),'ovh':OVH(e)}
+        adapters={'ppflight':inv.PPFlight(e),'stockping':inv.Aggregate(e,'stockping',app.API,app.INTERVAL),'kunai':inv.Aggregate(e,'kunai',os.getenv('KUNAI_API','https://ai.ikunl.net/v1'),60),'vmrack':inv.VMRack(e),'whmcs':inv.WHMCS(e),'ovh':OVH(e),'buhuole':Buhuole(e)}
         for n in names:
             if n.startswith('official:'):adapters[n]=OfficialStore(e,n.split(':',1)[1])
             elif n.startswith('details:'):adapters[n]=ProductDetails(e,n.split(':',1)[1])
@@ -67,8 +68,8 @@ def main():
             if a.report:
                 report['passed']=False;report['complete']=False;write_report(a.report,report)
         rows=e.products();cov=coverage(rows,[],e.config);report['coverage']={k:v for k,v in cov.items() if k!='merchants'}
-        report['merchants']=[{k:r[k] for k in ('id','name','products','fresh','direct_fresh','state','sources')} for r in cov['merchants']]
-        report['missing_live_merchants']=[r['id'] for r in cov['merchants'] if r['target'] and not r['fresh']]
+        report['merchants']=[{k:r[k] for k in ('id','name','products','fresh','fast_fresh','slow_fresh','direct_fresh','state','sources')} for r in cov['merchants']]
+        report['missing_live_merchants']=[r['id'] for r in cov['merchants'] if r['target'] and not r['fast_fresh']]
         report['source_failures']=[r['name'] for r in report['sources'] if r['status']!='passed']
         if a.require_direct_merchant:
             row=next((r for r in report['merchants'] if r['id']==a.require_direct_merchant),None)

@@ -1,0 +1,58 @@
+[
+  {
+    "id": "racknerd:official:fa4aba81355695b5b4f6b585",
+    "merchant": "racknerd",
+    "name": "1 GB KVM VPS - Black Friday 2024",
+    "pid": "",
+    "kind": "historical",
+    "region": "",
+    "price": "",
+    "specs": "",
+    "traffic": "",
+    "url": "https://my.racknerd.com/store/black-friday-2024/1-gb-kvm-vps-black-friday-2024",
+    "source": "https://my.racknerd.com/store/black-friday-2024/1-gb-kvm-vps-black-friday-2024",
+    "note": "官方公开商品路径；档案参考，价格及库存待核实。"
+  },
+  {
+    "id": "racknerd:official:b8848a2397739f263624407b",
+    "merchant": "racknerd",
+    "name": "Custom 8 GB RAM VPS Special",
+    "pid": "",
+    "kind": "historical",
+    "region": "",
+    "price": "",
+    "specs": "",
+    "traffic": "",
+    "url": "https://my.racknerd.com/store/special-promos/custom-8-gb-ram-vps-special",
+    "source": "https://my.racknerd.com/store/special-promos/custom-8-gb-ram-vps-special",
+    "note": "官方公开商品路径；档案参考，价格及库存待核实。"
+  },
+  {
+    "id": "vmrack:archive:l3-community-49-year",
+    "merchant": "vmrack",
+    "name": "L3 年付 $49（论坛档案）",
+    "pid": "",
+    "kind": "historical",
+    "region": "",
+    "price": "$49/year",
+    "specs": "",
+    "traffic": "",
+    "url": "",
+    "source": "https://www.nodeseek.com/post-1093448-1",
+    "note": "社区历史报价记录；型号细分、续费价格、库存未核实，不与其他 L3 套餐自动绑定。"
+  },
+  {
+    "id": "saltyfish:archive:p1-nano-community-40-year",
+    "merchant": "saltyfish",
+    "name": "P1 Nano 年付 $40（论坛档案）",
+    "pid": "",
+    "kind": "historical",
+    "region": "",
+    "price": "$40/year",
+    "specs": "",
+    "traffic": "",
+    "url": "",
+    "source": "https://www.nodeseek.com/post-382495-1",
+    "note": "社区历史报价记录；地域、续费价格、库存未核实，不自动绑定当前商品。"
+  }
+]

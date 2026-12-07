@@ -1,0 +1,94 @@
+"""Optional, attributed private-reading adapter for Buhuole's documented GET APIs.
+Hourly snapshots are not real-time restock events; this adapter never sends alerts.
+No third-party catalogue is bundled with the software. Enable only for permitted use.
+"""
+import hashlib
+import json
+import time
+import urllib.parse
+
+from inventory import Adapter, env_int, fresh, unix
+from registry import REGISTRY, hosts_for
+
+CATALOG='https://www.buhuole.com/vps-catalog.json'
+SNAPSHOT='https://vps.buhuole.com/api/vps-stock'
+DOC='https://www.buhuole.com/api-docs'
+DEFAULT_TARGETS=('vmrack','akile','buyvm','nosla','spartanhost')
+PROVIDERS={'VMRack':'vmrack','Akile':'akile','BuyVM':'buyvm','Nosla':'nosla','SpartanHost（斯巴达）':'spartanhost'}
+TTL=5400
+
+
+def read_text(x,limit=800):
+    return ' '.join(x.split())[:limit] if isinstance(x,str) else ''
+
+
+def catalog_url(value):
+    if isinstance(value,str):
+        u=urllib.parse.urlsplit(value)
+        if u.scheme=='https' and u.hostname in ('www.buhuole.com','buhuole.com') and u.path.startswith('/vps/') and not u.username and not u.password and u.port in (None,443):
+            return value
+    return CATALOG
+
+
+def parse(catalog, snapshot, now, core, selected):
+    if not isinstance(catalog,dict) or catalog.get('version')!=1 or not isinstance(catalog.get('products'),list):
+        raise ValueError('unsupported supplemental catalogue version')
+    if not isinstance(snapshot,dict) or snapshot.get('version')!=1 or not isinstance(snapshot.get('products'),dict):
+        raise ValueError('unsupported supplemental stock contract')
+    snap=unix(snapshot.get('snapshotAt'));pub=unix(snapshot.get('publishedAt'))
+    if not fresh(snap,now,7200) or not fresh(pub,now,7200) or pub<snap-300:
+        raise ValueError('supplemental snapshot expired or invalid')
+    records=catalog['products'];observations=snapshot['products']
+    if not records or len(records)>10000 or len(observations)>10000:
+        raise ValueError('unexpected supplemental catalogue size')
+    seen=set();out=[]
+    for r in records:
+        if not isinstance(r,dict):raise ValueError('invalid catalogue record')
+        provider=read_text(r.get('provider'),120);merchant=PROVIDERS.get(provider,core.merchant(provider))
+        if merchant not in selected or merchant not in REGISTRY:continue
+        key=r.get('key');name=read_text(r.get('model'),200)
+        if not isinstance(key,str) or not key.strip() or len(key)>300 or not name or key in seen:raise ValueError('missing or duplicate supplemental product key')
+        seen.add(key);o=observations.get(key)
+        # Buhuole's public contract already incorporates source health and identity
+        # validation into stock/unknown. Do not infer sourceId from colon-separated keys.
+        # Independently validate the published timestamp and the row's observedAt.
+        state='unknown';ts=None
+        if isinstance(o,dict) and o.get('stock') in ('in','out') and not o.get('archived') and not o.get('unknownReason'):
+            observed=unix(o.get('observedAt'))
+            if fresh(observed,now,TTL) and observed<=snap+5:
+                state=o['stock'];ts=observed
+        url=core.clean_url(r.get('url'))
+        if url and urllib.parse.urlsplit(url).hostname not in hosts_for(merchant):url=''
+        item=dict(id=merchant+':buhuole:'+hashlib.sha256(key.encode()).hexdigest()[:24],merchant=merchant,pid='',name=name,region=read_text(r.get('city'),120) or read_text(r.get('region'),80),price=read_text(r.get('price'),200),specs=read_text(r.get('specs')),traffic=' / '.join(x for x in (read_text(r.get('bandwidth'),120),read_text(r.get('traffic'),160)) if x),route=read_text(r.get('route'),200),kind='unclassified',url=url,source=catalog_url(r.get('catalogUrl')),supplement_key=key,note='补货了 · 小时级快照；价格为收录资料，不是即时成交报价；不产生实时补货通知。')
+        out.append((item,key,state,ts))
+    if not out:raise ValueError('no selected supplemental products found')
+    return out
+
+
+class Buhuole(Adapter):
+    def __init__(self,e):
+        super().__init__(e,'buhuole',env_int('BUHUOLE_INTERVAL',600,300))
+        selected=e.config.get('buhuole_merchants',list(DEFAULT_TARGETS))
+        if not isinstance(selected,list) or not all(isinstance(x,str) and x in REGISTRY for x in selected):
+            raise ValueError('buhuole_merchants must contain registered merchant IDs')
+        self.selected=set(selected)
+        self.catalog=None;self.catalog_at=0
+    def snapshot(self):
+        now=int(time.time())
+        if self.catalog is None or now-self.catalog_at>=3600:
+            code,_,catalog=self.e.client.json(CATALOG)
+            if code!=200:raise ValueError('supplemental catalogue unavailable')
+            self.catalog=catalog;self.catalog_at=now
+        code,_,snapshot=self.e.client.json(SNAPSHOT)
+        if code!=200:raise ValueError('supplemental snapshot unavailable')
+        now=int(time.time());rows=parse(self.catalog,snapshot,now,self.e.core,self.selected);valid=0;seen=set()
+        with self.e.core.db() as c:
+            c.execute('BEGIN IMMEDIATE')
+            for item,key,state,ts in rows:
+                canonical=self.e.identity(c,self.name,item,key);seen.add(canonical)
+                self.e.ingest(c,self.name,item,key,state,ts,now,ttl=TTL,notify=False,record_quote=False)
+                valid+=int(state in ('in','out'))
+            # Disappeared records are unknown, never inferred sold out.
+            self.e.reconcile_snapshot(c,self.name,seen,now)
+        if not valid:raise ValueError('no recent supplemental inventory')
+        return f'{valid}/{len(rows)} 条有效小时级库存；不参与实时补货推送'

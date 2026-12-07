@@ -2,13 +2,13 @@
 
 轻量自托管 VPS 商品档案与补货订阅服务。Python 标准库 + SQLite，无额外运行时依赖。
 
-当前为 **P6–P11 开发预览版（尚未正式发行）**。目标商家 58 家，预置档案 84 条。档案数量、上游宣称覆盖与实际实时库存覆盖分别统计。
+当前为 **P6–P11 开发预览版（尚未正式发行）**。目标商家 58 家，预置档案 88 条。档案数量、上游宣称覆盖与实际实时库存覆盖分别统计。
 
 真实 GitHub 验收已确认 StockPing、KunAI、PPFlight、OVH 核心接口，以及 CloudCone、DigitalVirt、MatrixIDC 部分商品库存；一次完整运行曾达到 43/58 家、2,153 条有效库存记录，58 家目标仍未通过。VMRack 匿名套餐搜索返回登录要求，不能将公开机房资源池库存视为特价套餐库存，实验适配器仍关闭。实时事件流实际补货帧、真实 Telegram 投递与 72 小时长稳测试仍待验证。详见 Actions 和本轮回归报告。
 
 ## GitHub 联网验收
 
-核心来源与 20 家官方目录/详情适配器分别运行矩阵诊断；独立商家门槛为至少一条有效直连库存观测，单适配器失败仍保留在报告；43 家已观察基线与 58 家目标分别验收；相关源码变更触发真实覆盖验收，失败不伪造通过。Actions 中下载各来源的 JSON 报告及容器日志。`python tools/check-sources.py stockping --events --http-evidence --report verification/stockping.json` 可生成公开响应字段形状和错误分类，避免提交原始响应或凭据。
+普通推送运行 Docker Compose、回归、浏览器检查、4 个已验证核心源、3 个已验证官方适配器和已观察的 43 家实时基线；`workflow_dispatch` 手动运行来源/商家诊断时执行完整实验矩阵，手动运行 `Live inventory acceptance` 时仍必须同时达到 58 家快速库存覆盖。低频快照不计入该门槛。诊断失败保持失败，不将未实现的实验接口混入正常构建。独立商家门槛为至少一条有效直连库存观测。Actions 中下载各来源的 JSON 报告及容器日志。`python tools/check-sources.py stockping --events --http-evidence --report verification/stockping.json` 可生成公开响应字段形状和错误分类，避免提交原始响应或凭据。
 
 ## 快速启动 / 原项目升级
 
@@ -24,13 +24,13 @@ docker compose logs -f radar
 
 升级已有 Compose 部署：先备份原 SQLite 数据和 `.env`，在**同一 Compose 项目目录**覆盖代码文件，保留原 `.env`、原项目名和 `radar-data` 卷，不要执行 `docker compose down -v`。新增环境变量未填写时使用默认值。再执行 `docker compose up -d --build`。迁移保留商品档案、订阅和历史事件；旧版未经验证的缓存库存归为待核实，旧版尚未发送的通知清除，避免升级误报。配置文件 `data/monitor.json` 被只读挂载；修改后重启服务。
 
-网页默认只绑定 `127.0.0.1:8080`，通过 SSH 转发或自己的 HTTPS 反向代理访问。网页为只读；Bot 仅接受私聊。不要公开 `.env`、SQLite 数据库或 Bot Token。`/healthz` 只表示 HTTP 服务存活，不能证明库存源正常。`/readyz` 在没有有效实时库存时返回 503，至少有一项有效库存时返回 200；全覆盖验收另外执行 `tools/verify-running.py`。库存状态看 `/api/status` 或网页「监控状态」。
+网页默认只绑定 `127.0.0.1:8080`，通过 SSH 转发或自己的 HTTPS 反向代理访问。套餐库无需绑定；订阅管理需要在 Telegram 私聊发送 `/web` 获得一次性配对码，有效期 5 分钟。绑定后的网页会话有效期 24 小时，可编辑、暂停、删除、预览条件订阅、关注单品及主动发送测试通知；`/webstop` 撤销网页授权。可设置 `TG_ALLOWED_CHAT_IDS` 限制 Bot 和网页访问。不要公开 `.env`、SQLite 数据库或 Bot Token。`/healthz` 只表示 HTTP 服务存活，不能证明库存源正常。`/readyz` 在没有有效实时库存时返回 503，至少有一项有效库存时返回 200；全覆盖验收另外执行 `tools/verify-running.py`。库存状态看 `/api/status` 或网页「监控状态」。
 
 ## P2：商家发现、档案与库存覆盖
 
 - `data/merchants.json` 是完整目标商家表；`data/sources.json` 是外部参考目录，后者不自动导入未授权的第三方批量数据。
 - 新增 9 家 WHMCS 类官方目录发现（RackNerd、PQS、BuyVM、SpartanHost、HostDare、RFCHOST、CubeCloud、DediOne、LisaHost），只从公开页面提取明确 PID 和对应商品卡片的明确库存信号。当前规则是实验性通用规则，页面无有效标识或只显示购买按钮时返回未知。
-- OVH 使用官方公开目录和 datacenter API，按法国站型号、机房、Linux/Windows、存储变体分别建档。MatrixIDC 使用官方公开对比表的明确库存列。两者尚未取得真实响应。
+- OVH 使用官方公开目录和 datacenter API，按法国站型号、机房、Linux/Windows、存储变体分别建档。MatrixIDC 使用官方公开对比表的明确库存列。两者均已通过此前真实联网诊断。
 - CloudCone、SHLII 启动具体商品详情检查；CloudCone 仅识别明确库存数量或售罄，SHLII 仅识别已知商品地址的明确售罄，不能单凭购买按钮判定恢复有货。DigitalVirt 新增官方 PID 与商品详情地址映射，收录 4 条档案；Akile、EVOXT、Nosla、LightLayer 仍以官方目录发现为主；仍需提供实际公开接口/HTML 样本才能形成完整独立库存监控。EVOXT 的认证 API 未接入。
 - VMRack 的实验性定价表解析器仍默认关闭（`VMRACK_ENABLED=0`），待真实响应验证后开启。旧版已知 PID WHMCS 购物车探测也仍默认关闭，避免与目录扫描重复请求。
 - 发现服务默认启用，单商家默认 300 秒一轮、每请求至少间隔 10 秒、每轮最多 12 页，全局并发 4；库存缺失和 HTTP 失败不自动变成缺货。`DISCOVERY_ENABLED=0` 可关闭新官方目录发现；`data/monitor.json` 中 `disabled_merchants` 可以停止对应目录、详情及自定义 JSON 工作者。OVH 等其他主适配器各自使用环境变量开关。修改配置后需重启。
@@ -49,11 +49,15 @@ docker compose logs -f radar
 
 | 数据源 | 默认 | 实现 | 实际联调状态 |
 | --- | --- | --- | --- |
-| PPFlight | 开启 | 官方公共库存 API，严格 schema、PID、UTC 时间、销售开关、ETag、304、429/503 退避 | 根据官方规范实现，未取得真实响应 |
-| StockPing | 开启 | 商家健康与商品快照，SSE、事件长轮询、持久化游标、补偿、去重 | 公开接口路径已确认；响应字段兼容性未验证 |
-| KunAI | 开启 | 备用快照；主源快照异常时尝试备用事件流 | 与 StockPing 可能共用上游，不能独立交叉验证；未联调 |
+| PPFlight | 开启 | 官方公共库存 API，严格 schema、PID、UTC 时间、销售开关、ETag、304、429/503 退避 | 已通过真实联网快照诊断 |
+| StockPing | 开启 | 商家健康与商品快照，SSE、事件长轮询、持久化游标、补偿、去重 | 快照及 SSE 握手通过；实际补货帧仍待验收 |
+| KunAI | 开启 | 备用快照；主源快照异常时尝试备用事件流 | 快照及握手通过；与 StockPing 共用商品 ID，不能独立交叉验证 |
 | WHMCS | 关闭 | 已有官方购买链接的已知 PID，低频轮询及明确库存信号识别 | 实验性；真实有货、缺货、验证码、停售页面均需验证 |
 | VMRack | 关闭 | 官网公开定价表，区分型号、区域和账期；仅识别明确库存标记 | 实验性；真实 HTML 结构及有货信号未验证，公开页面未必覆盖全量商品 |
+
+### 可选低频补充来源
+
+`BUHUOLE_ENABLED=1` 可启用补货了的公开只读目录和小时级快照，默认关闭，仅在符合来源使用条件的私人部署中启用。默认观察 VMRack、Akile、BuyVM、Nosla、SpartanHost；每 600 秒检查，商品观测最长有效 90 分钟，保留原始 key、来源和观测时间。它不发送即时补货通知、不计入实时/直连覆盖、不会把参考价当成近期报价。项目未打包该站的商品目录，数据不默认再发布。
 
 ### 状态策略
 
@@ -68,7 +72,7 @@ docker compose logs -f radar
 
 ### 商品映射
 
-72 个原始种子档案完整保留；新增官方参考档案后总计 84 条，其中 43 条有 PID。相同商家的明确 PID 用于关联；没有 PID 的历史优惠不能按名称猜测绑定。`data/monitor.json` 的 `bindings` 可手工建立**经核验**的映射。例如（仅是格式示范，63 并未核实为 LIFT S2）：
+72 个原始种子档案完整保留；新增官方参考档案后总计 88 条（原有 84 条未覆盖，新增 4 条有出处的档案），其中 43 条有 PID。相同商家的明确 PID 用于关联；没有 PID 的历史优惠不能按名称猜测绑定。`data/monitor.json` 的 `bindings` 可手工建立**经核验**的映射。例如（仅是格式示范，63 并未核实为 LIFT S2）：
 
 ```json
 {
@@ -121,7 +125,7 @@ chmod 600 ./radar-preupgrade.db
 python tools/soak.py --hours 72 --minimum-merchants 58 --fraction 0.99 --report verification/soak-72h.jsonl
 ```
 
-这是库存覆盖的 72 小时验收工具，不代表已完成 72 小时运行，也不验证 Telegram 实际发送。GitHub Actions 的 `Build preview image (manual)` 可手动构建并发布带完整提交哈希的 GHCR 预览镜像，不创建 `latest` 或正式发行标签。尚未运行预览发布工作流。Compose 默认继续从源码构建，并限制权限、根文件系统写入及日志大小。
+这是库存覆盖的 72 小时验收工具，不代表已完成 72 小时运行，也不验证 Telegram 实际发送。GitHub Actions 的 `Build and publish preview image` 在 main 的推送构建及回归通过后自动构建 AMD64/ARM64 预览镜像，也支持手动触发。使用完整提交哈希的 GHCR 标签，不创建 `latest` 或正式发行标签。镜像是否可拉取以实际工作流及包访问权限为准。Compose 默认继续从源码构建，并限制权限、根文件系统写入及日志大小。
 
 ## 参考与边界
 

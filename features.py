@@ -65,7 +65,7 @@ def attach_quotes(c,rows,now,ttl=900):
         if q is None:q=next((q for q in fresh if q['source']!='catalog' and price_fields(q['price'])),None)
         if q is None:q=fresh[0] if fresh else None
         p['quote']=q or None
-        p['price_filter']=price_fields(q['price']) if q else {}
+        p['price_filter']=price_fields(q['price']) if q and q['source']!='catalog' else {}
         p['reference_price_filter']=price_fields(p.get('price'))
 
 def parse_rule(text,canonical=lambda x:x.lower()):
@@ -138,8 +138,8 @@ def eligible_chats(c,p,now,source=None):
     chats={r['chat'] for r in c.execute('SELECT chat FROM subs WHERE product=?',(p['id'],))}
     # Conditions are only checked against actual recently observed quotes, not historic reference prices.
     p=dict(p);q=alert_quote(c,p['id'],now,source)
-    p['price_filter']=price_fields(q['price']) if q else {}
-    for r in c.execute('SELECT chat,filters FROM rules'):
+    p['price_filter']=price_fields(q['price']) if q and q['source']!='catalog' else {}
+    for r in c.execute('SELECT chat,filters FROM rules WHERE enabled=1'):
         try:
             if match(json.loads(r['filters']),p):chats.add(r['chat'])
         except (ValueError,KeyError,TypeError):continue
