@@ -383,7 +383,7 @@ def handle(update):
    return send(chat['id'],'已取消条件订阅。' if n else '未找到该条件订阅。')
   r=resolve(tok)
   if not r:return send(chat['id'],'商品不存在。')
-  if op=='sub':add_sub(chat['id'],r['id']);send(chat['id'],'已订阅 '+r['name']+('\n当前没有有效销售证据，恢复观测后继续监测。' if not r.get('stock_verified') else ''))
+  if op=='sub':add_sub(chat['id'],r['id']);send(chat['id'],'已订阅 '+r['name']+('\n当前仅有第三方参考库存；提醒可能延迟。' if r.get('reference_stock') and not r.get('stock_verified') else '\n已保存订阅意愿；暂无有效库存观测，不能保证补货提醒。' if not r.get('stock_verified') else ''))
   elif op=='unsub':
    with db(write=True) as c:c.execute('DELETE FROM subs WHERE chat=? AND product=?',(chat['id'],r['id']))
    send(chat['id'],'已取消 '+r['name'])

@@ -3,7 +3,7 @@
 No Telegram, no new stock sources, no requests to retired merchants or DMIT checkout.
 Reports coverage gaps as such, not as successful observations.
 """
-import argparse, collections, json, os, pathlib, sys, tempfile, time, threading
+import argparse, collections, gzip, hashlib, json, os, pathlib, sys, tempfile, time, threading
 sys.path.insert(0,str(pathlib.Path(__file__).resolve().parents[1]))
 import app, inventory as inv, registry, radar_config, catalog_quality, radar_contract
 from discovery import OfficialStore, OVH, ProductDetails, product_link
@@ -37,6 +37,44 @@ def summarize(rows, baseline=None):
           'historical_review':research.get(m,{'state':'historical_review_incomplete'}),
           'categories':dict(categories),'products':candidates})
     return merchants
+
+def reassess_inventory(rows):
+    """Read-only recovery assessment; identity leads are not automatic merges."""
+    by_merchant=collections.defaultdict(list)
+    for p in rows:by_merchant[p['merchant']].append(p)
+    gaps=[]
+    for p in rows:
+        if not catalog_quality.is_special(p) or p.get('stock_verified') or p.get('reference_stock'):continue
+        exact=[];name_only=[]
+        for q in by_merchant[p['merchant']]:
+            if q['id']==p['id'] or not q.get('stock_verified'):continue
+            if ((p.get('pid') and str(p['pid'])==str(q.get('pid'))) or (p.get('url') and p['url']==q.get('url') and product_link(p['url'],p['merchant'],registry.hosts_for(p['merchant'])))):
+                exact.append(q['id'])
+            elif str(p.get('name') or '').strip().casefold()==str(q.get('name') or '').strip().casefold():
+                name_only.append(q['id'])
+        entry=registry.REGISTRY.get(p['merchant'],{})
+        disabled=bool(entry.get('gap_disabled')) or p['merchant']=='dmit'
+        gaps.append({'id':p['id'],'merchant':p['merchant'],'observation':radar_contract.observation_class(p),
+                     'exact_identity_candidates':exact,'same_name_only':name_only,'direct_gap_disabled':disabled,
+                     'action':'review_existing_source_identity' if exact else 'keep_catalogue_until_evidence'})
+    return {'direct_requests':0,'gaps':gaps,'reassessment_candidates':[g for g in gaps if g['exact_identity_candidates']]}
+
+def live_comparison(rows,result):
+    root=pathlib.Path(__file__).resolve().parents[1]
+    meta=json.loads((root/'data/promotion-baseline.json').read_text())
+    raw=gzip.decompress((root/'verification/promotion-baseline.json.gz').read_bytes())
+    if hashlib.sha256(raw).hexdigest()!=meta['sha256']:raise ValueError('Frozen snapshot digest mismatch')
+    before=json.loads(raw)
+    old={p['id']:p for m in before['merchants'] for p in m['products']}
+    current={p['id']:p for p in rows}
+    old_verified={k for k,p in old.items() if p['is_special'] and p['stock_verified']}
+    new_verified={k for k,p in current.items() if catalog_quality.is_special(p) and p.get('stock_verified')}
+    return {'baseline_commit':meta['commit'],'new_verified_ids':sorted(new_verified-old_verified),
+            'lost_verified_ids':sorted(old_verified-new_verified),'verified_delta':len(new_verified)-len(old_verified),
+            'catalogue_delta':len(rows)-meta['products'],
+            'direct_request_attempts_before':before.get('direct_request_attempts',{}),
+            'direct_request_attempts_now':result['direct_request_attempts'],
+            'note':'Live fluctuations and identity migrations are reported, not treated as deterministic code regressions.'}
 
 def aggregate_adapters(e):
     return [inv.Aggregate(e,'stockping',radar_config.api_url('STOCKPING_API'),app.INTERVAL),
@@ -155,6 +193,8 @@ def main():
             # No merchant direct requests for the reviewed aggregate-only providers.
             prohibited={'akkocloud','gomami','greencloud','saltyfish','bytevirt','flawlessnode','dmit'}
             result['policy_violations']=sorted(k for k in prohibited if attempts[k])
+        result['inventory_reassessment']=reassess_inventory(rows)
+        if args.mode=='unified':result['live_comparison']=live_comparison(rows,result)
         result['completed_at']=int(time.time())
         args.report.parent.mkdir(parents=True,exist_ok=True)
         args.report.write_text(json.dumps(result,ensure_ascii=False,indent=2)+'\n')
@@ -170,6 +210,8 @@ def main():
             sources={x['source']:x['status'] for x in result['sources']}
             if not any(sources.get('final.'+name)=='completed' for name in ('stockping','kunai')):
                 raise SystemExit('Neither final aggregate snapshot completed')
+            if not any(p.get('stock_verified') and p.get('inventory_source') in ('stockping','kunai') for p in rows):
+                raise SystemExit('No verified aggregate inventory; live acceptance inconclusive')
             if not result['promotion_counts']['verified']:
                 raise SystemExit('No verified special inventory; live acceptance inconclusive')
 if __name__=='__main__':main()
