@@ -21,11 +21,13 @@ def init(c):
     CREATE TABLE IF NOT EXISTS bot_link_options(hash TEXT PRIMARY KEY, remember INTEGER NOT NULL, label TEXT NOT NULL, replace_hash TEXT, claimed_hash TEXT);
     CREATE TABLE IF NOT EXISTS bot_link_limits(peer TEXT PRIMARY KEY, window INTEGER NOT NULL, count INTEGER NOT NULL);
     ''')
+    if 'browser_key' not in {r['name'] for r in c.execute('PRAGMA table_info(bot_link_options)')}:
+        c.execute("ALTER TABLE bot_link_options ADD COLUMN browser_key TEXT NOT NULL DEFAULT ''")
 
 def key_valid(key):
     return isinstance(key,str) and bool(LINK_RE.fullmatch(key))
 
-def create(c,peer,now=None,remember=True,label='浏览器',replace_hash=None):
+def create(c,peer,now=None,remember=True,label='浏览器',replace_hash=None,browser=''):
     now=int(time.time()) if now is None else now
     c.execute('DELETE FROM bot_links WHERE expires<=?',(now,))
     c.execute('DELETE FROM bot_link_options WHERE hash NOT IN (SELECT hash FROM bot_links)')
@@ -37,7 +39,7 @@ def create(c,peer,now=None,remember=True,label='浏览器',replace_hash=None):
     c.execute('INSERT INTO bot_link_limits VALUES(?,?,1) ON CONFLICT(peer) DO UPDATE SET count=CASE WHEN window=excluded.window THEN count+1 ELSE 1 END,window=excluded.window',(peer,window))
     key=secrets.token_urlsafe(24);proof=secrets.token_urlsafe(32)
     c.execute('INSERT INTO bot_links(hash,proof_hash,created,expires) VALUES(?,?,?,?)',(digest(key),digest(proof),now,now+TTL))
-    c.execute('INSERT INTO bot_link_options VALUES(?,?,?,?,NULL)',(digest(key),int(remember),label,replace_hash))
+    c.execute('INSERT INTO bot_link_options(hash,remember,label,replace_hash,claimed_hash,browser_key) VALUES(?,?,?,?,NULL,?)',(digest(key),int(remember),label,replace_hash,browser))
     return {'request':key,'proof':proof,'expires_in':TTL}
 
 def pending(c,key,now=None):
@@ -79,9 +81,9 @@ def claim(c,key,proof,allowed,now=None):
         info=subscriptions.session_info(c,token,now)
         if not info or info['hash']!=opts['claimed_hash']:return {'state':'expired'}
         return {'state':'connected','token':token,'expires_in':info['expires']-now,'remember':bool(info['remember'])}
-    result=subscriptions.issue_session(c,row['chat'],bool(opts['remember']) if opts else True,opts['label'] if opts else '旧版浏览器',now,token,opts['replace_hash'] if opts else None)
+    result=subscriptions.issue_session(c,row['chat'],bool(opts['remember']) if opts else True,opts['label'] if opts else '旧版浏览器',now,token,opts['replace_hash'] if opts else None,opts['browser_key'] if opts else '')
     if result['state']=='connected':
-        c.execute('INSERT OR IGNORE INTO bot_link_options VALUES(?,?,?,NULL,NULL)',(digest(key),1,'旧版浏览器'))
+        c.execute('INSERT OR IGNORE INTO bot_link_options(hash,remember,label,replace_hash,claimed_hash) VALUES(?,?,?,NULL,NULL)',(digest(key),1,'旧版浏览器'))
         c.execute('UPDATE bot_link_options SET claimed_hash=? WHERE hash=?',(digest(token),digest(key)))
     return result
 

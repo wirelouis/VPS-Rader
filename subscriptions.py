@@ -35,9 +35,13 @@ def init(c):
     CREATE TABLE IF NOT EXISTS telegram_reauth(chat INTEGER PRIMARY KEY);
     CREATE TABLE IF NOT EXISTS telegram_delivery(chat INTEGER PRIMARY KEY, state TEXT NOT NULL, checked INTEGER NOT NULL);
     ''')
+    # Additive migration: preserve all existing token hashes and device IDs.
+    if 'browser_key' not in {r['name'] for r in c.execute('PRAGMA table_info(web_session_meta)')}:
+        c.execute("ALTER TABLE web_session_meta ADD COLUMN browser_key TEXT NOT NULL DEFAULT ''")
+    c.execute('CREATE INDEX IF NOT EXISTS web_session_browser ON web_session_meta(browser_key)')
     now=int(time.time())
     for row in c.execute('SELECT hash,expires FROM web_sessions WHERE expires>? AND hash NOT IN (SELECT hash FROM web_session_meta)',(now,)).fetchall():
-        c.execute('INSERT INTO web_session_meta VALUES(?,?,?,?,?,?)',(row['hash'],secrets.token_hex(12),'旧版浏览器',now,now-TOUCH_INTERVAL,1))
+        c.execute('INSERT INTO web_session_meta(hash,device,label,created,used,remember) VALUES(?,?,?,?,?,?)',(row['hash'],secrets.token_hex(12),'旧版浏览器',now,now-TOUCH_INTERVAL,1))
     cleanup(c,now)
     cols = {r['name'] for r in c.execute('PRAGMA table_info(rules)')}
     if 'enabled' not in cols:
@@ -96,30 +100,58 @@ def device_label(ua):
     browser=next((n for needle,n in [('Edg/','Edge'),('EdgiOS','Edge'),('OPR/','Opera'),('Firefox','Firefox'),('FxiOS','Firefox'),('CriOS','Chrome'),('Chrome','Chrome'),('Safari','Safari')] if needle in text),'浏览器')
     return osname+' · '+browser
 
+def browser_key(value):
+    # Non-authorizing, site-local random identifier, never a UA fingerprint.
+    return digest(value) if isinstance(value,str) and re.fullmatch(r'[0-9a-f]{64}',value) else ''
+
+
+def associate_browser(c,token,key,now=None):
+    if not key:return False
+    row=session_info(c,token,now)
+    if not row or row.get('browser_key')==key:return False
+    # Passive authenticated validation must never invalidate another session.
+    other=c.execute('SELECT 1 FROM web_session_meta m JOIN web_sessions s ON s.hash=m.hash WHERE s.chat=? AND s.hash<>? AND s.expires>? AND m.browser_key=?',
+                    (row['chat'],row['hash'],int(time.time()) if now is None else now,key)).fetchone()
+    if other:return False
+    return bool(c.execute('UPDATE web_session_meta SET browser_key=? WHERE hash=?',(key,row['hash'])).rowcount)
+
+
 def recovery_token(proof,kind,key):
     return hmac.new(proof.encode('ascii'),('radar-session-v2:'+kind+':'+key).encode('ascii'),hashlib.sha256).hexdigest()
 
 def session_info(c,token,now=None):
     if not valid(token):return None
     now=int(time.time()) if now is None else now
-    row=c.execute('SELECT s.*,m.device,m.label,m.created,m.used,m.remember FROM web_sessions s LEFT JOIN web_session_meta m ON m.hash=s.hash WHERE s.hash=? AND s.expires>?',(digest(token),now)).fetchone()
+    row=c.execute('SELECT s.*,m.device,m.label,m.created,m.used,m.remember,m.browser_key FROM web_sessions s LEFT JOIN web_session_meta m ON m.hash=s.hash WHERE s.hash=? AND s.expires>?',(digest(token),now)).fetchone()
     return dict(row) if row else None
 
-def issue_session(c,chat,remember=True,label='浏览器',now=None,token=None,replace_hash=None):
+def issue_session(c,chat,remember=True,label='浏览器',now=None,token=None,replace_hash=None,browser=''):
     now=int(time.time()) if now is None else now
+    if not c.in_transaction:c.execute('BEGIN IMMEDIATE')
     cleanup(c,now)
-    current=c.execute('SELECT chat FROM web_sessions WHERE hash=?',(replace_hash,)).fetchone() if replace_hash else None
+    # Only after successful Telegram authorization. Exact browser bindings
+    # are account-scoped and never authenticate requests.
+    browser=browser if isinstance(browser,str) and re.fullmatch(r'[0-9a-f]{64}',browser) else ''
+    current=c.execute('SELECT s.hash,s.chat,m.device,m.created,m.browser_key FROM web_sessions s LEFT JOIN web_session_meta m ON m.hash=s.hash WHERE s.hash=?',(replace_hash,)).fetchone() if replace_hash else None
+    if not browser and current and current['browser_key']:browser=current['browser_key']
+    matches=c.execute('SELECT s.hash,s.chat,m.device,m.created,m.browser_key FROM web_sessions s JOIN web_session_meta m ON m.hash=s.hash WHERE s.chat=? AND m.browser_key=? ORDER BY m.used DESC,m.device',(chat,browser)).fetchall() if browser else []
+    replacements={r['hash']:r for r in matches}
+    if current:replacements[current['hash']]=current
+    canonical=next((r for r in matches if current and r['hash']==current['hash']),None) or (matches[0] if matches else current if current and current['chat']==chat else None)
     count=c.execute('SELECT COUNT(*) FROM web_sessions WHERE chat=?',(chat,)).fetchone()[0]
-    if count-int(bool(current and current['chat']==chat))>=DEVICE_LIMIT:return {'state':'limit'}
+    if count-sum(r['chat']==chat for r in replacements.values())>=DEVICE_LIMIT:return {'state':'limit'}
     token=token or secrets.token_urlsafe(32)
-    if current:
-        c.execute('DELETE FROM web_sessions WHERE hash=?',(replace_hash,))
-        c.execute('DELETE FROM web_session_meta WHERE hash=?',(replace_hash,))
+    device=canonical['device'] if canonical and canonical['device'] else secrets.token_hex(12)
+    created=canonical['created'] if canonical and canonical['created'] else now
+    for key in replacements:
+        c.execute('DELETE FROM web_sessions WHERE hash=?',(key,))
+        c.execute('DELETE FROM web_session_meta WHERE hash=?',(key,))
     expires=now+(SESSION_TTL if remember else TEMP_TTL)
     key=digest(token)
     c.execute('INSERT INTO web_sessions VALUES(?,?,?)',(key,chat,expires))
-    c.execute('INSERT INTO web_session_meta VALUES(?,?,?,?,?,?)',(key,secrets.token_hex(12),label,now,now,int(remember)))
+    c.execute('INSERT INTO web_session_meta(hash,device,label,created,used,remember,browser_key) VALUES(?,?,?,?,?,?,?)',(key,device,label,created,now,int(remember),browser))
     return {'state':'connected','token':token,'expires_in':expires-now,'remember':bool(remember)}
+
 
 def renew(c,token,now=None,force_cookie=False):
     now=int(time.time()) if now is None else now
@@ -127,7 +159,7 @@ def renew(c,token,now=None,force_cookie=False):
     if not row:return None
     remember=bool(row['remember'] if row['remember'] is not None else 1)
     if row['used'] is None:
-        c.execute('INSERT OR IGNORE INTO web_session_meta VALUES(?,?,?,?,?,?)',(row['hash'],secrets.token_hex(12),'旧版浏览器',now,now-TOUCH_INTERVAL,1))
+        c.execute('INSERT OR IGNORE INTO web_session_meta(hash,device,label,created,used,remember) VALUES(?,?,?,?,?,?)',(row['hash'],secrets.token_hex(12),'旧版浏览器',now,now-TOUCH_INTERVAL,1))
     if now-(row['used'] or 0)>=TOUCH_INTERVAL:
         expires=now+SESSION_TTL if remember else row['expires']
         c.execute('UPDATE web_sessions SET expires=? WHERE hash=?',(expires,row['hash']))
@@ -136,7 +168,7 @@ def renew(c,token,now=None,force_cookie=False):
     if force_cookie:return {'token':token,'remember':remember,'expires_in':row['expires']-now}
     return None
 
-def exchange(c,code,now=None,remember=True,label='浏览器',proof=None,replace_hash=None,allowed=lambda chat:True):
+def exchange(c,code,now=None,remember=True,label='浏览器',proof=None,replace_hash=None,allowed=lambda chat:True,browser=''):
     now=int(time.time()) if now is None else now
     code=normalize_pair(code)
     if not code or proof is not None and not valid(proof):return None
@@ -151,7 +183,7 @@ def exchange(c,code,now=None,remember=True,label='浏览器',proof=None,replace_
             return {'state':'connected','token':token,'expires_in':info['expires']-now,'remember':bool(info['remember'])}
     row=c.execute('SELECT chat,expires FROM web_pairs WHERE hash=? AND expires>?',(key,now)).fetchone()
     if not row or not allowed(row['chat']):return None
-    result=issue_session(c,row['chat'],remember,label,now,recovery_token(proof,'code',code) if proof else None,replace_hash)
+    result=issue_session(c,row['chat'],remember,label,now,recovery_token(proof,'code',code) if proof else None,replace_hash,browser)
     if result['state']!='connected':return result
     c.execute('DELETE FROM web_pairs WHERE hash=?',(key,))
     if proof:c.execute('INSERT INTO web_pair_claims VALUES(?,?,?,?,?)',(key,digest(proof),digest(result['token']),row['expires'],row['chat']))
