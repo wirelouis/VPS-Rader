@@ -5,7 +5,7 @@ Reports coverage gaps as such, not as successful observations.
 """
 import argparse, collections, json, os, pathlib, sys, tempfile, time, threading
 sys.path.insert(0,str(pathlib.Path(__file__).resolve().parents[1]))
-import app, inventory as inv, registry, radar_config, catalog_quality
+import app, inventory as inv, registry, radar_config, catalog_quality, radar_contract
 from discovery import OfficialStore, OVH, ProductDetails, product_link
 from dmit_special import DmitSpecial
 from gap_review import GapReview
@@ -23,7 +23,7 @@ def summarize(rows, baseline=None):
         ps=groups[m]
         specials=[p for p in ps if p.get('is_special',p.get('kind')=='special')]
         categories=collections.Counter(str(p.get('category') or '') for p in ps)
-        candidates=[{k:p.get(k) for k in ('id','pid','name','category','url','kind','is_special','promotion_evidence','source','archived_at','stock_verified','reference_stock','promotion_offer','inventory_source','inventory_state','inventory_reason','last_checked','last_known_stock','price','region','specs','spec_structured')} for p in ps]
+        candidates=[{k:p.get(k) for k in ('id','pid','name','category','url','kind','is_special','promotion_evidence','source','archived_at','stock_verified','reference_stock','promotion_offer','inventory_source','inventory_state','inventory_reason','last_checked','last_known_stock','price','region','specs','spec_structured','status','stock_checked_at','stock_expires_at','inventory_observation')} for p in ps]
         merchants.append({'merchant':m,'adapter':entry['adapter'],'aggregate':entry['aggregate'],
           'catalogued':len(ps),'special':len(specials),'special_verified':sum(bool(p.get('stock_verified')) for p in specials),
           'special_reference':sum(bool(p.get('reference_stock')) and not p.get('stock_verified') for p in specials),
@@ -31,6 +31,8 @@ def summarize(rows, baseline=None):
           'special_other_verified':sum(bool(p.get('stock_verified')) and p.get('inventory_source') not in ('stockping','kunai') for p in specials),
           'special_unobserved':sum(not p.get('stock_verified') and not p.get('reference_stock') for p in specials),
           'special_ever_observed':sum(bool(p.get('last_known_stock')) for p in specials),
+          'promotion_counts':radar_contract.promotion_counts(ps),
+          'discovery_leads':[lead for p in ps if (lead:=catalog_quality.promotion_lead(p))],
           'special_with_exact_url':sum(bool(product_link(p.get('url') or '',m,registry.hosts_for(m))) for p in specials),
           'historical_review':research.get(m,{'state':'historical_review_incomplete'}),
           'categories':dict(categories),'products':candidates})
@@ -141,7 +143,10 @@ def main():
             except Exception as ex:
                 entry={'source':name,'status':'unavailable','error':type(ex).__name__,'detail':str(ex)[:200]}
             result['sources'].append(entry);print('SOURCE '+json.dumps(entry,ensure_ascii=False),flush=True)
-        result['merchants']=summarize(e.products())
+        rows=e.products()
+        result['merchants']=summarize(rows)
+        result['promotion_counts']=radar_contract.promotion_counts(rows)
+        result['ruleset_revision']=catalog_quality.PROMOTION_RULESET_REVISION
         result['direct_request_attempts']=dict(attempts)
         result['gap_workers']=[k for k in sorted(registry.AGGREGATE_STOCK_ONLY-{'dmit'}) if not registry.REGISTRY[k].get('gap_disabled') and registry.hosts_for(k) and (registry.REGISTRY[k]['adapter'] in ('whmcs','links') or k=='vps')]
         result['aggregate_reclassified']=[{'id':p['id'],'name':p['name'],'source':p['inventory_source'],'rule':(p.get('promotion_evidence') or {}).get('rule')} for m in result['merchants'] for p in m['products'] if p.get('is_special') and p.get('stock_verified') and p.get('inventory_source') in ('stockping','kunai') and (p.get('promotion_evidence') or {}).get('rule') in ('panstar-depro-festival-stock','panstar-hkpro-festival-stock','panstar-festival','vps-frankfurt-nano-bf','vps-amsterdam-nano-bf','flawlessnode-special-model','ppflight-scrap-collector')]
@@ -161,4 +166,10 @@ def main():
                     print('PROMOTION_LEAD '+json.dumps({k:p[k] for k in ('id','pid','name','category','url','kind','is_special','promotion_evidence','source')},ensure_ascii=False),flush=True)
         print('TOTAL '+json.dumps({'merchants':len(result['merchants']),'catalogued':sum(bool(m['catalogued']) for m in result['merchants']),'products':sum(m['catalogued'] for m in result['merchants']),'special':sum(m['special'] for m in result['merchants']),'special_merchants':sum(bool(m['special']) for m in result['merchants']),'verified_special':sum(m['special_verified'] for m in result['merchants']),'reference_special':sum(m['special_reference'] for m in result['merchants']),'aggregate_verified_special':sum(m['special_aggregate_verified'] for m in result['merchants']),'other_verified_special':sum(m['special_other_verified'] for m in result['merchants']),'unobserved_special':sum(m['special_unobserved'] for m in result['merchants']),'ever_observed_special':sum(m['special_ever_observed'] for m in result['merchants']),'source_failures':[s['source'] for s in result['sources'] if s['status']!='completed']},ensure_ascii=False),flush=True)
         if result.get('policy_violations'):raise SystemExit('Unexpected merchant direct requests: '+', '.join(result['policy_violations']))
+        if args.mode=='unified':
+            sources={x['source']:x['status'] for x in result['sources']}
+            if not any(sources.get('final.'+name)=='completed' for name in ('stockping','kunai')):
+                raise SystemExit('Neither final aggregate snapshot completed')
+            if not result['promotion_counts']['verified']:
+                raise SystemExit('No verified special inventory; live acceptance inconclusive')
 if __name__=='__main__':main()

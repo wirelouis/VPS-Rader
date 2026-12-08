@@ -10,15 +10,52 @@ on:
       - 'inventory.py'
       - 'gap_review.py'
       - 'test_promotion_expansion.py'
+      - 'test_promotion_final.py'
+      - 'radar_contract.py'
+      - 'registry.py'
+      - 'verification/promotion-baseline.json.gz'
+      - 'tools/promotion-regression.py'
       - 'tools/audit-promotions.py'
       - '.github/workflows/v22-promotion-audit.yml'
   workflow_dispatch:
 permissions:
   contents: read
+  actions: read
 concurrency:
   group: v22-promotion-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  fixed-baseline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Restore immutable baseline artifact
+        if: ${{ hashFiles('verification/promotion-baseline.json.gz') == '' }}
+        uses: actions/download-artifact@v4
+        with:
+          name: promotion-unified
+          path: verification/baseline
+          run-id: 47979663428
+          github-token: ${{ github.token }}
+      - name: Fixed public catalogue regression
+        run: |
+          if test -f verification/promotion-baseline.json.gz; then
+            python tools/promotion-regression.py
+          else
+            python tools/promotion-regression.py --snapshot verification/baseline/promotion-unified.json --emit-gzip
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: promotion-fixed-regression
+          path: verification/promotion-regression.json
+          if-no-files-found: warn
   evidence:
     runs-on: ubuntu-latest
     timeout-minutes: 20

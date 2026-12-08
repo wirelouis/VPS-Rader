@@ -1298,5 +1298,24 @@
       "published_specs": "1 vCPU, 1 GB RAM, 20 GB NVMe, 500 GB/month, 100 Mbps",
       "conditions": "历史独立促销套餐；实际出售与续费条件以商家当前页面为准。"
     }
+  },
+  {
+    "id": "spartanhost:494",
+    "merchant": "spartanhost",
+    "name": "Black Friday - 2026 - 2048MB DALKVM flash sale",
+    "pid": "494",
+    "kind": "historical",
+    "region": "US",
+    "price": "",
+    "specs": "",
+    "traffic": "",
+    "url": "https://billing.spartanhost.net/cart.php?a=add&pid=494",
+    "source": "https://www.nodeseek.com/post-1092895-1",
+    "promotion_offer": {
+      "published_price": "USD 30/year",
+      "conditions": "历史闪购优惠码价格，非现价；配置资料有冲突，不填入。",
+      "additional_source": "https://www.nodeseek.com/post-1093021-1"
+    },
+    "note": "Exact independent PID, existing WHMCS checks only."
   }
 ]

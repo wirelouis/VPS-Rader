@@ -1,6 +1,7 @@
 """Conservative catalogue metadata normalization; never infer live stock."""
 import re
 import json
+import hashlib
 import unicodedata
 import urllib.parse
 from pathlib import Path
@@ -32,7 +33,16 @@ SPECIAL_NAME=re.compile(r'\b(?:black[-_ ]?friday|cyber[-_ ]?monday|anniversary[-
 SPECIAL_GROUP=re.compile(r'^(?:(?:20\d{2}[-_ ]?)?(?:black[-_ ]?friday|cyber[-_ ]?monday)(?:[-_ ](?:20\d{2}|specials?|deals?|sale|offers?|vps))*|(?:\d{1,2}(?:st|nd|rd|th)[-_ ])?(?:birthday|anniversary)[-_ ](?:sale|specials?|deals?|offers?|flash[-_ ]sale)(?:[-_ ]20\d{2})?|limited[-_ ]edition(?:[-_ ]vps)?|flash[-_ ]deals?|flash[-_ ]sale|special[-_ ]offers?|special[-_ ]promos?|(?:黑五|周年庆|週年慶|限量)(?:特惠|限定|套餐|活动|活動|专属|專屬))$',re.I)
 COUPON_ONLY=re.compile(r'\bcoupon\b|\bpromo[-_ ]code\b|\bdiscount[-_ ]code\b|优惠码|優惠碼|折扣码|折扣碼|续费折扣|續費折扣',re.I)
 _RULE_FILE=Path(__file__).resolve().parent/'data'/'promotion-rules.json'
-_PROMOTION_RULES=tuple(json.loads(_RULE_FILE.read_text())['rules'])
+_RULE_DATA=json.loads(_RULE_FILE.read_text())
+_REVOKED_RULE_IDS=frozenset(_RULE_DATA.get('revoked_rule_ids',()))
+_PROMOTION_RULES=tuple(r for r in _RULE_DATA['rules'] if r['id'] not in _REVOKED_RULE_IDS)
+def _revision(value):
+    return hashlib.sha256(json.dumps(value,sort_keys=True,ensure_ascii=False,separators=(',',':')).encode()).hexdigest()[:16]
+_RULE_REVISIONS={r['id']:_revision(r) for r in _PROMOTION_RULES}
+_RULE_DECISIONS={r['id']:bool(r['decision']) for r in _PROMOTION_RULES}
+_GENERIC_REVISION=_revision([SPECIAL_NAME.pattern,SPECIAL_GROUP.pattern,COUPON_ONLY.pattern,sorted(_REVOKED_RULE_IDS)])
+PROMOTION_RULESET_REVISION=_revision([_RULE_DATA,_GENERIC_REVISION])
+_LEAD_NAME=re.compile(r'(?<![A-Za-z0-9])(?:BF[-_ ]?(?:20)?\d{2}|founder|festival|scrap|flash|anniversary|birthday|special|promo|(?:9999|2222|1313|1212|1111|6666|8888|1010))(?![A-Za-z0-9])|特[价價惠殊]|限[量时時]|周年|週年|创始|創始|黑五|集邮|集郵|活动款|活動款',re.I)
 _COMPILED_RULES=tuple((r,{k:re.compile(v,re.I) for k,v in r.items() if k.endswith('_regex')}) for r in _PROMOTION_RULES)
 
 
@@ -100,7 +110,7 @@ def promotion_groups(p):
 
 
 def promotion_evidence(rule, basis, value, url, decision=True):
-    return {'rule':rule,'basis':basis,'value':str(value)[:240],'url':str(url or '')[:1200],'decision':bool(decision)}
+    return {'rule':rule,'basis':basis,'value':str(value)[:240],'url':str(url or '')[:1200],'decision':bool(decision),'rule_revision':_RULE_REVISIONS.get(rule,_GENERIC_REVISION)}
 
 
 def reviewed_promotion(p):
@@ -111,12 +121,15 @@ def reviewed_promotion(p):
     except ValueError:path=''
     fields={'name_regex':(name,), 'category_regex':groups,'url_path_regex':(path,),
             'id_regex':(str(p['id']),),'pid_regex':(str(p.get('pid') or ''),)}
+    positive=None
     for r,patterns in _COMPILED_RULES:
         if p['merchant']!=r['merchant'] or not patterns:continue
         if all(any(pattern.search(x) for x in fields.get(k,())) for k,pattern in patterns.items()):
             value=' / '.join(next(x for x in fields[k] if pattern.search(x)) for k,pattern in patterns.items())
-            return promotion_evidence(r['id'],'reviewed_rule',value,r['source'],r['decision'])
-    return None
+            evidence=promotion_evidence(r['id'],'reviewed_rule',value,r['source'],r['decision'])
+            if not r['decision']:return evidence
+            if positive is None:positive=evidence
+    return positive
 
 
 def reviewed_archive_id(p):
@@ -124,6 +137,33 @@ def reviewed_archive_id(p):
     evidence=reviewed_promotion(p)
     if not evidence or not evidence['decision'] or not p.get('pid'):return None
     return next((r.get('archive_id') for r in _PROMOTION_RULES if r['id']==evidence['rule']),None)
+
+
+def saved_promotion(row):
+    """Preserve unchanged evidence through omissions; retire obsolete rules."""
+    saved=row.get('promotion_evidence')
+    if not isinstance(saved,dict) or type(saved.get('decision')) is not bool or saved['decision']!=row.get('is_special'):return None
+    rule=saved.get('rule')
+    if rule in _REVOKED_RULE_IDS:return None
+    if saved.get('basis')=='reviewed_rule':
+        rev=_RULE_REVISIONS.get(rule)
+        if not rev or _RULE_DECISIONS[rule]!=saved['decision']:return None
+    else:
+        if rule not in ('legacy-reviewed-special','explicit-promotion-group','explicit-promotion-title'):return None
+        rev=_GENERIC_REVISION
+    if saved.get('rule_revision') not in (None,rev):return None
+    return dict(saved,rule_revision=rev)
+
+
+def promotion_lead(p):
+    """Local-only discovery hint, never an inventory or classification decision."""
+    if is_special(p) or non_vps(p) or not p.get('id') or not p.get('merchant'):return None
+    if reviewed_promotion(p) is not None:return None
+    title=unicodedata.normalize('NFKC',str(p.get('name') or '')).strip()
+    if COUPON_ONLY.search(title):return None
+    match=_LEAD_NAME.search(title+' '+str(p.get('category') or ''))
+    if not match:return None
+    return {'id':p['id'],'merchant':p['merchant'],'name':title[:240],'category':str(p.get('category') or '')[:160],'signal':match.group(0),'ruleset_revision':PROMOTION_RULESET_REVISION}
 
 
 def classify_promotion(p, incoming=None):
@@ -140,12 +180,12 @@ def classify_promotion(p, incoming=None):
         decision=next((r for r in reviewed if r['decision']),None)
     if decision is None:
         for row in rows:
-            saved=row.get('promotion_evidence')
-            if isinstance(saved,dict) and type(saved.get('decision')) is bool and saved['decision']==row.get('is_special'):
-                decision=dict(saved);break
+            saved=saved_promotion(row)
+            if saved is not None:
+                decision=saved;break
     if decision is None:
         for row in rows:
-            if row.get('kind')=='special':
+            if row.get('kind')=='special' and row.get('is_special') is not False and 'legacy-reviewed-special' not in _REVOKED_RULE_IDS and not isinstance(row.get('promotion_evidence'),dict):
                 decision=promotion_evidence('legacy-reviewed-special','existing_catalogue',row.get('name'),row.get('source') or row.get('url'));break
     if decision is None:
         for row in rows:
@@ -153,9 +193,9 @@ def classify_promotion(p, incoming=None):
             name=unicodedata.normalize('NFKC',str(row.get('name') or '')).strip()
             if not name or COUPON_ONLY.search(name):continue
             group=next((g for g in promotion_groups(row) if SPECIAL_GROUP.fullmatch(g)),None)
-            if group:
+            if group and 'explicit-promotion-group' not in _REVOKED_RULE_IDS:
                 decision=promotion_evidence('explicit-promotion-group','product_group',group,row.get('url') or row.get('source'));break
-            if SPECIAL_NAME.search(name):
+            if 'explicit-promotion-title' not in _REVOKED_RULE_IDS and SPECIAL_NAME.search(name):
                 decision=promotion_evidence('explicit-promotion-title','product_title',name,row.get('url') or row.get('source'));break
     p=dict(p)
     p['is_special']=bool(decision and decision['decision'])

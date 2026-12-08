@@ -31,3 +31,5 @@
 `POST /api/session` 支持分组的 12 字符一次性配对码（忽略大小写、空格和连字符）及未过期的旧版长码；错误尝试受限（429）。`/api/connect` create 返回独立 request/proof 和 Telegram 深链接、二维码矩阵与有效期，不再返回数字挑战；Bot 授权后原浏览器才能领取会话，拒绝或过期均返回 expired。二维码不含 proof。
 
 商品、紧凑 dashboard、normalized 数据及 CSV 返回 `is_special`（布尔值）和可选 `promotion_evidence`（rule、basis、value、url、decision）。`kind` 保留原始兼容分类及历史款语义；旧 `kind=special` 订阅改为按 `is_special` 匹配，历史特价仍可匹配 `historical`。`regular/unclassified` 筛选排除已确认特价。商家统计分别报告 special、special_verified、special_reference、special_unobserved。分类迁移不产生库存观测。
+
+`products[].inventory_observation` 为 `verified` / `reference` / `unobserved` / `archive_only`（库存证据类型，不是额外库存状态）。`coverage.promotion_counts`、`coverage.enabled_promotion_counts` 和各商家 `promotion_counts` 使用同一口径。原 `special_unobserved` 包含 `archive_only`；诊断报告提供有限线索与规则版本。订阅规则仍以 `is_special` 为准，不将当前观测类别转换成永久订阅条件。

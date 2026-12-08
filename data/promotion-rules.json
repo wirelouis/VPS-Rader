@@ -3,6 +3,15 @@
   "reviewed_on": "2026-12-08",
   "rules": [
     {
+      "id": "spartanhost-bf2026-dal-494",
+      "merchant": "spartanhost",
+      "decision": true,
+      "pid_regex": "^494$",
+      "name_regex": "^(?:Black Friday\\s*-\\s*2026\\s*-\\s*)?2048MB DALKVM(?:\\s+flash sale)?$",
+      "source": "https://www.nodeseek.com/post-1092895-1",
+      "note": "Independent flash PID 494; corroborated by post-1093021-1. Historical coupon price, no current stock claim."
+    },
+    {
       "id": "panstar-depro-festival-stock",
       "merchant": "panstar",
       "decision": true,
@@ -516,5 +525,6 @@
       "source": "https://www.nodeloc.com/t/71468?view=nested",
       "note": "独立促销原始 SKU；不按同名常规套餐或价格推测关联。"
     }
-  ]
+  ],
+  "revoked_rule_ids": []
 }

@@ -8,6 +8,7 @@ import radar_db
 from version import VERSION
 import features
 import catalog_display
+import catalog_quality
 import brand_assets
 import subscriptions
 import bot_link
@@ -539,7 +540,7 @@ def outbox_loop():
 
 # Compact browser view keeps every raw field used by search/detail/price, but
 # omits repeated source observations and quote history (full API unchanged).
-BROWSE_FIELDS=frozenset('id merchant name pid kind is_special promotion_evidence promotion_offer region region_raw route route_raw category specs traffic price quote price_filter url status stock_verified stock_checked_at stock_received_at stock_changed_at stock_time_basis last_processed_at price_checked_at classification_reason archived_at archive_reason archive_evidence observed last_checked last_observed inventory_source inventory_source_label inventory_state inventory_reason stock_expires_at quote_expires_at display supplement_key subscribe_url availability_policy availability_reason availability_reference availability_expires_at last_known_stock stock_fallbacks reference_stock'.split())
+BROWSE_FIELDS=frozenset('id merchant name pid kind is_special promotion_evidence promotion_offer region region_raw route route_raw category specs traffic price quote price_filter url status stock_verified stock_checked_at stock_received_at stock_changed_at stock_time_basis last_processed_at price_checked_at classification_reason archived_at archive_reason archive_evidence observed last_checked last_observed inventory_source inventory_source_label inventory_observation inventory_state inventory_reason stock_expires_at quote_expires_at display supplement_key subscribe_url availability_policy availability_reason availability_reference availability_expires_at last_known_stock stock_fallbacks reference_stock'.split())
 def public_product_aliases():
  with db() as c:return {r['old_id']:r['product'] for r in c.execute('SELECT old_id,product FROM product_aliases')}
 
@@ -656,7 +657,8 @@ def product_gaps(rows, engine=None, checks=None, now=None):
    raw={} if any(x.get('source')=='custom' for x in p.get('sources',[])) else {'specs':str(p.get('specs') or '')[:1800],'traffic':str(p.get('traffic') or '')[:1000],'structured':catalog_display.structured_spec(p.get('spec_structured'))}
    missing.append(dict(item,fields=fields,raw_configuration=raw,parsed_configuration=specs))
  stats=contract.stock_counts(rows)
- return {'schema_version':5,'classification':{k:stats[k] for k in ('in','out')},'classified_total':len(rows),'fallback_out_total':len(fallback),'fallback_out_by_reason':dict(Counter(p['reason_group'] for p in fallback)),'fallback_out_products':fallback,'archived_total':len(archives),'archived_products':archives,'missing_specs_total':len(missing),'missing_specs_by_field':dict(Counter(f for p in missing for f in p['fields'])),'missing_specs':missing}
+ leads=[lead for p in rows if (lead:=catalog_quality.promotion_lead(p))]
+ return {'schema_version':5,'classification':{k:stats[k] for k in ('in','out')},'classified_total':len(rows),'fallback_out_total':len(fallback),'fallback_out_by_reason':dict(Counter(p['reason_group'] for p in fallback)),'fallback_out_products':fallback,'archived_total':len(archives),'archived_products':archives,'missing_specs_total':len(missing),'missing_specs_by_field':dict(Counter(f for p in missing for f in p['fields'])),'missing_specs':missing,'promotion_counts':contract.promotion_counts(rows),'promotion_ruleset_revision':catalog_quality.PROMOTION_RULESET_REVISION,'promotion_discovery':{'count':len(leads),'samples':leads[:100]}}
 
 def accepts_gzip(header):
  for item in str(header or '').lower().split(','):
