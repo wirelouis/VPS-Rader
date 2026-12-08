@@ -871,6 +871,10 @@ class Handler(BaseHTTPRequestHandler):
   except (TimeoutError,OSError):return self.respond({'error':'请求超时，请重试。'},status=408)
  def do_GET(self):
   path=urllib.parse.urlsplit(self.path).path
+  if path=='/favicon.ico':
+   # Legacy browser probe; the HTML uses the immutable PNG URL.
+   asset=web_assets.bundle(ROOT/'web').assets['logo.png']
+   return self.respond(asset.body,asset.content_type,cache='no-store')
   if path.startswith('/assets/') and path not in ('/assets/brand','/assets/flag'):
    asset,versioned=web_assets.bundle(ROOT/'web').resolve(path)
    if asset is None:return self.respond({'error':'静态资源已变更或不存在，请重新加载页面。'},status=404)
