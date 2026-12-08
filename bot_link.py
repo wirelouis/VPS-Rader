@@ -89,6 +89,10 @@ def claim(c,key,proof,allowed,now=None):
 
 
 def cancel(c,key,proof):
-    if not key_valid(key) or not valid(proof):return
-    c.execute('DELETE FROM bot_links WHERE hash=? AND proof_hash=? AND NOT EXISTS (SELECT 1 FROM bot_link_options o WHERE o.hash=bot_links.hash AND o.claimed_hash IS NOT NULL)',(digest(key),digest(proof)))
-    c.execute('DELETE FROM bot_link_options WHERE hash NOT IN (SELECT hash FROM bot_links)')
+    if not key_valid(key) or not valid(proof):return 'expired'
+    row=c.execute('SELECT l.proof_hash,o.claimed_hash FROM bot_links l LEFT JOIN bot_link_options o ON o.hash=l.hash WHERE l.hash=?',(digest(key),)).fetchone()
+    if not row or not hmac.compare_digest(row['proof_hash'],digest(proof)):return 'expired'
+    if row['claimed_hash']:return 'claimed'
+    c.execute('DELETE FROM bot_links WHERE hash=?',(digest(key),))
+    c.execute('DELETE FROM bot_link_options WHERE hash=?',(digest(key),))
+    return 'cancelled'

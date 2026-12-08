@@ -281,7 +281,7 @@ def bot_menu(chat):
 def bot_pair(chat):
  with db(write=True) as c:code=subscriptions.create_pair(c,chat)
  buttons=[[{'text':'打开网页','url':public_url()+'/subscriptions'}]] if public_url() else None
- return send(chat,'网页配对码\n\n'+code+'\n\n请将配对码输入 VPS Radar 网页。5 分钟内有效，仅可使用一次。请勿分享给他人。',buttons)
+ return send(chat,'网页配对码\n\n'+code+'\n\n在 VPS Radar 的订阅管理中选择「配对码」，输入上方代码即可连接。5 分钟内有效，仅可使用一次。请勿分享给他人。',buttons)
 
 def discover_bot():
  global BOT
@@ -359,7 +359,7 @@ def handle(update):
    return send(cid,'所有网页设备已退出，订阅保留。')
   if op=='link':
    with db(write=True) as c:ok=bot_link.approve(c,tok,cid)
-   return send(cid,'已授权，返回原网页即可完成连接。' if ok else '连接已失效，请返回网页重试。')
+   return send(cid,'已授权。请返回发起连接的网页，页面会自动完成登录。' if ok else '连接已失效，请返回网页重试。')
   if op=='linkreject':
    with db(write=True) as c:ok=bot_link.reject(c,tok)
    return send(cid,'已拒绝此连接请求。' if ok else '连接请求已失效。')
@@ -736,8 +736,8 @@ class Handler(BaseHTTPRequestHandler):
      except ImportError:pass
      return self.respond(result)
     if action=='cancel':
-     with db(write=True) as c:bot_link.cancel(c,obj.get('request'),obj.get('proof'))
-     return self.respond({'ok':True})
+     with db(write=True) as c:state=bot_link.cancel(c,obj.get('request'),obj.get('proof'))
+     return self.respond({'ok':True,'state':state})
     if action=='status':
      # Pending checks use a read transaction; only approved requests acquire
      # the writer gate, so polling users cannot starve inventory.
@@ -881,7 +881,9 @@ class Handler(BaseHTTPRequestHandler):
    if data is None:return self.send_error(404)
    return self.respond(data,'image/png',cache='public, max-age=86400')
   if path=='/api/telegram':
-   with db() as c:return self.respond({'enabled':bool(TOKEN),'connect':bool(bot_username()) and bot_identity_ready(c) and self.secure_pairing(),'username':bot_username(),'service':bot_service(c),'secure':self.secure_pairing()})
+   with db() as c:
+    ready=bool(TOKEN) and bot_identity_ready(c) and self.secure_pairing()
+    return self.respond({'enabled':bool(TOKEN),'connect':bool(bot_username()) and ready,'pair':ready,'username':bot_username(),'service':bot_service(c),'secure':self.secure_pairing()})
   if path=='/api/product':
    key=urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).get('id',[''])[0]
    if not 0<len(key)<=500:return self.respond({'error':'套餐不存在。'},status=404)

@@ -37,3 +37,5 @@
 历史特价首次恢复有效有货时，精确商品订阅可生成独立内部通知事件 `monitor_resumed`；该事件只表示发现当前有效有货，不是 `restock`，不计入库存变化历史或 24 小时补货统计。当前库存仍由原有两态及观测证据规则计算。旧商品身份通过 `product_aliases` 兼容，不需重新订阅。
 
 网页同源请求携带可选 `X-Radar-Device`（64 位十六进制随机浏览器标识），数据库仅保存散列。其作用仅为成功授权后的账号内精确设备复用；不可替代 Cookie、配对码或二维码 proof。已授权操作可带 `expected_device`，设备不一致返回 409；`session` 的 `active: true` 允许按小时滚动续期，普通只读验证不续期。临时失败返回 503 而不撤销会话；无效旧请求不清除可能已更新的 Cookie。
+
+`GET /api/telegram` 返回独立 `pair`（配对码可用）和 `connect`（二维码授权可用）能力；`/api/connect` cancel 返回 `state`（cancelled、expired 或 claimed），已领取的会话不因取消请求而被撤销。

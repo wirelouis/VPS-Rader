@@ -26,7 +26,8 @@ function invalidate(){revision++;clearLegacy();publish({state:'checking'});retur
 function broadcast(){try{localStorage.setItem('radar.account.changed',Date.now()+':'+Math.random())}catch{}return invalidate()}
 async function request(action,extra={}){
  if(legacy())await refresh();
- const rev=revision,device=state.state==='connected'?state.device:null;
+ if(state.state!=='connected')throw Error('正在确认账号连接，请稍后重试。');
+ const rev=revision,device=state.device;
  try{const data=await raw('/api/subscriptions',{action,...extra,...(device?{expected_device:device}:{})},false,rev);
  if(rev!==revision)throw Error('账号连接已变化，请重试。');
  if(['logout','logout_all'].includes(action)||data.signed_out)broadcast();
