@@ -29,6 +29,9 @@ class AssetBundleTests(unittest.TestCase):
             for page in first.pages.values():
                 refs=REFS.findall(page)
                 self.assertEqual({name.decode() for _,name in refs},set(web_assets.TYPES)-{'InterVariable.woff2'})
+                self.assertEqual(page.count(first.assets['logo.png'].path.encode()),2)
+                self.assertIn(b'rel="icon" type="image/png" sizes="64x64"',page)
+                self.assertIn(b'class="site-logo"',page)
                 self.assertIn(first.assets['query.js'].path.encode(),page)
                 self.assertNotIn(b'"/assets/query.js"',page)
             self.assertIn(first.assets['InterVariable.woff2'].path.encode(),first.assets['ui.css'].body)
@@ -78,7 +81,7 @@ class AssetHTTPTests(unittest.TestCase):
         for path in ('/','/subscriptions'):
             code,h,html=self.get(path)
             self.assertEqual(code,200);self.assert_no_cache(h)
-            refs=REFS.findall(html);self.assertEqual(len(refs),7)
+            refs=REFS.findall(html);self.assertEqual(len(refs),9)
             for digest,name in refs:
                 asset_path='/assets/'+digest.decode()+'/'+name.decode()
                 code,h,body=self.get(asset_path,'gzip')
@@ -88,6 +91,11 @@ class AssetHTTPTests(unittest.TestCase):
                 self.assertEqual(h.get('Vary'),'Accept-Encoding')
                 code,h2,body2=self.get('/assets/'+name.decode()+'?legacy=1')
                 self.assertEqual(code,200);self.assertEqual(body,body2);self.assert_no_cache(h2)
+                if name==b'logo.png':
+                    self.assertEqual(h['Content-Type'],'image/png')
+                    self.assertEqual(body[:8],b'\x89PNG\r\n\x1a\n')
+                    self.assertEqual(int.from_bytes(body[16:20],'big'),64)
+                    self.assertEqual(int.from_bytes(body[20:24],'big'),64)
                 if name==b'ui.css':
                     font=REFS.findall(body);self.assertEqual(len(font),1)
                     fd,fn=font[0];code,fh,fb=self.get('/assets/'+fd.decode()+'/'+fn.decode())
@@ -97,6 +105,13 @@ class AssetHTTPTests(unittest.TestCase):
         self.assertEqual(code,404);self.assert_no_cache(h)
         code,h,_=self.get('/assets/'+('0'*64)+'/../app.py')
         self.assertEqual(code,404);self.assert_no_cache(h)
+
+    def test_favicon_compatibility(self):
+        status,headers,body=self.get('/favicon.ico')
+        self.assertEqual(status,200)
+        self.assertEqual(headers['Content-Type'],'image/png')
+        self.assert_no_cache(headers)
+        self.assertEqual(body,(ROOT/'web'/'logo.png').read_bytes())
 
     def test_live_api_not_cached(self):
         for path in ('/api/dashboard?view=compact','/api/products','/api/summary'):

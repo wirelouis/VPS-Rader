@@ -20,6 +20,7 @@ TYPES={
     'ui.css':'text/css; charset=utf-8',
     'workspace.css':'text/css; charset=utf-8',
     'InterVariable.woff2':'font/woff2',
+    'logo.png':'image/png',
 }
 PAGES={'/':'index.html','/subscriptions':'subscriptions.html'}
 IMMUTABLE_CACHE='public, max-age=31536000, immutable, no-transform'

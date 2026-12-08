@@ -70,7 +70,21 @@ def main():
                 page=context.new_page();errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
                 resources=[]
                 page.on('response',lambda r:resources.append((r.url,r.status,r.headers)))
+                def check_brand():
+                    logo=page.locator('.topbar .brand img.site-logo')
+                    expect(logo).to_be_visible()
+                    page.wait_for_function("document.querySelector('.site-logo').naturalWidth===64")
+                    icon=page.locator('link[rel="icon"]')
+                    assert icon.get_attribute('href')==logo.get_attribute('src')
+                    assert icon.get_attribute('type')=='image/png'
+                    assert icon.get_attribute('sizes')=='64x64'
+                    href=icon.get_attribute('href')
+                    assert href.startswith('/assets/') and href.endswith('/logo.png')
+                    response=context.request.get(base+href)
+                    assert response.ok and response.headers.get('content-type')=='image/png'
+                    assert 'immutable' in response.headers.get('cache-control','')
                 response=page.goto(base,wait_until='domcontentloaded')
+                check_brand()
                 assert 'no-store' in response.headers.get('cache-control','')
                 expect(page.locator('#status')).to_have_attribute('data-state','connected',timeout=20000)
                 assert page.evaluate("typeof RadarQuery.observationClass==='function' && typeof RadarQuery.promotionCounts==='function' && all.length>0")
@@ -85,6 +99,7 @@ def main():
                 assert int(r.headers['x-radar-server-time-ms'])>0 and r.json()['products']
                 expect(page.locator('#status')).to_have_attribute('data-state','connected')
                 page.goto(base+'/subscriptions',wait_until='domcontentloaded')
+                check_brand()
                 assert page.evaluate("typeof RadarQuery.observationClass==='function' && typeof RadarAuth.refresh==='function'")
                 assert not errors,errors
                 context.close();browser.close()
