@@ -3,7 +3,7 @@
 Metadata and observation flags are retained, not raw upstream responses.
 Synthetic ingestion/notification/TTL tests remain separate.
 """
-import argparse, base64, collections, gzip, hashlib, json, pathlib, sys
+import argparse, collections, gzip, hashlib, json, pathlib, sys
 ROOT=pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT))
 import catalog_quality as cq
@@ -12,7 +12,6 @@ import registry
 def main():
     ap=argparse.ArgumentParser(description=__doc__)
     ap.add_argument('--snapshot',type=pathlib.Path,default=ROOT/'verification/promotion-baseline.json.gz')
-    ap.add_argument('--emit-gzip',action='store_true')
     ap.add_argument('--report',type=pathlib.Path,default=ROOT/'verification/promotion-regression.json')
     args=ap.parse_args()
     meta=json.loads((ROOT/'data/promotion-baseline.json').read_text())
@@ -58,9 +57,6 @@ def main():
     result={'baseline':meta,'ruleset_revision':cq.PROMOTION_RULESET_REVISION,'products':len(rows),'special_after':sum(p['is_special'] for p in after),'verified_after':verified,'reference_after':reference,'changes':changes,'errors':errors,'leads':leads,'inventory_gaps':gaps}
     args.report.parent.mkdir(parents=True,exist_ok=True);args.report.write_text(json.dumps(result,ensure_ascii=False,indent=2)+'\n')
     print('FIXED_BASELINE '+json.dumps({k:v for k,v in result.items() if k not in ('leads','inventory_gaps','baseline')},ensure_ascii=False))
-    if args.emit_gzip:
-        encoded=base64.b64encode(gzip.compress(raw,compresslevel=9,mtime=0)).decode()
-        for i in range(0,len(encoded),3000):print('BASELINE_CHUNK '+encoded[i:i+3000],flush=True)
     if errors:raise SystemExit('Fixed snapshot regression: '+str(len(errors)))
 
 if __name__=='__main__':main()
