@@ -1,0 +1,112 @@
+{
+  "baseline_commit": "747ca46431dc45b5a16470a534abb26feda61fea",
+  "baseline_run": "https://github.com/wirelouis/VPS-Rader/actions/runs/47942013515",
+  "baseline_artifact": 16113489163,
+  "scope": {
+    "merchants": 50,
+    "products": 2723,
+    "verified": 2536,
+    "aggregate_verified": 1737,
+    "special": 205,
+    "special_verified": 85,
+    "aggregate_special_verified": 49
+  },
+  "replay": {
+    "newly_marked": 12,
+    "newly_marked_verified": 12,
+    "aggregate_special_verified": 61,
+    "all_special_verified": 97,
+    "reviewed_archive_merges": 2,
+    "projected_special_after_merges": 215,
+    "method": "Same saved catalogue snapshot; match newly reviewed exact titles, not current live stock. No new observations or quotes. The archive merge projection is separately tested."
+  },
+  "new_labels": [
+    {
+      "id": "panstar:663",
+      "name": "DE Pro DEPro Festival",
+      "source": "stockping",
+      "verified_in_baseline": true
+    },
+    {
+      "id": "panstar:760",
+      "name": "HK Pro HKPro Festival",
+      "source": "stockping",
+      "verified_in_baseline": true
+    },
+    {
+      "id": "flawlessnode:12",
+      "name": "Plus 特殊款 1",
+      "source": "stockping",
+      "verified_in_baseline": true
+    },
+    {
+      "id": "flawlessnode:33",
+      "name": "Basic 特殊款 1",
+      "source": "stockping",
+      "verified_in_baseline": true
+    },
+    {
+      "id": "flawlessnode:34",
+      "name": "Pro 特殊款 1 v2",
+      "source": "stockping",
+      "verified_in_baseline": true
+    },
+    {
+      "id": "vps:231",
+      "name": "Frankfurt Nano KVM Nano FRA BF2023",
+      "source": "stockping",
+      "verified_in_baseline": true
+    },
+    {
+      "id": "vps:232",
+      "name": "Amsterdam Nano KVM Nano AMS BF2023",
+      "source": "stockping",
+      "verified_in_baseline": true
+    },
+    {
+      "id": "vps:256",
+      "name": "Amsterdam Nano KVM Nano AMS BF2024",
+      "source": "stockping",
+      "verified_in_baseline": true
+    },
+    {
+      "id": "vps:257",
+      "name": "Frankfurt Nano KVM Nano FRA BF2024",
+      "source": "stockping",
+      "verified_in_baseline": true
+    },
+    {
+      "id": "vps:278",
+      "name": "Amsterdam Nano KVM Nano AMS BF2025",
+      "source": "stockping",
+      "verified_in_baseline": true
+    },
+    {
+      "id": "vps:279",
+      "name": "Frankfurt Nano KVM Nano FRA BF2025",
+      "source": "stockping",
+      "verified_in_baseline": true
+    },
+    {
+      "id": "ppflight:kunai:ppf:US.LAX02 边角料（集邮者套餐）",
+      "name": "US.LAX02 边角料（集邮者套餐）",
+      "source": "stockping",
+      "verified_in_baseline": true
+    }
+  ],
+  "retired_direct_gap_workers": [
+    "akkocloud",
+    "gomami",
+    "greencloud",
+    "saltyfish",
+    "vps"
+  ],
+  "retired_campaign_worker": "flawlessnode",
+  "kept_gap_worker": "bwh",
+  "limitations": [
+    "No new real-time observation from offline replay.",
+    "PPFlight generic SCRAP alias not merged without exact identity.",
+    "CloudSilk low priced ordinary plans and Zouter/Bocchi launch discounts not distinct SKU.",
+    "USVPS24 lottery not treated as normal purchase availability."
+  ]
+}

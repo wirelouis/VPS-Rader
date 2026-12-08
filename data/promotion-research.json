@@ -1,0 +1,536 @@
+{
+  "reviewed_on": "2026-12-08",
+  "scope": "50 家现有商家；证据分级，不将证据不足解释为没有促销。",
+  "merchants": {
+    "bwh": {
+      "state": "confirmed",
+      "sources": [
+        "https://bandwagonhost.com/order/catalog.json"
+      ],
+      "note": "保留独立限量 PID；常规 KVM PROMO 型号不计。",
+      "baseline_inventory_gap": {
+        "count": 3,
+        "action": "existing bounded PID queue",
+        "baseline": "e2a8c5376a823df79d548e0802a913124af20e99"
+      }
+    },
+    "dmit": {
+      "state": "confirmed",
+      "sources": [
+        "https://vpsding.com/dmit/",
+        "https://stock.qixi.me/?region=special"
+      ],
+      "note": "15 个已核对特价 PID；仅允许既有第三方和聚合库存源。",
+      "baseline_inventory_gap": {
+        "count": 1,
+        "action": "existing authorized reference/aggregate only",
+        "baseline": "e2a8c5376a823df79d548e0802a913124af20e99"
+      }
+    },
+    "greencloud": {
+      "state": "confirmed",
+      "sources": [
+        "https://blog.greencloudvps.com/celebrating-13-years-of-greencloud.php",
+        "https://feedbbs.com/nodeseek/177301",
+        "https://t.me/s/hostmonit?after=43299",
+        "https://t.me/s/hostmonit/43290"
+      ],
+      "note": "12/13 周年独立活动商品；补充 12 个可追溯到原始购买 PID 的日本、香港、新加坡、澳大利亚套餐。聚合源未覆盖或官方拒绝时仅保留历史档案。 2026-12-08 全源审计中定向库存补测没有新增有效库存，取消该常驻任务。",
+      "baseline_inventory_gap": {
+        "count": 21,
+        "action": "historical PID absent from aggregate; no denied direct retries",
+        "baseline": "e2a8c5376a823df79d548e0802a913124af20e99"
+      }
+    },
+    "ppflight": {
+      "state": "confirmed",
+      "sources": [
+        "https://www.nodeseek.com/post-1099297-1",
+        "https://www.nodeseek.com/post-1079390-1",
+        "https://www.nodeseek.com/post-1098958-1"
+      ],
+      "note": "SCRAP 集邮者套餐为明确独立限量产品，聚合源已有库存。泛称边角料套餐与集邮者产品存在别名线索，但两个上游 ID 暂无同一 SKU 的充分证据，不强并、不重复计作确认特价。Founder 档案及官方 API 保留；普通代际和价格保护不标为独立特价。",
+      "baseline_inventory_gap": {
+        "count": 3,
+        "action": "official API and aggregate mapping",
+        "baseline": "e2a8c5376a823df79d548e0802a913124af20e99"
+      }
+    },
+    "vmrack": {
+      "state": "confirmed",
+      "sources": [
+        "https://www.vmrack.net/pricing",
+        "https://www.nodeseek.com/post-1093448-1",
+        "https://t.me/s/hostmonit/46766",
+        "https://www.nodeloc.com/t/71468?view=nested"
+      ],
+      "note": "现有 Nuxt 目录及闪购；另核实 35/49/26 年付活动的原始 activation ID 与 3 款圣诞限时 ID。历史 $35/$49 档案精确迁移，保留订阅；原始公开活动地址无明确枚举时不冒充有效库存。",
+      "baseline_inventory_gap": {
+        "count": 7,
+        "action": "exact activation ID; enum 0 and missing SKU inconclusive",
+        "baseline": "e2a8c5376a823df79d548e0802a913124af20e99"
+      }
+    },
+    "nosla": {
+      "state": "confirmed",
+      "sources": [
+        "https://ccp.nosla.cloud/order/forms/"
+      ],
+      "note": "已证实 2026 冬季活动 12 个实际套餐；旧活动组若无 package ID，不按组 ID 补造产品。"
+    },
+    "cloudcone": {
+      "state": "confirmed",
+      "sources": [
+        "https://pull.hello.cloudcone.com/bf-2026-ssd-vps-sale/",
+        "https://hello.cloudcone.com/bf-2026-storage-vps-sale/",
+        "https://hello.cloudcone.com/bf-2026-premuim-sc2-sale/",
+        "https://pull.hello.cloudcone.com/halloween-vps-sale-2026/",
+        "https://pull.hello.cloudcone.com/cc-turns-9-sale-storage-vps/",
+        "https://pull.hello.cloudcone.com/cc-turns-9-sale-yearly-vps/"
+      ],
+      "note": "仅索引官方活动页上的精确产品 URL；旧营销价格不计入当前库存。",
+      "baseline_inventory_gap": {
+        "count": 21,
+        "action": "existing exact detail adapter; explicit stock only",
+        "baseline": "e2a8c5376a823df79d548e0802a913124af20e99"
+      }
+    },
+    "hostdare": {
+      "state": "confirmed",
+      "sources": [
+        "https://hostdare.com/blackfriday.html",
+        "https://lowendtalk.com/discussion/202245/hostdares-spring-festival-deals-unbeatable-discounts-inside",
+        "https://bill.hostdare.com/announcements/68?language=chinese",
+        "https://bill.hostdare.com/announcements/103/Update-Regarding-Promotional-VPS-Plans.html?language=spanish"
+      ],
+      "note": "13 个独立活动 PID；优惠码折后金额不当现价。 2026-11-11 官方公告多款旧促销计划续费调整或降级，历史价格不能代表新购。",
+      "baseline_inventory_gap": {
+        "count": 13,
+        "action": "exact checkout only; no default button inference",
+        "baseline": "e2a8c5376a823df79d548e0802a913124af20e99"
+      }
+    },
+    "panstar": {
+      "state": "confirmed",
+      "sources": [
+        "https://idcflare.com/t/topic/148825",
+        "https://www.nodeseek.com/post-1084093-1",
+        "https://panstar.ai/servers?nodeId=16&productId=21&regionId=7",
+        "https://panstar.ai/servers?nodeId=14&productId=34&regionId=10",
+        "https://www.nodeseek.com/post-1077482-1",
+        "https://www.nodeseek.com/post-1084074-1"
+      ],
+      "note": "DE/HK Festival 独立年付活动；现有 StockPing 已覆盖 PID 663/760。原有同名档案与精确 PID 按本地规则合并，库存和价格沿用聚合源。"
+    },
+    "vps": {
+      "state": "confirmed",
+      "sources": [
+        "https://www.nodeseek.com/post-932028-1",
+        "https://vps.hosting/?action=add&cmd=cart&id=257",
+        "https://vps.hosting/?action=add&cmd=cart&id=256",
+        "https://www.tkvps.com/yun/yun-2191.html"
+      ],
+      "note": "六个 FRA/AMS BF2023–2025 型号已有聚合库存；本地识别。FriendShip 继续为独立工单活动档案。保留原有配置目录发现，停止无收益库存补测。 2026-12-08 全源审计中定向库存补测没有新增有效库存，取消该常驻任务。",
+      "baseline_inventory_gap": {
+        "count": 1,
+        "action": "ticket-only historical offer",
+        "baseline": "e2a8c5376a823df79d548e0802a913124af20e99"
+      }
+    },
+    "akile": {
+      "state": "confirmed_archive_only",
+      "sources": [
+        "https://www.nodeseek.com/post-197174-1",
+        "https://www.nodeseek.com/post-207208-1"
+      ],
+      "note": "活动入口与常规 API 分离；保留历史活动身份。",
+      "baseline_inventory_gap": {
+        "count": 4,
+        "action": "historic activation paths absent from current API",
+        "baseline": "e2a8c5376a823df79d548e0802a913124af20e99"
+      }
+    },
+    "bytevirt": {
+      "state": "confirmed",
+      "sources": [
+        "https://bytevirt.com/store/special-offers",
+        "https://www.nodeseek.com/post-39136-1",
+        "https://www.nodeseek.com/post-616953-1",
+        "https://t.me/s/hostcab/4391",
+        "https://bytevirt.com/store/vps-tr-kvm"
+      ],
+      "note": "四个独立活动商品链接；官网组为空时不推断商品库存。 联合实测目录与商品页均 HTTP 403；不再新增长期直连任务，保留精确地址供聚合源匹配。 历史 Special Offers 与常规 PID 117 同名，但年价与历史半年价、购买地址均不同，保持分离。",
+      "baseline_inventory_gap": {
+        "count": 4,
+        "action": "denied direct; aggregate only",
+        "baseline": "e2a8c5376a823df79d548e0802a913124af20e99"
+      }
+    },
+    "flawlessnode": {
+      "state": "confirmed",
+      "sources": [
+        "https://www.nodeseek.com/post-954665-1",
+        "https://www.nodeseek.com/post-970671-1",
+        "https://feedbbs.com/nodeseek/186827",
+        "https://www.flawlessnode.com/summer-special-2026/",
+        "https://t.me/s/FlawlessNode",
+        "https://www.nodeloc.com/t/topic/110921",
+        "https://vps.error.moe/events/evt_57e65a832a343f2a7930ca494306a1ba/"
+      ],
+      "note": "聚合源已覆盖 Plus 特殊款 1（12）、Basic 特殊款 1（33）、Pro 特殊款 1 v2（34）；独立编号产品本地标注。旧盛夏活动档案保留，不反复抓取活动页，不把旧 Pro v1 合并至 v2。",
+      "baseline_inventory_gap": {
+        "count": 8,
+        "action": "aggregate only; separate versions",
+        "baseline": "e2a8c5376a823df79d548e0802a913124af20e99"
+      }
+    },
+    "datawave": {
+      "state": "confirmed",
+      "sources": [
+        "https://www.nodeseek.com/post-1076583-1"
+      ],
+      "note": "BF-A/B/C 实际聚合 ID。"
+    },
+    "akkocloud": {
+      "state": "confirmed",
+      "sources": [
+        "https://www.akkocloud.com/cart.php"
+      ],
+      "note": "已核对独立年付特惠 PID。 2026-12-08 全源审计中定向库存补测没有新增有效库存，取消该常驻任务。"
+    },
+    "highendnetwork": {
+      "state": "confirmed",
+      "sources": [
+        "https://billing.highendnetwork.com/store/promotion",
+        "https://billing.highendnetwork.com/store/sin-standard/sin-standard-special"
+      ],
+      "note": "独立促销组与商品型号。"
+    },
+    "zgovps": {
+      "state": "confirmed",
+      "sources": [
+        "https://clients.zgovps.com/index.php?%2Fcart%2Fspecial-offer%2F="
+      ],
+      "note": "独立 Specials SKU。"
+    },
+    "usvps24": {
+      "state": "confirmed",
+      "sources": [
+        "https://www.nodeseek.com/post-1107784-1",
+        "https://usvps24.com/plans",
+        "https://usvps24.com/cn2gia"
+      ],
+      "note": "现有两款明确特价保留；另有祖传鸡抽签活动，独立资格和购机库存含义不同，暂不把抽签资格或普通库存当作特价补货。"
+    },
+    "bug net": {
+      "state": "coupon_only_found",
+      "sources": [
+        "https://bug.pw/black-friday"
+      ],
+      "note": "找到黑五折扣/升级，不足以证明独立优惠 SKU。"
+    },
+    "backwaves": {
+      "state": "coupon_only_found",
+      "sources": [
+        "https://www.nodeseek.com/post-518614-1"
+      ],
+      "note": "商家公告：现有 LAX/TKY Global 限量循环折扣码，不另建 SKU。"
+    },
+    "aethercloud": {
+      "state": "coupon_only_found",
+      "sources": [
+        "https://www.nodeseek.com/post-719526-1"
+      ],
+      "note": "首发折扣码不等于独立 SKU。"
+    },
+    "vmiss": {
+      "state": "coupon_only_found",
+      "sources": [
+        "https://www.nodeseek.com/post-1112260-1"
+      ],
+      "note": "已找到优惠码证据；无独立 SKU 依据时不补造。"
+    },
+    "resiux": {
+      "state": "coupon_only_found",
+      "sources": [
+        "https://www.nodeseek.com/post-1095210-1"
+      ],
+      "note": "标准型产品周期折扣；预售、月付/年付折扣不另计。"
+    },
+    "ovh": {
+      "state": "no_independent_vps_offer_confirmed",
+      "sources": [
+        "https://us.ovhcloud.com/deals/"
+      ],
+      "note": "促销包含非 VPS 和附加服务；不把它们算作独立 VPS。"
+    },
+    "saltyfish": {
+      "state": "confirmed",
+      "sources": [
+        "https://www.nodeseek.com/post-590846-1",
+        "https://www.nodeseek.com/post-1089944-1",
+        "https://www.nodeseek.com/post-382495-1",
+        "https://t.me/s/SaltyFishIO?before=299",
+        "https://t.me/SaltyFishIO/499",
+        "https://t.me/s/SaltyFishIO/586",
+        "https://t.me/s/lowendaff_blog?before=1537",
+        "https://www.nodeseek.com/post-39638-1"
+      ],
+      "note": "官方原始活动购买 PID 114/116/117/148/152 已核对；E1/P1/E2 Nano 和 BF2023 分地区独立监控，不将无 PID 的其他社区交易记录绑定到这些商品。 2026-12-08 全源审计中定向库存补测没有新增有效库存，取消该常驻任务。",
+      "baseline_inventory_gap": {
+        "count": 5,
+        "action": "old PID absent; aggregate only",
+        "baseline": "e2a8c5376a823df79d548e0802a913124af20e99"
+      }
+    },
+    "vps.taxi": {
+      "state": "confirmed_archive_only",
+      "sources": [
+        "https://www.nodeseek.com/post-1068211-1",
+        "https://www.nodeseek.com/post-1032109-1",
+        "https://www.nodeseek.com/post-1017125-1",
+        "https://www.nodeseek.com/post-1097542-1"
+      ],
+      "note": "SG Mini ISP 10 美元年付历史活动，暂未找到稳定 SKU，不推断普通产品库存。",
+      "baseline_inventory_gap": {
+        "count": 1,
+        "action": "exact annual SKU missing",
+        "baseline": "e2a8c5376a823df79d548e0802a913124af20e99"
+      }
+    },
+    "cloudsilk": {
+      "state": "identity_incomplete",
+      "sources": [
+        "https://www.nodeseek.com/post-1099239-1",
+        "https://www.nodeseek.com/post-1082868-1",
+        "https://www.nodeseek.com/post-1044938-1"
+      ],
+      "note": "实际聚合目录 21 款：9929 套餐A 与 4837 A/B/C 等为标准字母套餐及周期报价；溢价/长期缺货不证明独立优惠身份，暂不标注。"
+    },
+    "gomami": {
+      "state": "no_independent_offer_confirmed",
+      "sources": [
+        "https://www.nodeseek.com/post-1019594-1"
+      ],
+      "note": "社区讨论不足以证明独立活动产品，不能证明没有促销。 2026-12-08 全源审计中定向库存补测没有新增有效库存，取消该常驻任务。"
+    },
+    "lowendrack": {
+      "state": "identity_incomplete",
+      "sources": [
+        "https://www.nodeseek.com/post-1102656-1",
+        "https://lowendrack.com/order/main/packages/order/?group_id=5",
+        "https://www.nodeseek.com/post-1102764-2"
+      ],
+      "note": "商品组及低价库存线索，无独立活动 SKU。 低价及库存记录不构成独立活动 SKU。"
+    },
+    "bocchi": {
+      "state": "identity_incomplete",
+      "sources": [
+        "https://www.nodeseek.com/post-1053926-1",
+        "https://www.nodeseek.com/post-1085260-1"
+      ],
+      "note": "现有13款 DAL/TYO Pulse 均为标准系列。社区有 DAL Pulse 1 首发36美元年付，但未证实独立优惠 SKU，普通库存不代表优惠恢复。"
+    },
+    "novixlink": {
+      "state": "confirmed_archive_only",
+      "sources": [
+        "https://www.nodeseek.com/post-1085550-1",
+        "https://www.nodeseek.com/post-1021011-1",
+        "https://www.nodeseek.com/post-896542-1"
+      ],
+      "note": "社区可追溯的两款 618 活动型号及历史价格；没有原始稳定子 SKU，不推断实时库存。",
+      "baseline_inventory_gap": {
+        "count": 2,
+        "action": "require distinct SKU",
+        "baseline": "e2a8c5376a823df79d548e0802a913124af20e99"
+      }
+    },
+    "aaitr": {
+      "state": "identity_incomplete",
+      "sources": [
+        "https://www.nodeseek.com/post-1085566-1",
+        "https://www.nodeseek.com/post-1078788-1",
+        "https://www.nodeseek.com/post-1079503-1"
+      ],
+      "note": "社区寻活动帖不构成独立商品证据。 黑五 KDDI 报价无独立 PID，不绑定常规或预定产品。"
+    },
+    "attvps": {
+      "state": "no_independent_offer_confirmed",
+      "sources": [
+        "https://attvps.com/"
+      ],
+      "note": "现有公开标准目录；不把普通低价套餐认作活动。"
+    },
+    "spartanhost": {
+      "state": "confirmed",
+      "sources": [
+        "https://spartanhost.org/",
+        "https://www.nodeseek.com/post-1092895-1",
+        "https://www.nodeseek.com/post-1093021-1"
+      ],
+      "note": "黑五限量和优惠码线索需逐个确认是否为活动独立 PID；未把普通 PID 绑定为优惠库存。 独立达拉斯闪购 PID 494，有原始购买链接和测评全名；不能绑定普通 2048MB DALKVM。"
+    },
+    "zouter": {
+      "state": "coupon_only_found",
+      "sources": [
+        "https://www.nodeseek.com/categories/trade/page-99",
+        "https://www.nodeseek.com/post-783008-1",
+        "https://www.nodeseek.com/post-1081143-1"
+      ],
+      "note": "现有聚合商品为普通 Global 系列，交易 Debut 与首发六折循环券有关；不将普通 PID 的补货视为首发优惠恢复。"
+    },
+    "blossom host": {
+      "state": "coupon_only_found",
+      "sources": [
+        "https://blossomhost.us/pricing/",
+        "https://idcflare.com/t/topic/138290?tl=en"
+      ],
+      "note": "官方按周期折扣和首期优惠码；未核实独立活动 SKU。"
+    },
+    "666clouds": {
+      "state": "confirmed",
+      "sources": [
+        "https://666clouds.com/shop/233",
+        "https://666clouds.com/shop/225",
+        "https://666clouds.com/shop/153",
+        "https://666clouds.com/shop/152",
+        "https://666clouds.com/shop/99",
+        "https://666clouds.com/shop/202",
+        "https://666clouds.com/shop/203",
+        "https://666clouds.com/shop/219",
+        "https://666clouds.com/shop/220",
+        "https://666clouds.com/shop/231",
+        "https://t.me/s/six_clouds?before=254"
+      ],
+      "note": "9个官网历史活动产品，德国两款已由聚合源监控。新商城父产品和子套餐 ID 分离；禁止猜测子套餐编号、旧商城默认现货字样不得采信。",
+      "baseline_inventory_gap": {
+        "count": 9,
+        "action": "require exact child ID or unique reviewed name/region/quote",
+        "baseline": "e2a8c5376a823df79d548e0802a913124af20e99"
+      }
+    },
+    "moonvm": {
+      "state": "identity_incomplete",
+      "sources": [
+        "https://store.moonvm.com/index.php?rp=%2Fannouncements%2F101%2FSpring-Sale-is-here-Limited-time-20-off-HKT-and-HINET-limited-quantity-50-off-HGC.html",
+        "https://www.nodeseek.com/post-943930-1",
+        "https://www.nodeseek.com/post-600438-1"
+      ],
+      "note": "官方春季及秋季促销为限时券；2025黑五 HiNet 12刀有历史交易线索但未核对独立活动 PID/周期，不绑定30刀常规 Starter。"
+    },
+    "neburst": {
+      "state": "confirmed_archive_only",
+      "sources": [
+        "https://www.nodeseek.com/post-754734-1",
+        "https://www.nodeseek.com/post-508223-1",
+        "https://www.nodeseek.com/post-552068-1"
+      ],
+      "note": "日本与香港 S3N-1C1G-Special 社区历史记录；各自独立，未获取原始购买 SKU。",
+      "baseline_inventory_gap": {
+        "count": 2,
+        "action": "require unique SKU",
+        "baseline": "e2a8c5376a823df79d548e0802a913124af20e99"
+      }
+    },
+    "qq.pw": {
+      "state": "no_independent_offer_confirmed",
+      "sources": [
+        "https://www.nodeseek.com/post-1087293-1",
+        "https://www.nodeseek.com/post-534840-1"
+      ],
+      "note": "社区讨论及常规 NAT 年付款；没有可靠独立黑五 SKU 证据。"
+    },
+    "radonet": {
+      "state": "no_independent_offer_confirmed",
+      "sources": [
+        "https://radonet.co.uk/index.php/store/japan-yokohama-nuro-biz-vps",
+        "https://radonet.co.uk/index.php/store/japan-yokohama-ucom-biz-vps"
+      ],
+      "note": "可核对公开常规目录，未获得独立促销商品身份；不代表过去无活动。"
+    },
+    "sa.net": {
+      "state": "identity_incomplete",
+      "sources": [
+        "https://www.nodeseek.com/post-882589-1"
+      ],
+      "note": "RivenCloud 普通年付折扣讨论；没有独立活动身份。"
+    },
+    "sixtynet": {
+      "state": "identity_incomplete",
+      "sources": [
+        "https://www.nodeseek.com/post-746229-1",
+        "https://www.nodeseek.com/post-1064570-1"
+      ],
+      "note": "Wave 年付和线路升级的社区记录，非独立活动 SKU 证据。 Wave/Cox 产品线不同；循环优惠码不是独立活动 SKU。"
+    },
+    "tcscloud": {
+      "state": "coupon_only_found",
+      "sources": [
+        "https://www.nodeseek.com/post-765586-1",
+        "https://www.nodeseek.com/post-1073588-1"
+      ],
+      "note": "SeedNet 常规型号及优惠码线索；不把正常库存恢复认作特价。"
+    },
+    "yunyoo": {
+      "state": "coupon_only_found",
+      "sources": [
+        "https://vps-craft.com/provider/yunyoo",
+        "https://github.com/upbr/yunyoo"
+      ],
+      "note": "2025黑五和2026新年活动的公开资料为优惠码；无独立 SKU 依据。"
+    },
+    "zorocloud": {
+      "state": "coupon_only_found",
+      "sources": [
+        "https://vps100.net/?provider=zorocloud&tab=black_friday"
+      ],
+      "note": "第三方活动资料为常规套餐优惠码；未确认独立活动 SKU。"
+    },
+    "buyvm": {
+      "state": "no_independent_vps_offer_confirmed",
+      "sources": [
+        "https://my.frantech.ca/cart.php",
+        "https://wiki.buyvm.net/doku.php/faq",
+        "https://lowendtalk.com/discussion/comment/3574774"
+      ],
+      "note": "常规补货与社区活动讨论已审查；暂未找到充分的独立优惠 SKU 证据，不能证明从无活动。"
+    },
+    "digitalvirt": {
+      "state": "coupon_only_found",
+      "sources": [
+        "https://www.digitalvirt.com/store/jp-vps-lite",
+        "https://digitalvirt.com/act",
+        "https://www.gwvpsceping.com/4372.html"
+      ],
+      "note": "活动页与周年活动资料显示优惠券、续费折扣或常规产品配置升级，未确认独立活动 PID。"
+    },
+    "cubecloud": {
+      "state": "coupon_only_found",
+      "sources": [
+        "https://www.cubecloud.net/store/lax-lite?language=chinese",
+        "https://t.me/s/CubeCloudNews?after=2",
+        "https://www.vps365.cn/vendors/cubecloud",
+        "https://t.me/s/vpscang/7556"
+      ],
+      "note": "找到活动折扣与限量年付线索，但未取得独立商品 SKU，不将普通套餐库存绑定到活动。"
+    },
+    "matrixidc": {
+      "state": "confirmed",
+      "sources": [
+        "https://matrixidc.net/compare-plans",
+        "https://matrixidc.net/"
+      ],
+      "note": "Q1/Q2 洛杉矶活动款是独立库存表行；不把全站优惠码算成新 SKU。"
+    }
+  },
+  "baseline_review": {
+    "commit": "e2a8c5376a823df79d548e0802a913124af20e99",
+    "run": 47979663428,
+    "artifact": 16131478449,
+    "products": 2721,
+    "special": 215,
+    "verified": 97,
+    "reference": 13,
+    "unobserved": 105
+  }
+}

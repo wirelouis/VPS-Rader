@@ -35,7 +35,10 @@ class ProductionP0P2(unittest.TestCase):
         self.assertFalse(features.match({'route':['p15']},p))
         x=catalog_quality.normalize({'name':'Budget KVM','route':'budget-kvm-sale','url':'https://greencloudvps.com/billing/store/budget-kvm-sale/example'})
         self.assertEqual(x['route'],'');self.assertEqual(x['category'],'budget-kvm-sale')
-        self.assertEqual(catalog_quality.normalize({'name':'Black Friday VPS','kind':'unclassified'})['kind'],'special')
+        p=catalog_quality.normalize({'id':'sample:1','merchant':'sample','name':'Black Friday VPS','kind':'unclassified','url':'https://example.com/'})
+        self.assertEqual(p['kind'],'unclassified')
+        self.assertTrue(catalog_quality.is_special(p))
+        self.assertEqual(p['promotion_evidence']['basis'],'product_title')
     def test_exact_slug_identity_not_name_or_archive(self):
         m='greencloud';url='https://greencloudvps.com/billing/store/budget-kvm-sale/example'
         hosts=registry.hosts_for(m);key,_,_=discovery.product_link(url,m,hosts)

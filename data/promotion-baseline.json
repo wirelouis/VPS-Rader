@@ -1,0 +1,12 @@
+{
+  "commit": "e2a8c5376a823df79d548e0802a913124af20e99",
+  "run": 47979663428,
+  "artifact": 16131478449,
+  "sha256": "d98375728bf6b1680648d8b7d6f2dfd9469b916f4247a799954a3a905a25b1c5",
+  "products": 2721,
+  "special": 215,
+  "verified": 97,
+  "reference": 13,
+  "unobserved": 105,
+  "approved_changes": {}
+}

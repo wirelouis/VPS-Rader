@@ -16,7 +16,7 @@ from collections import defaultdict
 from inventory import Adapter, fresh, env_bool, env_int, whmcs_state, reviewed_unlisted_checkout, fetch_error_detail
 from registry import AGGREGATE_STOCK_ONLY, REGISTRY, hosts_for, RETIRED
 from catalog_display import product_specs
-from catalog_quality import region_value
+from catalog_quality import region_value,classify_promotion,reviewed_archive_id,is_special
 from features import price_fields
 
 LOG = logging.getLogger(__name__)
@@ -63,7 +63,7 @@ def compatible(a, b, require_resources=False):
     return True
 
 
-def merge_existing(e, c, origin, target, now, allowed_sources, reviewed_pid=False, reviewed_offer=False):
+def merge_existing(e, c, origin, target, now, allowed_sources, reviewed_pid=False, reviewed_offer=False, resume_source=None):
     """Retain canonical live identity and timestamps; refuse disputed migrations."""
     if origin == target:
         return False
@@ -99,8 +99,19 @@ def merge_existing(e, c, origin, target, now, allowed_sources, reviewed_pid=Fals
         dest = c.execute('SELECT * FROM quotes WHERE product=? AND source=?', (target,q['source'])).fetchone()
         if dest and dest['price'] != q['price'] and (not reviewed_offer or dest['last_seen']==q['last_seen']):
             return False
+    # Only a live reconciliation may send a resume notice; startup and
+    # metadata migrations continue to be silent.
+    resume_chats=set()
+    dormant=bool(resume_source and e.dormant_promotion(c,a))
+    if dormant:
+        resume_chats={r[0] for r in c.execute('SELECT chat FROM subs WHERE product=?',(origin,))}
+        if a.get('price'):
+            offer=dict(a.get('promotion_offer') or {})
+            offer.setdefault('published_price',a['price'])
+            a['promotion_offer']=offer
     for k,v in a.items():
-        if k not in ('id','pid','url','name','source','kind','field_evidence') and v and not b.get(k):
+        if (not (dormant and k=='price') and k not in ('id','pid','url','name','source','kind','field_evidence','is_special','promotion_evidence')
+                and v and not b.get(k)):
             b[k] = v
     field_evidence=dict(b.get('field_evidence') or {})
     for k,v in (a.get('field_evidence') or {}).items():
@@ -108,6 +119,7 @@ def merge_existing(e, c, origin, target, now, allowed_sources, reviewed_pid=Fals
         bv=(b.get('spec_structured') or {}).get(k[5:]) if k.startswith('spec.') else b.get(k)
         if av==bv and k not in field_evidence:field_evidence[k]=v
     if field_evidence:b['field_evidence']=field_evidence
+    b=classify_promotion(b,a)
     c.execute('UPDATE products SET payload=? WHERE id=?', (json.dumps(b,ensure_ascii=False),target))
     c.execute('INSERT OR IGNORE INTO subs SELECT chat,? FROM subs WHERE product=?',(target,origin))
     c.execute('DELETE FROM subs WHERE product=?',(origin,))
@@ -139,6 +151,10 @@ def merge_existing(e, c, origin, target, now, allowed_sources, reviewed_pid=Fals
     c.execute('DELETE FROM product_lifecycle WHERE product=?',(origin,))
     c.execute('DELETE FROM lifecycle_restored WHERE product=?',(origin,))
     c.execute('DELETE FROM products WHERE id=?',(origin,))
+    if resume_chats:
+        current=c.execute('SELECT * FROM observations WHERE product=? AND source=?',(target,resume_source)).fetchone()
+        if current and current['status']=='in' and fresh(current['observed'],now,current['ttl']):
+            e.notify_dormant_available(c,b,e.winner(c,target,now),now,resume_chats)
     return True
 
 
@@ -174,6 +190,40 @@ def reconcile_exact_catalogue(e,c,now):
     return merged
 
 
+def reconcile_666_campaigns(e,c,source,good,seen,now):
+    if source!='stockping':return 0
+    def family(url,require_variant=False):
+        try:
+            u=urllib.parse.urlsplit(str(url or ''));q=urllib.parse.parse_qs(u.query)
+            m=re.fullmatch(r'/shop/(\d+)/?',u.path)
+            if u.scheme!='https' or u.hostname not in ('666clouds.com','www.666clouds.com') or u.username or u.password or u.port not in (None,443) or not m:return None
+            if require_variant and (len(q.get('planSubId',[]))!=1 or not q['planSubId'][0].isdigit() or q.get('cycle') not in (['annually'],['year'],['yearly'])):return None
+            return m[1]
+        except ValueError:return None
+    families=defaultdict(list)
+    for _,item,upstream in good:
+        if item['merchant']=='666clouds':
+            key=family(item.get('url'),True)
+            if key:families[key].append((item,upstream))
+    merged=0
+    for r in c.execute("SELECT id,payload FROM products WHERE id LIKE '666clouds:archive:shop-%-annual'").fetchall():
+        p=json.loads(r['payload']);offer=p.get('promotion_offer') or {};key=family(offer.get('family_url'))
+        candidates=families.get(key,[])
+        if len(candidates)!=1:continue
+        item,upstream=candidates[0];name=name_key(p);variant=str(offer.get('variant_name') or '').casefold().strip()
+        accepted={name}
+        if variant:accepted.update(name+sep+variant for sep in (' ',' · ',' - '))
+        if name_key(item) not in accepted:continue
+        historical=price_fields(offer.get('published_price'));current=price_fields(item.get('price'))
+        if not historical or historical.get('cycle')!='year' or current!=historical:continue
+        mapping=c.execute('SELECT product FROM source_ids WHERE source=? AND upstream=?',(source,upstream)).fetchone()
+        if not mapping or mapping[0] not in seen or mapping[0]==r['id']:continue
+        target=mapping[0];o=c.execute('SELECT * FROM observations WHERE product=? AND source=?',(target,source)).fetchone()
+        if not o or o['status'] not in ('in','out') or not fresh(o['observed'],now,o['ttl']):continue
+        if merge_existing(e,c,r['id'],target,now,{'catalog'},resume_source=source):merged+=1
+    return merged
+
+
 def reconcile_aggregate(e,c,source,good,seen,now,allow_name=True):
     """Resolve previously persisted official slugs only against a complete snapshot."""
     by_name,by_link=defaultdict(list),defaultdict(list)
@@ -200,7 +250,10 @@ def reconcile_aggregate(e,c,source,good,seen,now,allow_name=True):
             resources=True
         if len(candidates)!=1:continue
         item,upstream=candidates[0]
-        if name_key(p)!=name_key(item) or not compatible(p,item,resources):continue
+        # Exact provider-controlled FlawlessNode slug is stronger than localized headings.
+        exact_flawless=(m=='flawlessnode' and not resources and product_key(item)
+                        and product_key(item)[0]==link[0] and classify_promotion(item).get('is_special'))
+        if (name_key(p)!=name_key(item) and not exact_flawless) or not compatible(p,item,resources):continue
         if resources:
             candidate_link=product_key(item)
             if not str(item.get('pid') or '').isdigit() or not candidate_link or candidate_link[1]!=str(item['pid']):continue
@@ -214,7 +267,125 @@ def reconcile_aggregate(e,c,source,good,seen,now,allow_name=True):
             # represent a historical price or location variant.
             peers=c.execute("SELECT id,payload FROM products WHERE json_extract(payload,'$.merchant')=? AND id<>? AND id<>?",(m,r['id'],target))
             if any(name_key(json.loads(x['payload']))==name_key(p) and json.loads(x['payload']).get('pid') for x in peers):continue
-        if merge_existing(e,c,r['id'],target,now,{'catalog','official','detail','whmcs','gap'}):merged+=1
+        if merge_existing(e,c,r['id'],target,now,{'catalog','official','detail','whmcs','gap'},resume_source=source):merged+=1
+    return (merged+reconcile_reviewed_archives(e,c,source,good,seen,now)
+            +reconcile_666_campaigns(e,c,source,good,seen,now)
+            +(reconcile_named_promotions(e,c,source,good,seen,now)+reconcile_dormant_archives(e,c,source,good,seen,now) if allow_name else 0))
+
+
+def reconcile_reviewed_archives(e,c,source,good,seen,now):
+    """Link curated historical aliases to exact existing aggregate SKU, without stock replay.
+
+    A known stable PID plus reviewed full title and group is independent identity
+    evidence, even when the stock observation is stale. Never use a guessed PID,
+    historical price, category alone or fuzzy name to merge an archive.
+    """
+    if source not in ('stockping','kunai'):return 0
+    candidates=defaultdict(list)
+    for _,item,upstream in good:
+        origin=reviewed_archive_id(item)
+        if origin:candidates[origin].append((item,upstream))
+    merged=0
+    for origin,choices in candidates.items():
+        if len(choices)!=1:continue
+        item,upstream=choices[0]
+        if item['merchant'] in e.config.get('disabled_merchants',[]):continue
+        a=c.execute('SELECT payload FROM products WHERE id=?',(origin,)).fetchone()
+        mapping=c.execute('SELECT product FROM source_ids WHERE source=? AND upstream=?',(source,upstream)).fetchone()
+        if not a or not mapping or mapping[0] not in seen or mapping[0]==origin:continue
+        target=mapping[0]
+        b=c.execute('SELECT payload FROM products WHERE id=?',(target,)).fetchone()
+        if not b:continue
+        old,new=json.loads(a[0]),json.loads(b[0])
+        if old.get('merchant')!=item['merchant'] or old.get('kind')!='historical' or old.get('pid') or not is_special(old):continue
+        if new.get('merchant')!=item['merchant'] or str(new.get('pid') or '')!=str(item['pid']) or not is_special(classify_promotion(new,item)):continue
+        if c.execute('SELECT 1 FROM observations WHERE product=?',(origin,)).fetchone() or c.execute('SELECT 1 FROM quotes WHERE product=?',(origin,)).fetchone():continue
+        if not compatible(old,new):continue
+        if merge_existing(e,c,origin,target,now,{'catalog'},resume_source=source):merged+=1
+    return merged
+
+
+def reconcile_named_promotions(e,c,source,good,seen,now):
+    """Only a unique independently named live product at the reviewed billing price can absorb an archive."""
+    if source not in ('stockping','kunai'):return 0
+    merged=0
+    for r in c.execute("SELECT id,payload FROM products WHERE id LIKE '%:archive:%' AND json_type(payload,'$.promotion_offer.match')='object'").fetchall():
+        p=json.loads(r['payload']);m=p['merchant'];match=p['promotion_offer']['match']
+        if m in e.config.get('disabled_merchants',[]) or not match.get('name') or not match.get('region'):continue
+        expected=price_fields(match.get('price'))
+        if not expected:continue
+        candidates=[]
+        for _,item,upstream in good:
+            if item.get('merchant')!=m or name_key(item)!=name_key({'name':match['name']}) or region_value(item.get('region'))!=region_value(match['region']):continue
+            if match.get('category') and item.get('category')!=match['category']:continue
+            if price_fields(item.get('price'))!=expected or not classify_promotion(item).get('is_special') or not compatible(p,item):continue
+            candidates.append((item,upstream))
+        if len(candidates)!=1:continue
+        _,upstream=candidates[0]
+        mapping=c.execute('SELECT product FROM source_ids WHERE source=? AND upstream=?',(source,upstream)).fetchone()
+        if not mapping or mapping[0] not in seen or mapping[0]==r['id']:continue
+        target=mapping[0]
+        o=c.execute('SELECT * FROM observations WHERE product=? AND source=?',(target,source)).fetchone()
+        if not o or o['status'] not in ('in','out') or not fresh(o['observed'],now,o['ttl']):continue
+        if merge_existing(e,c,r['id'],target,now,{'catalog'},resume_source=source):merged+=1
+    return merged
+
+
+def dormant_identity_keys(row):
+    """Only provider-recognized order links or explicit canonical PIDs.
+    Keep variant/billing parameters in the link key; a category is never a SKU.
+    """
+    from catalog_display import clean_product_url
+    m=row['merchant'];pid=str(row.get('pid') or '');link=product_key(row)
+    if pid and link and link[1] and pid!=str(link[1]):return set()
+    keys=set()
+    if pid.isdigit() and (row['id']==m+':'+pid or link and str(link[1])==pid):
+        keys.add((m,'pid',pid))
+    if link:
+        clean=clean_product_url(row.get('url'),m)
+        if clean:
+            u=urllib.parse.urlsplit(clean);q=urllib.parse.parse_qsl(u.query,keep_blank_values=True)
+            if len({k for k,v in q})==len(q):
+                keys.add((m,'url',u.hostname,u.path.rstrip('/'),tuple(sorted(q))))
+    return keys
+
+
+def reconcile_dormant_archives(e,c,source,good,seen,now):
+    """Generic recovery from an existing complete aggregate snapshot.
+
+    Use unique exact identities only. No guessed PID, name-only match, new
+    merchant request, or background archive task. Existing reviewed special
+    mappings take precedence. Reuse the full alias/subscription merge contract.
+    """
+    if source not in ('stockping','kunai'):return 0
+    by_key=defaultdict(list)
+    for _,item,upstream in good:
+        for key in dormant_identity_keys(item):by_key[key].append((item,upstream))
+    proposed=defaultdict(list)
+    for r in c.execute("SELECT id,payload FROM products WHERE json_extract(payload,'$.kind')='historical' AND json_extract(payload,'$.is_special')=1").fetchall():
+        p=json.loads(r['payload'])
+        if p['merchant'] in e.config.get('disabled_merchants',[]) or not e.dormant_promotion(c,p):continue
+        keys=dormant_identity_keys(p)
+        hits={upstream:item for key in keys for item,upstream in by_key.get(key,())}
+        if len(hits)!=1:continue
+        upstream,item=next(iter(hits.items()))
+        common=keys&dormant_identity_keys(item)
+        # Even matching numeric PIDs may carry distinct configurable options.
+        # If both sides have addresses, require an exact variant-preserving URL.
+        if p.get('url') and item.get('url') and not any(k[1]=='url' for k in common):continue
+        if name_key(p)!=name_key(item) or not compatible(p,item):continue
+        mapping=c.execute('SELECT product FROM source_ids WHERE source=? AND upstream=?',(source,upstream)).fetchone()
+        if not mapping or mapping[0] not in seen or mapping[0]==r['id']:continue
+        target=mapping[0]
+        current=c.execute('SELECT * FROM observations WHERE product=? AND source=?',(target,source)).fetchone()
+        if not current or current['status'] not in ('in','out') or not fresh(current['observed'],now,current['ttl']):continue
+        dest=c.execute('SELECT payload FROM products WHERE id=?',(target,)).fetchone()
+        if not dest or not compatible(p,json.loads(dest[0])):continue
+        proposed[target].append(r['id'])
+    merged=0
+    for target,origins in proposed.items():
+        if len(origins)!=1:continue
+        if merge_existing(e,c,origins[0],target,now,{'catalog','official','detail','whmcs','gap'},resume_source=source):merged+=1
     return merged
 
 
@@ -228,7 +399,7 @@ def reconcile_akile(e,c,item,uid,now):
         if u.scheme!='https' or u.hostname not in hosts_for('akile') or not u.path.endswith('/shop/server'):continue
         if (q.get('areaId'),q.get('nodeId'),q.get('planId'))!=(aid,nid,pid):continue
         if name_key(p) not in (name_key(item),name_key(item).rsplit(' · ',1)[-1]):continue
-        if merge_existing(e,c,r['id'],item['id'],now,{'catalog','official'}):return 1
+        if merge_existing(e,c,r['id'],item['id'],now,{'catalog','official'},resume_source='akile'):return 1
     return 0
 
 
@@ -283,7 +454,7 @@ class GapReview(Adapter):
         return result
     def snapshot(self):
         from discovery import parse_catalog, detail_state, direct_time, allowed_url
-        if self.merchant in self.e.config.get('disabled_merchants',[]) or not env_bool('DISCOVERY_ENABLED',True):return 0,'定向补测未启用'
+        if REGISTRY.get(self.merchant,{}).get('gap_disabled') or self.merchant in self.e.config.get('disabled_merchants',[]) or not env_bool('DISCOVERY_ENABLED',True):return 0,'定向补测未启用'
         candidates=self.candidates()
         groups=defaultdict(list)
         for p,link,url,group in candidates:groups[group or url].append((p,link,url,group))

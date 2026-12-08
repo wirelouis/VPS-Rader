@@ -465,6 +465,7 @@ class Engine:
             self.migrate_merchant_aliases(c)
             self.migrate_ppf_public(c)
             self.migrate_dmit_special(c)
+            self.migrate_vmrack_promotions(c)
             # Retire only live direct DMIT claims; historical events and prices survive.
             for table in ('observations','pending','product_checks','observation_clock'):
                 c.execute(f"DELETE FROM {table} WHERE source IN ('dmitpid','dmitea','official','detail','whmcs','gap','custom') AND product IN (SELECT id FROM products WHERE json_extract(payload,'$.merchant')='dmit')")
@@ -472,12 +473,43 @@ class Engine:
             from gap_review import reconcile_exact_catalogue
             reconcile_exact_catalogue(self,c,rt.now_s())
             self.migrate_lifecycle(c,rt.now_s())
+            self.migrate_promotions(c)
             c.execute('DELETE FROM product_checks WHERE product NOT IN (SELECT id FROM products)')
             # Upgrade existing databases without treating old observations as fresh.
             c.execute("""INSERT OR IGNORE INTO last_confirmed_stock(product,status,observed,source)
                 SELECT o.product,o.status,o.observed,o.source FROM observations o
                 JOIN products p ON p.id=o.product WHERE o.status IN ('in','out')
                 AND o.observed>0 AND o.observed<=? ORDER BY o.observed DESC,o.received DESC,o.source""",(int(time.time())+5,))
+
+    def migrate_vmrack_promotions(self,c):
+        """Only the two reviewed historical annual archives now have exact IDs."""
+        from gap_review import merge_existing
+        seeds=json.loads((self.core.ROOT/'data'/'promotion-catalog.json').read_text())
+        for seed in seeds:
+            reviewed=(seed.get('promotion_offer') or {}).get('reviewed_archive')
+            if seed.get('merchant')!='vmrack' or not reviewed:continue
+            old=reviewed['id'];target=seed['id']
+            a=c.execute('SELECT payload FROM products WHERE id=?',(old,)).fetchone()
+            b=c.execute('SELECT payload FROM products WHERE id=?',(target,)).fetchone()
+            if not a or not b:continue
+            p=json.loads(a[0]);q=json.loads(b[0])
+            if p.get('merchant')!='vmrack' or q.get('merchant')!='vmrack' or str(q.get('pid'))!=seed['pid'] or q.get('name')!=seed['name']:continue
+            if p.get('name')!=reviewed['name'] or features.price_fields(p.get('price'))!=features.price_fields(reviewed['price']) or p.get('pid'):continue
+            if c.execute('SELECT 1 FROM observations WHERE product=?',(old,)).fetchone():continue
+            # The reviewed historical quotation is already preserved in promotion_offer.
+            # Do not copy it into current price/spec fields during alias migration.
+            c.execute('SAVEPOINT vmrack_promotion_archive')
+            p.update(price='',specs='',traffic='',spec_structured={},region=seed['region'])
+            c.execute('UPDATE products SET payload=? WHERE id=?',(json.dumps(p,ensure_ascii=False),old))
+            if not merge_existing(self,c,old,target,rt.now_s(),{'catalog'}):
+                c.execute('ROLLBACK TO vmrack_promotion_archive')
+            c.execute('RELEASE vmrack_promotion_archive')
+
+    def migrate_promotions(self,c):
+        """Reclassify persisted metadata atomically, without inventory replay."""
+        for row in c.execute('SELECT id,payload FROM products').fetchall():
+            old=json.loads(row['payload']);new=catalog_quality.classify_promotion(old)
+            if new!=old:c.execute('UPDATE products SET payload=? WHERE id=?',(json.dumps(new,ensure_ascii=False),row['id']))
 
     def migrate_dmit_special(self,c):
         """Backfill reviewed seed PID addresses in persistent DB; preserve old IDs/aliases.
@@ -832,6 +864,52 @@ class Engine:
         msg=self.alert_message(c,payload,now,source).replace('🟢 补货提醒','🟡 第三方补货提醒',1)
         return msg+'\n来源：'+LABELS.get(source,source)+'\n本地发现：'+rt.absolute(now)+' UTC+8\n上游观测：'+(rt.absolute(upstream_at)+' UTC+8' if upstream_at else '未提供')+'\n参考库存可能延迟或有误，请以购买页为准。'
 
+    @staticmethod
+    def dormant_promotion(c,payload):
+        """A known historical special that has never had confirmed inventory.
+
+        Do not treat a source outage, an expired observation, or an actual
+        documented withdrawal as a first discovery. DMIT retains its own policy.
+        """
+        if not payload or payload.get('kind')!='historical' or payload.get('merchant')=='dmit' or not catalog_quality.is_special(payload):return False
+        key=payload['id']
+        lifecycle=c.execute('SELECT reason FROM product_lifecycle WHERE product=?',(key,)).fetchone()
+        if lifecycle and lifecycle[0]!='historical_catalogue':return False
+        return not (c.execute('SELECT 1 FROM last_confirmed_stock WHERE product=?',(key,)).fetchone()
+                    or c.execute("SELECT 1 FROM observations WHERE product=? AND status IN ('in','out')",(key,)).fetchone()
+                    or c.execute("SELECT 1 FROM events WHERE product=? AND kind IN ('restock','soldout','reference_restock','monitor_resumed')",(key,)).fetchone())
+
+    def notify_dormant_available(self,c,payload,winner,now,chats=None):
+        """Notify existing exact-product subscribers on first verified availability.
+        This is a discovery of current stock, not a fabricated out-to-in event.
+        No broad rule subscription is expanded on a first observation.
+        """
+        if (not winner or winner['status']!='in' or winner['source']=='catalog'
+                or not fresh(winner['observed'],now,winner['ttl'])
+                or not catalog_quality.is_special(payload)
+                or payload['merchant'] in self.config.get('disabled_merchants',[])):return False
+        key=payload['id']
+        subscribed={r[0] for r in c.execute('SELECT chat FROM subs WHERE product=?',(key,))}
+        if chats is not None:subscribed.intersection_update(chats)
+        if not subscribed:return False
+        # A normal restock in the same ingest/merge, or another alias of this
+        # observation, must not give the same chat a second notification.
+        recent={r[0] for r in c.execute("""SELECT DISTINCT o.chat FROM outbox o JOIN events e ON e.id=o.event
+            WHERE e.product=? AND e.kind IN ('restock','reference_restock','monitor_resumed')
+            AND e.ts>=? AND e.ts<=?""",(key,min(now,winner['observed'])-self.cooldown,now+rt.FUTURE_TOLERANCE_S))}
+        subscribed.difference_update(recent)
+        if not subscribed:return False
+        # Local discovery time is appropriate for this separate event. The
+        # message shows the real stock observation timestamp, never a fake change.
+        eid=c.execute('INSERT INTO events(product,kind,ts,source) VALUES(?,?,?,?)',(key,'monitor_resumed',now,winner['source'])).lastrowid
+        msg=self.resume_message(c,payload,now,winner)
+        for chat in subscribed:
+            c.execute('INSERT OR IGNORE INTO outbox(event,chat,message,url,queued_at_ms) VALUES(?,?,?,?,?)',(eid,chat,msg,payload.get('url',''),int(time.time()*1000)))
+        return True
+
+    def resume_message(self,c,payload,now,winner):
+        return self.alert_message(c,payload,now,winner['source'],winner['observed']).replace('补货提醒','恢复监控 · 当前有货',1).replace('库存变化发现：','库存观测：',1)
+
     def ingest(self, c, source, row, upstream, state, observed, now, ttl=None, notify=True, record_quote=False, snapshot_cutoff=None, check_reason=None, time_basis=None):
         row = catalog_quality.normalize(row)
         if row.get('merchant')=='dmit' and source in ('dmitpid','dmitea','official','detail','whmcs','gap','custom'):return False
@@ -854,16 +932,19 @@ class Engine:
         previous = self.winner(c, key, now)
         previous_confirmed=c.execute('SELECT * FROM last_confirmed_stock WHERE product=?',(key,)).fetchone()
         old = c.execute('SELECT payload FROM products WHERE id=?', (key,)).fetchone()
+        dormant=False
         if old:
             payload = json.loads(old[0])
             original_metadata=json.loads(old[0])
+            if notify and source!='catalog' and state=='in' and fresh(observed,now,ttl):
+                dormant=self.dormant_promotion(c,original_metadata)
             # Preserve curated price/specification/name/source; only fill missing fields.
             if source=='official' and state in ('in','out') and row.get('name'):
                 fallback='PID '+str(payload['pid']) if payload.get('pid') else '商品 '+key.rsplit(':',1)[-1][:8]
                 if payload.get('name')==fallback:
                     payload['name']=row['name']
             for k, v in row.items():
-                if v and not payload.get(k):
+                if k not in ('is_special','promotion_evidence') and v and not payload.get(k):
                     payload[k] = v
             if row.get('url') and not payload.get('url'):
                 payload['url'] = row['url']
@@ -890,7 +971,7 @@ class Engine:
         else:
             payload = dict(row);original_metadata=None
         contract.record_field_evidence(payload,original_metadata,row,source,observed if fresh(observed,now,ttl) else None)
-        payload=catalog_quality.normalize(payload)
+        payload=catalog_quality.classify_promotion(catalog_quality.normalize(payload),row)
         payload.pop('status', None)
         c.execute('INSERT INTO products(id,payload) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload WHERE products.payload<>excluded.payload', (key, json.dumps(payload, ensure_ascii=False)))
         c.execute('INSERT INTO source_ids VALUES(?,?,?) ON CONFLICT(source,upstream) DO UPDATE SET product=excluded.product WHERE source_ids.product<>excluded.product', (source, upstream, key))
@@ -956,6 +1037,8 @@ class Engine:
         self.remember_stock(c,key,winner)
         if payload.get('merchant')=='dmit' and payload.get('kind')=='special' and winner and winner['source']==source and winner['status']=='out':
             c.execute('INSERT INTO dmit_reference_alerts VALUES(?,0,?) ON CONFLICT(product) DO UPDATE SET active=0,changed_at=excluded.changed_at WHERE active=1',(key,now))
+        if dormant and winner and winner['source']==source and winner['status']=='in' and winner['observed']==observed:
+            return self.notify_dormant_available(c,payload,winner,now)
         if not notify or not winner or winner['source']!=source or winner['status'] not in ('in','out') or not (changed or reopened or direct_restock):
             return False
         kind = 'restock' if winner['status'] == 'in' else 'soldout'
@@ -1060,6 +1143,7 @@ class Engine:
                      inventory_source=w['source'] if verified else '', inventory_source_label=LABELS.get(w['source'],w['source']) if verified else '',
                      inventory_state=inventory_state,inventory_reason={'fresh':'verified','unavailable':'source_unavailable','check_failed':'no_valid_signal','stale':'expired','unverified':'catalog_only'}[inventory_state],
                      sources=[{'source':o['source'],'status':o['status'],'observed':o['observed'],'expires_at':rt.expiry(o['observed'],o['ttl']),'received_at':o['received'],'time_basis':clocks.get((r['id'],o['source'],o['observed']),'legacy_unspecified') if o['status'] in ('in','out') else None,'fresh':o['status'] in ('in','out') and fresh(o['observed'],now,o['ttl'])} for o in obs])
+            p['inventory_observation']=contract.observation_class(p)
             result.append(p)
         with self.core.db() as c:features.attach_quotes(c,result,now)
         return result
@@ -1106,10 +1190,11 @@ class Engine:
         with self.core.db(write=True) as c:
             for merchant in sorted(AGGREGATE_STOCK_ONLY):
                 ids=[r[0] for r in c.execute("SELECT id FROM products WHERE json_extract(payload,'$.merchant')=?",(merchant,))]
-                for source in DIRECT_STOCK_SOURCES:
+                for source in DIRECT_STOCK_SOURCES | ({'gap'} if REGISTRY[merchant].get('gap_disabled') else set()):
                     for table in ('observations','pending','product_checks'):
                         c.executemany(f'DELETE FROM {table} WHERE product=? AND source=?',((key,source) for key in ids))
                 c.execute('DELETE FROM source_health WHERE name IN (?,?,?)',('official.'+merchant,'details.'+merchant,'whmcs.merchant.'+merchant))
+                if REGISTRY[merchant].get('gap_disabled'):c.execute('DELETE FROM source_health WHERE name=?',('gap.merchant.'+merchant,))
     def start(self):
         from discovery import OfficialStore, OVH, ProductDetails, CustomJSON
         from supplement import Buhuole
@@ -1158,11 +1243,11 @@ class Engine:
         # All registered merchant pages have independent workers and failures are isolated.
         for key,entry in REGISTRY.items():
             if key=='dmit':continue
-            if key in AGGREGATE_STOCK_ONLY and key not in AGGREGATE_METADATA_ONLY:continue
+            if key in AGGREGATE_STOCK_ONLY and key not in AGGREGATE_METADATA_ONLY and not entry.get('promotion_pages'):continue
             if key=='cubecloud':
                 self.invalidate_merchant('official',key);self.invalidate_merchant('detail',key)
                 continue
-            if (entry['adapter'] not in ('whmcs','links','table') and key!='vps') or not entry['pages']:continue
+            if (entry['adapter'] not in ('whmcs','links','table') and key!='vps' and not entry.get('promotion_pages')) or not entry['pages']:continue
             adapter=OfficialStore(self,key);self.adapters.append(adapter)
             if not env_bool('DISCOVERY_ENABLED',True) or key in self.config.get('disabled_merchants',[]):
                 self.health(adapter.health_name,'disabled','官方目录发现未启用');self.invalidate_merchant('official',key);self.invalidate_merchant('detail',key);continue
@@ -1174,7 +1259,7 @@ class Engine:
         # this low-frequency queue. No new full merchant discovery workers.
         if env_bool('DISCOVERY_ENABLED',True):
             for merchant in sorted(AGGREGATE_STOCK_ONLY-set(self.config.get('disabled_merchants',[]))-{'dmit'}):
-                if not hosts_for(merchant) or (REGISTRY[merchant]['adapter'] not in ('whmcs','links') and merchant!='vps'):continue
+                if REGISTRY[merchant].get('gap_disabled') or not hosts_for(merchant) or (REGISTRY[merchant]['adapter'] not in ('whmcs','links') and merchant!='vps'):continue
                 gap=GapReview(self,merchant);self.adapters.append(gap)
                 threading.Thread(target=gap.loop,daemon=True,name=gap.health_name).start()
         for config in self.config.get('custom_json',[]):
@@ -1345,6 +1430,12 @@ class Aggregate(Adapter):
         upstreams=Counter(upstream for _,_,upstream in good)
         count=0;skipped=0;seen=set();incomplete=bool(unrecognized)
         with self.e.core.db(write=True) as c:
+            # Trigger identity reconciliation on a newly verified source SKU,
+            # not a new HTTP worker or an independent archive polling task.
+            known_live={r[0] for r in c.execute("""SELECT s.upstream FROM source_ids s
+                JOIN observations o ON o.product=s.product AND o.source=s.source
+                WHERE s.source=? AND o.status IN ('in','out')""",(self.name,))}
+            new_live=False
             for rawrow,item,upstream in good:
                 m=item['merchant'];info=stats[m];ttl=self.merchant_ttl(m)
                 if ids[item['id']]>1 or upstreams[upstream]>1:
@@ -1376,13 +1467,16 @@ class Aggregate(Adapter):
                     c.execute('ROLLBACK TO aggregate_item');c.execute('RELEASE aggregate_item')
                     info['identity_conflict']+=1;skipped+=1;incomplete=True
                     continue
+                if upstream not in known_live and state in ('in','out') and reason=='ok':
+                    accepted=c.execute("SELECT 1 FROM observations WHERE product=? AND source=? AND status=? AND observed=?",(key,self.name,state,ts)).fetchone()
+                    if accepted:new_live=True
                 seen.add(key)
                 info[reason]+=1
                 if reason=='ok':count+=1
             # A malformed row must not cause unrelated archived identities to be
             # treated as disappeared. Their genuine observations expire normally.
             if not incomplete:self.e.reconcile_snapshot(c,self.name,seen,requested)
-            if count and time.monotonic()-self._last_gap_reconcile>=900:
+            if count and (new_live or time.monotonic()-self._last_gap_reconcile>=900):
                 from gap_review import reconcile_aggregate
                 unique=[(rawrow,item,upstream) for rawrow,item,upstream in good if ids[item['id']]==1 and upstreams[upstream]==1]
                 reconcile_aggregate(self.e,c,self.name,unique,seen,now,allow_name=not incomplete)
@@ -1412,6 +1506,88 @@ class Aggregate(Adapter):
             raise ValueError(f'{len(good)} catalog records; no valid inventory (see merchant checks)')
         self.ready.set()
         return f'{count}/{len(good)} 套餐'+(f'，{skipped} 条身份冲突' if skipped else '')
+
+    def promotion_event_metadata(self,c,event,now):
+        """Recover explicit limited-offer identities; never replay stock or prices."""
+        if self.name!='stockping' or not isinstance(event,dict):return False
+        kind=str(pick(event,'type','event','kind','event_type') or '').lower().replace('-','_')
+        if kind not in ('restock','soldout','sold_out','out_of_stock'):return False
+        ts=stamp(event,'ts','timestamp','created_at','createdAt','occurred_at','occurredAt','event_time','time')
+        if ts is None or ts<=0 or ts>now+5:return False
+        product=event.get('product') or event.get('item') or event.get('data')
+        if not isinstance(product,dict):
+            product={k:v for k,v in event.items() if k not in ('id','event_id','eventId','type','event','kind','ts','timestamp')}
+            rid=pick(event,'product_id','productId','key','pid')
+            if rid is not None:product['id']=rid
+        else:product=dict(product)
+        if not pick(product,'merchant','merchant_id','merchantId','provider','vendor','store'):
+            product['merchant']=pick(event,'merchant','merchant_id','merchantId','provider','vendor')
+        n=self.normalize(product)
+        if not n:return False
+        item,upstream=n
+        if item['merchant'] not in REGISTRY or item['merchant'] in self.e.config.get('disabled_merchants',[]):return False
+        item['source']=self.base+'/events'
+        item=catalog_quality.classify_promotion(catalog_quality.normalize(item))
+        if not catalog_quality.is_special(item):return False
+        key=self.e.identity(c,self.name,item,upstream)
+        old=c.execute('SELECT payload FROM products WHERE id=?',(key,)).fetchone()
+        if old:
+            p=json.loads(old[0])
+            if p['merchant']!=item['merchant'] or (p.get('pid') and item.get('pid') and p['pid']!=item['pid']):return False
+            if ' '.join(p.get('name','').casefold().split())!=' '.join(item.get('name','').casefold().split()):return False
+            r1=catalog_quality.region_value(p.get('region'));r2=catalog_quality.region_value(item.get('region'))
+            if r1 and r2 and r1!=r2:return False
+            if catalog_quality.is_special(p):return False
+            updated=catalog_quality.classify_promotion(p,item)
+            if not catalog_quality.is_special(updated):return False
+            c.execute('UPDATE products SET payload=? WHERE id=?',(json.dumps(updated,ensure_ascii=False),key))
+            return True
+        # Existing DMIT special-monitoring identities are curated separately.
+        if item['merchant']=='dmit':return False
+        item['id']=key;item['kind']='historical'
+        price=item.pop('price','');specs=item.pop('specs','')
+        for field in ('spec_structured','traffic','status','upstream_delay_s'):item.pop(field,None)
+        item['promotion_offer']={'published_price':price,'published_specs':specs,'conditions':'StockPing 历史事件中的活动身份和历史信息；不是现价、现货或已验证库存。'}
+        item['note']='公开历史事件档案；不重放补货，不生成历史报价或库存观测。'
+        self.e.ingest(c,'catalog',item,key,'unknown',None,now,notify=False,record_quote=False)
+        return bool(c.execute('SELECT 1 FROM products WHERE id=?',(key,)).fetchone())
+
+    def safe_promotion_event(self,c,event,now):
+        c.execute('SAVEPOINT promotion_event')
+        try:
+            result=self.promotion_event_metadata(c,event,now)
+            c.execute('RELEASE promotion_event')
+            return result
+        except (ValueError,TypeError,KeyError,OverflowError):
+            c.execute('ROLLBACK TO promotion_event');c.execute('RELEASE promotion_event')
+            return False
+
+    def promotion_history_batch(self,max_pages=8):
+        """One bounded public history page, independent of the live notification cursor."""
+        if self.name!='stockping':return 0,0,'disabled'
+        prefix=self.name+'.promotion_history'
+        done=self.e.get_cursor(prefix+'.done')
+        if done:return 0,0,done
+        cursor=self.e.get_cursor(prefix+'.cursor') or '0'
+        pages=int(self.e.get_cursor(prefix+'.pages') or '0')
+        if pages>=max_pages:
+            with self.e.core.db(write=True) as c:self.e.cursor(c,prefix+'.done','limit')
+            return 0,0,'limit'
+        params=urllib.parse.urlencode({'since':cursor,'limit':200})
+        _,_,raw=self.e.probe_json(prefix,self.base+'/events?'+params,timeout=20)
+        if not isinstance(raw,dict):raise ValueError('promotion history response missing cursor')
+        wrapper=raw.get('data') if isinstance(raw.get('data'),dict) else raw
+        nxt=pick(wrapper,'next','next_cursor','nextCursor')
+        if nxt is None:raise ValueError('promotion history response missing next cursor')
+        rows=payload_rows(raw,('events','data','items','results'))
+        if len(rows)>200 or (rows and str(nxt)==str(cursor)) or (str(nxt).isdigit() and str(cursor).isdigit() and int(nxt)<int(cursor)):raise ValueError('invalid promotion history cursor')
+        now=int(time.time());pages+=1
+        with self.e.core.db(write=True) as c:
+            handled=sum(bool(self.safe_promotion_event(c,ev,now)) for ev in rows)
+            self.e.cursor(c,prefix+'.cursor',nxt);self.e.cursor(c,prefix+'.pages',pages)
+            done='complete' if not rows else 'limit' if pages>=max_pages else ''
+            if done:self.e.cursor(c,prefix+'.done',done)
+        return len(rows),handled,done
 
     def event_record(self, c, event, now, notify, sse_id=None, event_name=None):
         kind=str(pick(event,'type','event','kind','event_type') or event_name or '').lower().replace('-','_')
@@ -1451,7 +1627,14 @@ class Aggregate(Adapter):
         digest=hashlib.sha256(f'{upstream}|{state}|{ts}'.encode()).hexdigest()
         if c.execute('INSERT OR IGNORE INTO seen_events VALUES(?,?,?)',(self.name,digest,now)).rowcount==0:
             return True
+        known=c.execute("""SELECT 1 FROM source_ids s JOIN observations o ON o.product=s.product AND o.source=s.source
+            WHERE s.source=? AND s.upstream=? AND o.status IN ('in','out')""",(self.name,upstream)).fetchone()
         self.e.ingest(c,self.name,item,upstream,state,ts,now,ttl=ttl,notify=notify,record_quote=event_has_quote,time_basis=self.time_basis(event,True))
+        if notify and not known:
+            accepted=c.execute("""SELECT 1 FROM source_ids s JOIN observations o ON o.product=s.product AND o.source=s.source
+                WHERE s.source=? AND s.upstream=? AND o.status=? AND o.observed=?""",(self.name,upstream,state,ts)).fetchone()
+            # Wait for the next normal complete snapshot to resolve any aliases.
+            if accepted:self._last_gap_reconcile=-1e12
         return True
 
     def safe_event_record(self,c,event,now,notify,sse_id=None,event_name=None):
@@ -1492,7 +1675,10 @@ class Aggregate(Adapter):
                 # Preserve recent semantic event fingerprints across reset.
             raise ValueError('upstream cursor reset; re-bootstrap without replay alerts')
         with self.e.core.db(write=True,priority=True) as c:
-            # Bootstrap only the cursor, never replay history into current state.
+            # History can establish catalogue identity, never stock or notifications.
+            if initial and self.name=='stockping':
+                for ev in rows:self.safe_promotion_event(c,ev,now)
+                if not rows:self.e.cursor(c,self.name+'.promotion_history.done','complete')
             if not initial:
                 for ev in rows:
                     handled+=self.safe_event_record(c,ev,now,True)
@@ -1579,6 +1765,29 @@ class Aggregate(Adapter):
                 delay=max(min(delay*2,120),getattr(ex,'retry',0));result='error'
             self.finish_cycle(result,delay,self.name+'.stream')
 
+    def promotion_history_loop(self):
+        """One-time, low-frequency catalogue backfill cannot delay long polling."""
+        prefix=self.name+'.promotion_history'
+        while not self.e.stop.is_set():
+            if self.e.get_cursor(prefix+'.done'):return
+            if self.e.get_cursor(self.name+'.bootstrapped')!='1':
+                if self.e.stop.wait(5):return
+                continue
+            delay=60
+            try:
+                _,_,done=self.promotion_history_batch()
+                with self.e.core.db(write=True) as c:self.e.cursor(c,prefix+'.failures',0)
+                if done:return
+            except Exception as ex:
+                failures=int(self.e.get_cursor(prefix+'.failures') or '0')+1
+                with self.e.core.db(write=True) as c:
+                    self.e.cursor(c,prefix+'.failures',failures)
+                    if failures>=3:self.e.cursor(c,prefix+'.done','unavailable')
+                LOG.warning('promotion history unavailable: %s',type(ex).__name__)
+                if failures>=3:return
+                delay=max(300,getattr(ex,'retry',0))
+            if self.e.stop.wait(delay):return
+
     def event_loop(self):
         while not self.ready.wait(1):
             if self.e.stop.is_set():return
@@ -1586,6 +1795,8 @@ class Aggregate(Adapter):
             threading.Thread(target=self.stream_loop,daemon=True,name=self.name+'-stream').start()
         else:
             self.e.health(self.name+'.stream','disabled','SSE 未启用；使用长轮询')
+        if self.name=='stockping' and not self.e.get_cursor(self.name+'.promotion_history.done'):
+            threading.Thread(target=self.promotion_history_loop,daemon=True,name='stockping-promotion-history').start()
         delay=3
         while not self.e.stop.is_set():
             if self._is_standby():
@@ -1791,10 +2002,11 @@ class WHMCS(Adapter):
             valid=sum(st=='ok' for st,_ in current)
             self.e.health(self.name+'.snapshot','ok' if valid else 'standby' if not merchants else 'error' if current else 'starting',f'{valid}/{len(merchants)} 个商家补测队列正常；独立截止时间调度')
             self.e.stop.wait(15)
-    def snapshot(self,only_merchant=None):
+    def snapshot(self,only_merchant=None,candidate_filter=None):
         rows=self.e.products(merchant=only_merchant); merchants=set(self.e.config.get('whmcs_merchants',['buyvm','spartanhost','hostdare']))-AGGREGATE_STOCK_ONLY
         candidates=[];seen=set()
         for r in rows:
+            if candidate_filter is not None and not candidate_filter(r):continue
             m=r['merchant'];pid=r.get('pid');url=r.get('url')
             if m in self.e.config.get('disabled_merchants',[]) or m not in merchants or m not in HOSTS or not pid or not str(pid).isdigit() or not url:
                 continue
@@ -1944,7 +2156,7 @@ class VMRack(Adapter):
         return parse(html,final,expected_pid),raw_rows(html,expected_pid),ts
 
     def snapshot(self):
-        from vmrack_nuxt import URL,FALLBACK,FLASH_IDS,ID
+        from vmrack_nuxt import URL,FALLBACK,FLASH_IDS,offer_identity
         errors=[];rows=[];raw=[];ts=None
         for url in (URL,FALLBACK):
             try:rows,raw,ts=self.get_page(url);break
@@ -1967,12 +2179,11 @@ class VMRack(Adapter):
         # a similarly named regular package. A missing record is not sold out.
         if time.monotonic()>=self.flash_due:
             self.flash_due=time.monotonic()+max(600,self.interval)
-            ids=set(FLASH_IDS)
+            urls={pid:'https://www.vmrack.net/vps/flash-deals/'+pid+'/' for pid in FLASH_IDS}
             for p in self.e.products(merchant='vmrack'):
-                m=re.fullmatch(r'https://(?:www\.)?vmrack\.net/vps/flash-deals/(\d{16,22})/?',p.get('url') or '')
-                if m:ids.add(m[1])
-            for pid in sorted(ids)[:12]:
-                url='https://www.vmrack.net/vps/flash-deals/'+pid+'/'
+                url=p.get('url') or '';pid=offer_identity(url)
+                if pid:urls[pid]=url
+            for pid,url in sorted(urls.items())[:12]:
                 try:
                     offers,fields,observed=self.get_page(url,pid)
                     with self.e.core.db(write=True) as c:
@@ -1984,6 +2195,6 @@ class VMRack(Adapter):
                     flash.append({'id':pid,'error':str(ex)[:160]})
                     if getattr(ex,'retry',0):break
         self.last_report={'regular':raw,'regular_observed':ts,'regular_verified':valid,'flash':flash}
-        detail=f'{valid}/{len(rows)} 个常规 SKU 明确库存；{len(flash)} 个闪购页检查'
+        detail=f'{valid}/{len(rows)} 个常规 SKU 明确库存；{len(flash)} 个独立活动页检查'
         if valid!=len(rows):raise (CoverageIncomplete if valid else ValueError)(detail)
         return detail

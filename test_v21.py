@@ -80,6 +80,12 @@ class V21(unittest.TestCase):
         url='https://www.vmrack.net/vps/flash-deals/'+special+'/'
         self.assertEqual(vmrack_nuxt.parse(html(pid=special,status=0),url,special)[0][2],'unknown')
         self.assertEqual(vmrack_nuxt.parse(html(),url,special),[])
+        activation='https://www.vmrack.net/zh-CN/deploy-new-instance/vps-activation-deals?id='+special
+        self.assertEqual(vmrack_nuxt.offer_identity(activation),special)
+        self.assertEqual(vmrack_nuxt.parse(html(pid=special,status=3),activation,special)[0][2],'out')
+        self.assertEqual(vmrack_nuxt.parse(html(),activation,special),[])
+        with self.assertRaises(ValueError):vmrack_nuxt.parse(html(pid=special),activation.replace(special,'2028671814398201856'),special)
+        self.assertFalse(vmrack_nuxt.offer_identity(activation+'&id=2028671814398201856'))
         with self.assertRaises(ValueError):vmrack_nuxt.parse(html(),'https://example.org/pricing')
 
     def test_operation_and_coverage_are_independent(self):

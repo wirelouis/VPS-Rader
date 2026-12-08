@@ -40,14 +40,15 @@ def hosts_for(key):
     return set(REGISTRY.get(key,{}).get('hosts',[]))
 
 def coverage(products, health, config):
-    from radar_contract import stock_counts,verified
+    from radar_contract import stock_counts,verified,promotion_counts
+    from catalog_quality import is_special
     groups=defaultdict(list)
     for p in products:
         if p['merchant'] not in RETIRED:groups[p['merchant']].append(p)
     out=[]
     for key in sorted(set(REGISTRY)|set(groups)):
         entry=REGISTRY.get(key,{'id':key,'name':key,'adapter':'unregistered','aggregate':False,'pages':[]})
-        rows=groups[key]; stats=stock_counts(rows);live=[p for p in rows if verified(p)]
+        rows=groups[key]; stats=stock_counts(rows);promo=promotion_counts(rows);live=[p for p in rows if verified(p)]
         fast=[p for p in live if p.get('inventory_source') not in LOW_FREQUENCY]
         slow=[p for p in live if p.get('inventory_source') in LOW_FREQUENCY]
         direct=[p for p in live if any(o.get('fresh') and o.get('status') in ('in','out') and o['source'] not in {'stockping','kunai',*config_policy.DMIT_SPECIAL_SOURCES,*LOW_FREQUENCY} for o in p.get('sources',[]))]
@@ -84,10 +85,10 @@ def coverage(products, health, config):
         else:status='pending'
         out.append(dict(id=key,name=entry['name'],target=key in REGISTRY,aggregate_reported=entry['aggregate'],adapter=entry['adapter'],
             official_pages=entry['pages'],products=stats['total'],in_stock=stats['in'],out_of_stock=stats['out'],fresh=stats['verified'],fast_fresh=stats['fast'],slow_fresh=stats['slow'],direct_fresh=len(direct),fallback_out=stats['fallback_out'],active_products=stats['active'],inventory_coverage=stats['coverage'],check_failed=sum(p.get('inventory_state')=='check_failed' for p in rows),stale=sum(p.get('inventory_state')=='stale' for p in rows),catalog_only=sum(p.get('inventory_state')=='unverified' for p in rows),
-            special=sum(p.get('kind')=='special' for p in rows),special_verified=sum(p.get('kind')=='special' and verified(p) for p in rows),special_reference=sum(p.get('kind')=='special' and not verified(p) and bool(p.get('reference_stock')) for p in rows),reference_recent=sum(bool(p.get('reference_stock',{}).get('recent')) for p in rows if p.get('reference_stock') and not verified(p)),with_pid=sum(bool(p.get('pid')) for p in rows),
+            special=promo['total'],special_verified=promo['verified'],special_reference=promo['reference'],special_unobserved=promo['archive_only']+promo['unobserved'],special_archive_only=promo['archive_only'],special_no_current_observation=promo['unobserved'],promotion_counts=promo,reference_recent=sum(bool(p.get('reference_stock',{}).get('recent')) for p in rows if p.get('reference_stock') and not verified(p)),with_pid=sum(bool(p.get('pid')) for p in rows),
             sources=sorted(seen),state=status,monitor_state=monitor,operation_state=operation,last_stock_checked_at=max((p.get('stock_checked_at') or 0 for p in live),default=0) or None,checks=h))
     enabled=[x for x in out if x['target'] and x['monitor_state']!='disabled']
     enabled_ids={x['id'] for x in enabled};active_stats=stock_counts(p for p in products if p['merchant'] in enabled_ids)
-    return {'target_merchants':len(REGISTRY),'enabled_merchants':len(enabled),'enabled_stock_counts':active_stats,'enabled_observed_merchants':sum(bool(x['fresh']) for x in enabled),'enabled_fast_merchants':sum(bool(x['fast_fresh']) for x in enabled),'catalogued_merchants':sum(bool(x['products']) for x in out if x['target']),
+    return {'target_merchants':len(REGISTRY),'enabled_merchants':len(enabled),'enabled_stock_counts':active_stats,'promotion_counts':promotion_counts(p for p in products if p['merchant'] in REGISTRY),'enabled_promotion_counts':promotion_counts(p for p in products if p['merchant'] in enabled_ids),'enabled_observed_merchants':sum(bool(x['fresh']) for x in enabled),'enabled_fast_merchants':sum(bool(x['fast_fresh']) for x in enabled),'catalogued_merchants':sum(bool(x['products']) for x in out if x['target']),
             'live_merchants':sum(bool(x['fast_fresh']) for x in out if x['target']), 'observed_merchants':sum(bool(x['fresh']) for x in out if x['target']), 'low_frequency_merchants':sum(bool(x['slow_fresh']) and not x['fast_fresh'] for x in out if x['target']),'direct_live_merchants':sum(bool(x['direct_fresh']) for x in out if x['target']),
             'aggregate_reported':sum(x['aggregate'] for x in REGISTRY.values()),'merchants':out}

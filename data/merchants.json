@@ -30,7 +30,7 @@
     "evidence": "production_export_product_url",
     "live_verified": false,
     "check_product_pages": false,
-    "note": "Public product URL observed in production CSV; read-only parser candidate, not live-verified.",
+    "note": "Public product URL observed in production CSV; read-only parser candidate, not live-verified. Aggregate-first: no standing direct gap probes; reviewed 2026-12-08 full audit showed no valid additional inventory from this worker. Catalogue metadata, where enabled, is unchanged.",
     "retired": false,
     "aliases": [
       "akko"
@@ -38,7 +38,8 @@
     "link_hosts": [
       "www.akkocloud.com",
       "akkocloud.com"
-    ]
+    ],
+    "gap_disabled": true
   },
   {
     "id": "aethercloud",
@@ -141,15 +142,19 @@
     "name": "ByteVirt",
     "aggregate": true,
     "pages": [],
-    "hosts": [],
-    "adapter": "aggregate",
+    "hosts": [
+      "bytevirt.com"
+    ],
+    "adapter": "whmcs",
     "evidence": "reported_aggregate_list",
     "live_verified": false,
     "retired": false,
     "aliases": [],
     "link_hosts": [
       "bytevirt.com"
-    ]
+    ],
+    "note": "Aggregate-only inventory. Reviewed historic product links retained for exact identity; both direct catalogue and detail probes returned HTTP 403 on 2026-12-08.",
+    "gap_disabled": true
   },
   {
     "id": "bwh",
@@ -256,7 +261,11 @@
     "name": "FlawlessNode",
     "aggregate": true,
     "pages": [],
-    "hosts": [],
+    "hosts": [
+      "www.flawlessnode.com",
+      "flawlessnode.com",
+      "panel.flawlessnode.com"
+    ],
     "adapter": "aggregate",
     "evidence": "reported_aggregate_list",
     "live_verified": false,
@@ -266,8 +275,10 @@
     ],
     "link_hosts": [
       "flawlessnode.com",
-      "panel.flawlessnode.com"
-    ]
+      "panel.flawlessnode.com",
+      "www.flawlessnode.com"
+    ],
+    "note": "Aggregate-only inventory. Historical campaign URLs and exact SKU evidence retained in promotion catalogue/rules; no recurring campaign-page requests."
   },
   {
     "id": "gomami",
@@ -289,13 +300,14 @@
     "evidence": "production_export_product_url",
     "live_verified": false,
     "check_product_pages": true,
-    "note": "Seven official published VPS categories reviewed 2026-12-08; exact product-level signals only.",
+    "note": "Seven official published VPS categories reviewed 2026-12-08; exact product-level signals only. Aggregate-first: no standing direct gap probes; reviewed 2026-12-08 full audit showed no valid additional inventory from this worker. Catalogue metadata, where enabled, is unchanged.",
     "retired": false,
     "aliases": [],
     "display_name": "GoMami",
     "link_hosts": [
       "gomami.io"
-    ]
+    ],
+    "gap_disabled": true
   },
   {
     "id": "greencloud",
@@ -336,7 +348,9 @@
       "greencloudvps.com",
       "www.greencloudvps.com",
       "billing.greencloudvps.com"
-    ]
+    ],
+    "gap_disabled": true,
+    "note": " Aggregate-first: no standing direct gap probes; reviewed 2026-12-08 full audit showed no valid additional inventory from this worker. Catalogue metadata, where enabled, is unchanged."
   },
   {
     "id": "highendnetwork",
@@ -531,7 +545,7 @@
     "evidence": "production_export_product_url",
     "live_verified": false,
     "check_product_pages": true,
-    "note": "Official WHMCS query-route category seeds; other linked VPS groups discovered without duplicate route requests.",
+    "note": "Official WHMCS query-route category seeds; other linked VPS groups discovered without duplicate route requests. Aggregate-first: no standing direct gap probes; reviewed 2026-12-08 full audit showed no valid additional inventory from this worker. Catalogue metadata, where enabled, is unchanged.",
     "retired": false,
     "aliases": [
       "咸鱼云",
@@ -541,7 +555,8 @@
     "link_hosts": [
       "portal.saltyfish.io",
       "saltyfish.io"
-    ]
+    ],
+    "gap_disabled": true
   },
   {
     "id": "sa.net",
@@ -648,7 +663,7 @@
     "adapter": "aggregate",
     "evidence": "reported_aggregate_list",
     "live_verified": false,
-    "note": "Official location cards enrich only existing exact product IDs. Aggregate remains runtime stock source.",
+    "note": "Official location cards enrich only existing exact product IDs. Aggregate remains runtime stock source. Aggregate-first: no standing direct gap probes; reviewed 2026-12-08 full audit showed no valid additional inventory from this worker. Catalogue metadata, where enabled, is unchanged.",
     "retired": false,
     "aliases": [
       "v.ps"
@@ -658,7 +673,8 @@
       "v.ps",
       "www.v.ps"
     ],
-    "metadata_only": true
+    "metadata_only": true,
+    "gap_disabled": true
   },
   {
     "id": "vps.taxi",
@@ -781,7 +797,9 @@
       "cloudcone.com",
       "www.cloudcone.com",
       "app.cloudcone.com",
-      "app.cloudcone.com.cn"
+      "app.cloudcone.com.cn",
+      "hello.cloudcone.com",
+      "pull.hello.cloudcone.com"
     ],
     "adapter": "links",
     "evidence": "official_page_reference",
@@ -793,6 +811,14 @@
       "cloudcone.com",
       "www.cloudcone.com",
       "app.cloudcone.com"
+    ],
+    "promotion_pages": [
+      "https://pull.hello.cloudcone.com/bf-2026-ssd-vps-sale/",
+      "https://hello.cloudcone.com/bf-2026-storage-vps-sale/",
+      "https://hello.cloudcone.com/bf-2026-premuim-sc2-sale/",
+      "https://pull.hello.cloudcone.com/halloween-vps-sale-2026/",
+      "https://pull.hello.cloudcone.com/cc-turns-9-sale-storage-vps/",
+      "https://pull.hello.cloudcone.com/cc-turns-9-sale-yearly-vps/"
     ]
   },
   {
@@ -925,7 +951,14 @@
       "hostdare.com",
       "www.hostdare.com",
       "bill.hostdare.com"
-    ]
+    ],
+    "promotion_pages": [
+      "https://hostdare.com/blackfriday.html"
+    ],
+    "product_aliases": {
+      "/store/premium-china-optimized-amd-kvm-vps-usa/camd0-promo": "183",
+      "/store/los-angeles-ssd-kvm/768mbpromo": "123"
+    }
   },
   {
     "id": "digitalvirt",

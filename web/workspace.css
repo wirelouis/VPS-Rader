@@ -640,3 +640,18 @@ body.inventory-page > .topbar, body.subscriptions-page > .topbar {
 #device-panel .entry{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
 #device-panel .entry p{flex-basis:100%;margin:0}
 @media(max-width:760px){body.inventory-page > .topbar,body.subscriptions-page > .topbar{flex-wrap:wrap}.topbar-left{flex:1 1 100%;justify-content:space-between}.topbar-right{flex:1 1 100%;justify-content:flex-end}#telegram-account{font-size:12px;min-height:28px}}
+
+/* Two equally accessible pairing methods; keep the existing visual system. */
+.pair-methods { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:14px; margin:16px 0; }
+.pair-method { min-width:0; padding:16px; border:1px solid var(--line); border-radius:10px; }
+.pair-method h3 { font-size:15px; margin:0 0 8px; }
+.pair-method p { font-size:13px; color:var(--body-muted); margin:8px 0; }
+.pair-method#legacy-pair { margin:0; padding:16px; border:1px solid var(--line); }
+.qr-frame { display:grid; place-items:center; min-height:208px; margin:12px 0; }
+.qr-frame canvas { display:block; max-width:100%; width:208px; height:auto; background:#fff; image-rendering:pixelated; }
+.qr-frame [hidden] { display:none !important; }
+#qr-placeholder { display:grid; justify-items:center; gap:12px; color:var(--body-muted); }
+.pair-form { display:grid; gap:10px; margin:16px 0; }
+.pair-form input { width:100%; min-width:0; box-sizing:border-box; font-family:var(--mono); }
+.pair-remember { display:flex; align-items:center; gap:8px; margin-top:14px; }
+@media (max-width:620px) { .pair-methods { grid-template-columns:1fr; } .qr-frame { min-height:180px; } }

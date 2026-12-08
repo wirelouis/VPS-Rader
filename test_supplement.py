@@ -38,8 +38,10 @@ class SupplementalTests(unittest.TestCase):
             doubled=supplement.bind_exact_product_links([(item,'a','in',self.now),(dict(item,id='nosla:buhuole:other'),'b','in',self.now)],c)
             self.assertEqual(doubled[0][0]['id'],item['id'])
     def test_archive_reference_is_not_observed_quote(self):
-        rows=app.products();archive=[r for r in rows if r['id'] in ('vmrack:archive:l3-community-49-year','saltyfish:archive:p1-nano-community-40-year')];self.assertEqual(len(archive),2)
+        rows=app.products();archive=[r for r in rows if r['id'] in ('vmrack:2028678192760225792','saltyfish:archive:p1-nano-community-40-year')];self.assertEqual(len(archive),2)
         for row in archive:self.assertEqual(row['status'],'out');self.assertFalse(row['price_filter'])
+        migrated=next(r for r in archive if r['merchant']=='vmrack')
+        self.assertEqual(migrated['promotion_offer']['published_price'],'USD 49/year')
 
     def test_nosla_group_and_exact_name_hardware_binding(self):
         from discovery import digest

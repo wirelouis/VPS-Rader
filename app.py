@@ -8,6 +8,7 @@ import radar_db
 from version import VERSION
 import features
 import catalog_display
+import catalog_quality
 import brand_assets
 import subscriptions
 import bot_link
@@ -52,7 +53,7 @@ def init():
  with db(write=True) as c:
   radar_db.statements(c,'''CREATE TABLE IF NOT EXISTS products(id TEXT PRIMARY KEY, payload TEXT NOT NULL, status TEXT DEFAULT 'unknown', observed INTEGER DEFAULT 0); CREATE TABLE IF NOT EXISTS subs(chat INTEGER, product TEXT, PRIMARY KEY(chat,product)); CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY AUTOINCREMENT, product TEXT, kind TEXT, ts INTEGER); CREATE TABLE IF NOT EXISTS outbox(event INTEGER, chat INTEGER, message TEXT, url TEXT, sent INTEGER DEFAULT 0, PRIMARY KEY(event,chat)); CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT);''')
   aliases={r[0] for r in c.execute('SELECT old_id FROM product_aliases')} if c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='product_aliases'").fetchone() else set()
-  for r in json.loads((ROOT/'data/seed.json').read_text())+json.loads((ROOT/'data/official-seed.json').read_text())+json.loads((ROOT/'data/archive-extra.json').read_text()):
+  for r in json.loads((ROOT/'data/seed.json').read_text())+json.loads((ROOT/'data/official-seed.json').read_text())+json.loads((ROOT/'data/archive-extra.json').read_text())+json.loads((ROOT/'data/promotion-catalog.json').read_text()):
    if r['id'] not in aliases:c.execute('INSERT OR IGNORE INTO products(id,payload) VALUES(?,?)',(r['id'],json.dumps(r,ensure_ascii=False)))
   engine.init(c);subscriptions.init(c);bot_link.init(c);radar_db.finish(c)
  ENGINE=engine
@@ -278,7 +279,8 @@ def bot_menu(chat):
 
 def bot_pair(chat):
  with db(write=True) as c:code=subscriptions.create_pair(c,chat)
- return send(chat,'网页配对码（5 分钟有效）：\n\n'+code)
+ buttons=[[{'text':'打开网页','url':public_url()+'/subscriptions'}]] if public_url() else None
+ return send(chat,'网页配对码\n\n'+code+'\n\n请将配对码输入 VPS Radar 网页。5 分钟内有效，仅可使用一次。请勿分享给他人。',buttons)
 
 def discover_bot():
  global BOT
@@ -356,7 +358,10 @@ def handle(update):
    return send(cid,'所有网页设备已退出，订阅保留。')
   if op=='link':
    with db(write=True) as c:ok=bot_link.approve(c,tok,cid)
-   return send(cid,'连接成功，返回原网页即可。' if ok else '连接已失效，请返回网页重试。')
+   return send(cid,'已授权，返回原网页即可完成连接。' if ok else '连接已失效，请返回网页重试。')
+  if op=='linkreject':
+   with db(write=True) as c:ok=bot_link.reject(c,tok)
+   return send(cid,'已拒绝此连接请求。' if ok else '连接请求已失效。')
   if op=='menu':return bot_menu_action(cid,tok)
   if op=='mp' and tok.isdigit():return bot_merchant_page(cid,int(tok[:4]))
   if op=='toggle' and tok.isdigit() and len(tok)<=18:
@@ -378,7 +383,7 @@ def handle(update):
    return send(chat['id'],'已取消条件订阅。' if n else '未找到该条件订阅。')
   r=resolve(tok)
   if not r:return send(chat['id'],'商品不存在。')
-  if op=='sub':add_sub(chat['id'],r['id']);send(chat['id'],'已订阅 '+r['name']+('\n当前没有有效销售证据，恢复观测后继续监测。' if not r.get('stock_verified') else ''))
+  if op=='sub':add_sub(chat['id'],r['id']);send(chat['id'],'已订阅 '+r['name']+('\n当前仅有第三方参考库存；提醒可能延迟。' if r.get('reference_stock') and not r.get('stock_verified') else '\n已保存订阅意愿；暂无有效库存观测，不能保证补货提醒。' if not r.get('stock_verified') else ''))
   elif op=='unsub':
    with db(write=True) as c:c.execute('DELETE FROM subs WHERE chat=? AND product=?',(chat['id'],r['id']))
    send(chat['id'],'已取消 '+r['name'])
@@ -395,9 +400,12 @@ def handle(update):
  if cmd=='/start':
   if arg.startswith('link_'):
    key=arg[5:]
-   with db() as c:ok=bot_link.pending(c,key)
-   if not ok:return send(cid,'连接已失效，请返回网页重新连接。')
-   return send(cid,'连接 VPS Radar 网页\n\n核对网页上的连接码：'+bot_link.challenge(key)+'\n确认是你刚发起的连接后再继续。',[[{'text':'确认连接','callback_data':'link:'+key}],[{'text':'取消','callback_data':'menu:home'}]])
+   with db() as c:details=bot_link.request_details(c,key)
+   if not details:return send(cid,'连接已失效，请返回网页重新连接。')
+   site=public_url() or 'VPS Radar 网页'
+   label=details.get('label') or '浏览器'
+   remember='长期登录' if details.get('remember') else '临时登录'
+   return send(cid,'连接新设备\n\n网站：'+site+'\n设备：'+label+'\n会话：'+remember+'\n\n授权后该网页可访问你的关注和订阅。仅在你亲自打开可信网站并发起连接时授权；不要批准他人发来的二维码或链接。',[[{'text':'授权连接','callback_data':'link:'+key}],[{'text':'拒绝','callback_data':'linkreject:'+key}]])
   if arg.startswith('sub_'):
    r=resolve(arg[4:]);
    if r:return send(cid,'确认订阅 '+r['name']+'？',[[{'text':'订阅','callback_data':'sub:'+token_for(r['id'])}]])
@@ -472,13 +480,16 @@ def outbox_once():
    payload_row=c.execute('SELECT payload FROM products WHERE id=?',(r['product'],)).fetchone()
    winner=ENGINE.winner(c,r['product'],now)
    reference=r['kind']=='reference_restock'
+   resumed=r['kind']=='monitor_resumed'
    ref=c.execute('SELECT * FROM dmit_reference_stock WHERE product=? AND source=?',(r['product'],r['source'])).fetchone() if reference else None
    ref_ok=bool(ref and ref['status']=='in' and ref['changed_at']==r['ts'] and 0<=now-ref['received_at']<=1800 and (not winner or winner['status']=='in'))
    active=payload_row and chat_allowed(r['chat']) and subscriptions.notification_state(c,r['chat'])!='reauthorize' and r['chat'] in features.eligible_chats(c,json.loads(payload_row['payload']),now,r['source'] if reference else winner['source'] if winner else None)
+   if resumed:
+    active=active and c.execute('SELECT 1 FROM subs WHERE product=? AND chat=?',(r['product'],r['chat'])).fetchone()
    newer=c.execute("SELECT 1 FROM events WHERE product=? AND id>? AND kind='soldout'",(r['product'],r['event'])).fetchone()
    pending=c.execute('SELECT 1 FROM outbox WHERE event=? AND chat=? AND sent=0',(r['event'],r['chat'])).fetchone()
    payload=json.loads(payload_row['payload']) if payload_row else {}
-   message=r['message'] if reference else ENGINE.alert_message(c,payload,now,winner['source'],r['ts']) if payload and winner else ''
+   message=r['message'] if reference else ENGINE.resume_message(c,payload,now,winner) if resumed and payload and winner else ENGINE.alert_message(c,payload,now,winner['source'],r['ts']) if payload and winner else ''
    url=payload.get('url','')
   outcome='cancelled'
   if not rt.fresh(r['ts'],now,ttl):outcome='expired'
@@ -532,7 +543,7 @@ def outbox_loop():
 
 # Compact browser view keeps every raw field used by search/detail/price, but
 # omits repeated source observations and quote history (full API unchanged).
-BROWSE_FIELDS=frozenset('id merchant name pid kind region region_raw route route_raw category specs traffic price quote price_filter url status stock_verified stock_checked_at stock_received_at stock_changed_at stock_time_basis last_processed_at price_checked_at classification_reason archived_at archive_reason archive_evidence observed last_checked last_observed inventory_source inventory_source_label inventory_state inventory_reason stock_expires_at quote_expires_at display supplement_key subscribe_url availability_policy availability_reason availability_reference availability_expires_at last_known_stock stock_fallbacks reference_stock'.split())
+BROWSE_FIELDS=frozenset('id merchant name pid kind is_special promotion_evidence promotion_offer region region_raw route route_raw category specs traffic price quote price_filter url status stock_verified stock_checked_at stock_received_at stock_changed_at stock_time_basis last_processed_at price_checked_at classification_reason archived_at archive_reason archive_evidence observed last_checked last_observed inventory_source inventory_source_label inventory_observation inventory_state inventory_reason stock_expires_at quote_expires_at display supplement_key subscribe_url availability_policy availability_reason availability_reference availability_expires_at last_known_stock stock_fallbacks reference_stock'.split())
 def public_product_aliases():
  with db() as c:return {r['old_id']:r['product'] for r in c.execute('SELECT old_id,product FROM product_aliases')}
 
@@ -649,7 +660,8 @@ def product_gaps(rows, engine=None, checks=None, now=None):
    raw={} if any(x.get('source')=='custom' for x in p.get('sources',[])) else {'specs':str(p.get('specs') or '')[:1800],'traffic':str(p.get('traffic') or '')[:1000],'structured':catalog_display.structured_spec(p.get('spec_structured'))}
    missing.append(dict(item,fields=fields,raw_configuration=raw,parsed_configuration=specs))
  stats=contract.stock_counts(rows)
- return {'schema_version':5,'classification':{k:stats[k] for k in ('in','out')},'classified_total':len(rows),'fallback_out_total':len(fallback),'fallback_out_by_reason':dict(Counter(p['reason_group'] for p in fallback)),'fallback_out_products':fallback,'archived_total':len(archives),'archived_products':archives,'missing_specs_total':len(missing),'missing_specs_by_field':dict(Counter(f for p in missing for f in p['fields'])),'missing_specs':missing}
+ leads=[lead for p in rows if (lead:=catalog_quality.promotion_lead(p))]
+ return {'schema_version':5,'classification':{k:stats[k] for k in ('in','out')},'classified_total':len(rows),'fallback_out_total':len(fallback),'fallback_out_by_reason':dict(Counter(p['reason_group'] for p in fallback)),'fallback_out_products':fallback,'archived_total':len(archives),'archived_products':archives,'missing_specs_total':len(missing),'missing_specs_by_field':dict(Counter(f for p in missing for f in p['fields'])),'missing_specs':missing,'promotion_counts':contract.promotion_counts(rows),'promotion_ruleset_revision':catalog_quality.PROMOTION_RULESET_REVISION,'promotion_discovery':{'count':len(leads),'samples':leads[:100]}}
 
 def accepts_gzip(header):
  for item in str(header or '').lower().split(','):
@@ -742,9 +754,13 @@ class Handler(BaseHTTPRequestHandler):
     remember=obj.get('remember',True);proof=obj.get('proof')
     if type(remember) is not bool:raise ValueError('连接设置无效。')
     token,_=self.session_token()
+    peer=hashlib.sha256(self.client_address[0].encode()).hexdigest()
+    now=int(time.time())
     with db(write=True) as c:
      if not bot_identity_ready(c):return self.respond({'error':'正在验证机器人身份。'},status=503)
-     result=subscriptions.exchange(c,obj.get('code'),remember=remember,label=subscriptions.device_label(self.headers.get('User-Agent')),proof=proof,replace_hash=subscriptions.digest(token) if subscriptions.valid(token) else None,allowed=chat_allowed)
+     if not subscriptions.pair_permitted(c,peer,now):return self.respond({'error':'错误尝试过多，请稍后重试。'},status=429)
+     result=subscriptions.exchange(c,obj.get('code'),now=now,remember=remember,label=subscriptions.device_label(self.headers.get('User-Agent')),proof=proof,replace_hash=subscriptions.digest(token) if subscriptions.valid(token) else None,allowed=chat_allowed)
+     if not result:subscriptions.record_pair_failure(c,peer,now)
     if not result:return self.respond({'error':'配对码无效、已过期或已使用。'},status=401)
     if result['state']=='limit':return self.respond({'error':'已达到设备上限，请在 Telegram 设备管理中退出一个设备。'},status=409)
     token=result.pop('token')

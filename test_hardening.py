@@ -24,7 +24,7 @@ class Hardening(unittest.TestCase):
     def test_disappeared_snapshot_preserves_archive(self):
         self.observe('in',self.n)
         with app.db() as c:self.e.reconcile_snapshot(c,'stockping',set(),self.n+1)
-        self.assertEqual(self.row()['status'],'out');self.assertEqual(len(self.e.products()),88)
+        self.assertEqual(self.row()['status'],'out');self.assertEqual(len(self.e.products()),170)
     def test_newer_sse_survives_snapshot_cutoff(self):
         self.observe('in',self.n+4)
         with app.db() as c:self.e.reconcile_snapshot(c,'stockping',set(),self.n+1)

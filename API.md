@@ -27,3 +27,11 @@
 ### 私有账户接口
 
 `POST /api/subscriptions` 使用同源 HttpOnly Cookie；`session` 返回会话与通知健康，`touch` 记录实际使用，`devices` 列出当前账号设备，`revoke_device` 撤销指定设备，`logout` 与 `logout_all` 撤销会话但保留订阅；`favorite`、`unfavorite`、`merge_favorites` 修改当前账号收藏。`list` 返回规则、单品关注和收藏。配对使用 `/api/connect` 的 create/status/cancel 或 `/api/session` 的一次性配对码，长期/临时会话共用凭据。响应不得包含原始会话 Token；短时连接 proof 与会话凭据独立。有效旧 Bearer 凭据仅用于兼容迁移。
+
+`POST /api/session` 支持分组的 12 字符一次性配对码（忽略大小写、空格和连字符）及未过期的旧版长码；错误尝试受限（429）。`/api/connect` create 返回独立 request/proof 和 Telegram 深链接、二维码矩阵与有效期，不再返回数字挑战；Bot 授权后原浏览器才能领取会话，拒绝或过期均返回 expired。二维码不含 proof。
+
+商品、紧凑 dashboard、normalized 数据及 CSV 返回 `is_special`（布尔值）和可选 `promotion_evidence`（rule、basis、value、url、decision）。`kind` 保留原始兼容分类及历史款语义；旧 `kind=special` 订阅改为按 `is_special` 匹配，历史特价仍可匹配 `historical`。`regular/unclassified` 筛选排除已确认特价。商家统计分别报告 special、special_verified、special_reference、special_unobserved。分类迁移不产生库存观测。
+
+`products[].inventory_observation` 为 `verified` / `reference` / `unobserved` / `archive_only`（库存证据类型，不是额外库存状态）。`coverage.promotion_counts`、`coverage.enabled_promotion_counts` 和各商家 `promotion_counts` 使用同一口径。原 `special_unobserved` 包含 `archive_only`；诊断报告提供有限线索与规则版本。订阅规则仍以 `is_special` 为准，不将当前观测类别转换成永久订阅条件。
+
+历史特价首次恢复有效有货时，精确商品订阅可生成独立内部通知事件 `monitor_resumed`；该事件只表示发现当前有效有货，不是 `restock`，不计入库存变化历史或 24 小时补货统计。当前库存仍由原有两态及观测证据规则计算。旧商品身份通过 `product_aliases` 兼容，不需重新订阅。

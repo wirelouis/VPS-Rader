@@ -18,7 +18,7 @@ def main():
                 for width,height in [(1440,900),(390,844)]:
                     with app.db() as c:code=subscriptions.create_pair(c,width)
                     context=browser.new_context(viewport={'width':width,'height':height});page=context.new_page();errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
-                    page.goto(base+'/subscriptions?product=dmit%3A186');page.locator('#legacy-pair').evaluate('(e)=>e.open=true');expect(page.locator('#pair-code')).to_be_enabled();page.locator('#pair-code').fill(code);page.locator('#pair-form button').click();expect(page.locator('#manage')).to_be_visible()
+                    page.goto(base+'/subscriptions?product=dmit%3A186');expect(page.locator('#legacy-pair')).to_be_visible();expect(page.locator('#pair-code')).to_be_enabled();page.locator('#pair-code').fill(code);page.locator('#pair-form button').click();expect(page.locator('#manage')).to_be_visible()
                     page.locator('#pick-merchant').select_option('dmit');expect(page.locator('#chosen-merchant')).to_contain_text('DMIT');page.locator('[data-field="keyword"]').fill('MALIBU | CORONA');page.locator('#preview').click();expect(page.locator('#preview-result')).to_be_visible();expect(page.locator('#preview-result')).to_contain_text('MALIBU')
                     page.locator('#save-rule').click();expect(page.locator('#rule-list')).to_contain_text('已启用');page.get_by_role('button',name='编辑',exact=True).click();page.locator('[data-field="keyword"]').fill('MALIBU');page.locator('#save-rule').click();expect(page.locator('#rule-list')).not_to_contain_text('CORONA');page.get_by_role('button',name='暂停',exact=True).click();expect(page.locator('#rule-list')).to_contain_text('已暂停');page.get_by_role('button',name='启用',exact=True).click();expect(page.locator('#rule-list')).to_contain_text('已启用')
                     expect(page.locator('#rule-count')).to_have_text('1');expect(page.locator('#enabled-count')).to_have_text('1')
@@ -42,7 +42,7 @@ def main():
                     page.goto(base+'/subscriptions?product=dmit%3A186&min_cpu=2&merchant=dmit');expect(page.locator('#connect-start')).to_be_enabled()
                     page.evaluate('window.open=()=>null');page.locator('#connect-start').click();expect(page.locator('#connect-code')).to_be_visible();expect(page.locator('#connect-qr')).to_be_visible()
                     key=urllib.parse.parse_qs(urllib.parse.urlsplit(page.locator('#open-bot').get_attribute('href')).query)['start'][0][5:]
-                    code=page.locator('#connect-number').inner_text();page.reload();expect(page.locator('#connect-number')).to_have_text(code)
+                    href=page.locator('#open-bot').get_attribute('href');page.reload();expect(page.locator('#connect-qr')).to_be_visible();expect(page.locator('#open-bot')).to_have_attribute('href',href)
                     with patch.object(app,'send'),patch.object(app,'tg'):
                         app.handle({'callback_query':{'id':'test','from':{'id':width+10000},'message':{'chat':{'id':width+10000,'type':'private'}},'data':'link:'+key}})
                     expect(page.locator('#manage')).to_be_visible(timeout=12000);expect(page.locator('#chosen-merchant')).to_contain_text('DMIT');expect(page.locator('[data-field="min_cpu"]')).to_have_value('2')

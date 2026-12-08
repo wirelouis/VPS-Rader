@@ -24,8 +24,6 @@ def init(c):
 
 def key_valid(key):
     return isinstance(key,str) and bool(LINK_RE.fullmatch(key))
-def challenge(key):
-    return str(int(hashlib.sha256(key.encode('ascii')).hexdigest()[:10],16)%1000000).zfill(6)
 
 def create(c,peer,now=None,remember=True,label='浏览器',replace_hash=None):
     now=int(time.time()) if now is None else now
@@ -40,12 +38,27 @@ def create(c,peer,now=None,remember=True,label='浏览器',replace_hash=None):
     key=secrets.token_urlsafe(24);proof=secrets.token_urlsafe(32)
     c.execute('INSERT INTO bot_links(hash,proof_hash,created,expires) VALUES(?,?,?,?)',(digest(key),digest(proof),now,now+TTL))
     c.execute('INSERT INTO bot_link_options VALUES(?,?,?,?,NULL)',(digest(key),int(remember),label,replace_hash))
-    return {'request':key,'proof':proof,'code':challenge(key),'expires_in':TTL}
+    return {'request':key,'proof':proof,'expires_in':TTL}
 
 def pending(c,key,now=None):
     now=int(time.time()) if now is None else now
     if not key_valid(key):return False
     return bool(c.execute('SELECT 1 FROM bot_links WHERE hash=? AND expires>? AND approved=0',(digest(key),now)).fetchone())
+
+def request_details(c,key,now=None):
+    now=int(time.time()) if now is None else now
+    if not key_valid(key):return None
+    row=c.execute('SELECT o.label,o.remember,l.expires FROM bot_links l LEFT JOIN bot_link_options o ON o.hash=l.hash WHERE l.hash=? AND l.expires>? AND l.approved=0',(digest(key),now)).fetchone()
+    return dict(row) if row else None
+
+
+def reject(c,key,now=None):
+    now=int(time.time()) if now is None else now
+    if not key_valid(key):return False
+    result=c.execute('DELETE FROM bot_links WHERE hash=? AND expires>? AND approved=0',(digest(key),now))
+    c.execute('DELETE FROM bot_link_options WHERE hash NOT IN (SELECT hash FROM bot_links)')
+    return bool(result.rowcount)
+
 
 def approve(c,key,chat,now=None):
     now=int(time.time()) if now is None else now

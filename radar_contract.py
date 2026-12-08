@@ -78,6 +78,24 @@ def classify(winner,archived=False):
 def verified(p):
     return p.get('status') in ('in','out') and bool(p.get('stock_verified',p.get('inventory_state')=='fresh'))
 
+def observation_class(p):
+    """Evidence type, independent of public two-state inventory."""
+    if verified(p):return 'verified'
+    if p.get('reference_stock'):return 'reference'
+    if (p.get('kind')=='historical' or p.get('archived_at')) and not p.get('last_known_stock'):return 'archive_only'
+    return 'unobserved'
+
+def promotion_counts(rows):
+    from catalog_quality import is_special
+    counts={'total':0,'verified':0,'reference':0,'archive_only':0,'unobserved':0}
+    merchants=set()
+    for p in rows:
+        if not is_special(p):continue
+        counts['total']+=1;counts[observation_class(p)]+=1;merchants.add(p.get('merchant'))
+    counts['merchants']=len(merchants-{None})
+    counts['coverage']=counts['verified']/counts['total'] if counts['total'] else None
+    return counts
+
 def stock_counts(rows):
     counts={'total':0,'in':0,'out':0,'verified':0,'fast':0,'slow':0,'fallback_out':0}
     for p in rows:
@@ -142,8 +160,9 @@ def matches(rule,p):
     """Catalogue criteria only; event/price freshness remains an alert gate."""
     if p.get('merchant') in registry.RETIRED:return False
     d=p.get('display') or {}
-    for k in ('merchant','kind'):
-        if k in rule and p.get(k) not in rule[k]:return False
+    from catalog_quality import kind_matches
+    if 'merchant' in rule and p.get('merchant') not in rule['merchant']:return False
+    if 'kind' in rule and not kind_matches(rule['kind'],p):return False
     if 'region' in rule and not any(region_matches(x,p) for x in rule['region']):return False
     if 'route' in rule and not any(route_matches(x,p) for x in rule['route']):return False
     search=d.get('search_text','')
@@ -231,7 +250,7 @@ def normalized_product(p):
     country=d.get('country') or None
     code=d.get('location_code') or None
     return {'version':VERSION,'id':p['id'],'merchant':registry.canonical_merchant(p.get('merchant')),
-        'external_pid':p.get('pid') or None,'kind':p.get('kind','unclassified'),
+        'external_pid':p.get('pid') or None,'kind':p.get('kind','unclassified'),'is_special':p.get('is_special',p.get('kind')=='special'),'promotion_evidence':p.get('promotion_evidence'),'inventory_observation':observation_class(p),
         'location':{'country':country,'city_code':code if code and '-' in code else None,
                     'datacenter':p.get('datacenter') or None,'original':p.get('region_raw') or p.get('region') or None},
         'resources':{'vcpu':sp.get('cpu'),'memory':quantity('ram_mb',(cd.RAM,cd.RAM_FIRST),'specs','legacy_mib'),

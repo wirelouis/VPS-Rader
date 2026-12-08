@@ -27,6 +27,19 @@ class SubscriptionWebTests(unittest.TestCase):
         status,data=self.post('/api/session',{'code':code});self.assertEqual(status,200)
         return code,data['token']
     def action(self,token,action,**obj):return self.post('/api/subscriptions',dict(action=action,**obj),token)
+    def test_short_code_normalization_and_rate_limit(self):
+        with app.db(write=True) as c:code=subscriptions.create_pair(c,1)
+        self.assertRegex(code,r'^[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{4}(-[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{4}){2}$')
+        normalized=code.lower().replace('-',' ')
+        self.assertEqual(self.post('/api/session',{'code':normalized})[0],200)
+        with app.db(write=True) as c:
+            now=int(time.time())
+            for _ in range(subscriptions.PAIR_FAILURE_LIMIT):subscriptions.record_pair_failure(c,'test-peer',now)
+            self.assertFalse(subscriptions.pair_permitted(c,'test-peer',now))
+            self.assertTrue(subscriptions.pair_permitted(c,'test-peer',now+60))
+            old='x'*43
+            c.execute('INSERT INTO web_pairs VALUES(?,?,?)',(subscriptions.digest(old),2,now+300))
+            self.assertIsNotNone(subscriptions.exchange(c,old,now=now))
     def test_one_time_pair_and_revoke(self):
         code,token=self.pair(1)
         self.assertEqual(self.post('/api/session',{'code':code})[0],401)

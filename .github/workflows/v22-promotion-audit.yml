@@ -1,0 +1,70 @@
+name: V2.2 promotion catalogue evidence
+on:
+  # A label is a one-shot explicit pre-release request, not a persistent
+  # condition on every synchronize event. Manual dispatch also works on main.
+  pull_request:
+    types: [labeled]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: full-promotion-audit-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  evidence:
+    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'full-live-audit'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Frozen catalogue and seed integrity
+        run: |
+          python tools/promotion-regression.py
+          python tools/audit-promotions.py --mode seed --report verification/promotion-seed.json
+      - name: Full live catalogue acceptance (explicit request only)
+        env:
+          TG_BOT_TOKEN: ''
+        run: |
+          export AUDIT_SOURCE_SHA="$(git rev-parse HEAD)"
+          python tools/audit-promotions.py --mode unified --report verification/promotion-unified.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: promotion-unified
+          path: verification/promotion-unified.json
+          if-no-files-found: warn
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: promotion-fixed-regression
+          path: verification/promotion-regression.json
+          if-no-files-found: warn
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: promotion-seed
+          path: verification/promotion-seed.json
+          if-no-files-found: warn
+      - name: Summarize timings and coverage
+        if: always()
+        run: |
+          python - <<'PY'
+          import json,os,pathlib
+          p=pathlib.Path('verification/promotion-unified.json')
+          if not p.exists():raise SystemExit('No full audit report was generated')
+          x=json.loads(p.read_text())
+          with open(os.environ['GITHUB_STEP_SUMMARY'],'a') as out:
+              out.write('## Full promotion acceptance\n\n')
+              out.write(f"Commit: `{x.get('source_sha')}` · elapsed: {x.get('elapsed_s')} s\n\n")
+              out.write('| Phase | Seconds |\n|---|---:|\n')
+              for k,v in x.get('phase_timings',{}).items():out.write(f'| {k} | {v} |\n')
+              out.write('\nCoverage: `'+json.dumps(x['promotion_counts'],ensure_ascii=False)+'`\n\n')
+              out.write('Merchant request attempts: '+str(sum(x['direct_request_attempts'].values()))+'\n\n')
+              out.write('Skipped probes: `'+json.dumps(x.get('probe_plan',{}).get('counts',{}),ensure_ascii=False)+'`\n')
+          PY

@@ -1,6 +1,10 @@
 """Conservative catalogue metadata normalization; never infer live stock."""
 import re
+import json
+import hashlib
+import unicodedata
 import urllib.parse
+from pathlib import Path
 
 REGIONS={
     'US-LAX':('LAX','Los Angeles','洛杉矶','洛杉磯'),
@@ -23,7 +27,24 @@ ALIAS={v.casefold():k for k,values in REGIONS.items() for v in (k,*values)}
 # Match only named line technologies, not marketing words like Premium or Optimized.
 NETWORK=re.compile(r'CN2\s*[- ]?\s*GIA(?:[- ]?E)?|CN2\s*[- ]?\s*GT|\bCN2\b|\bCMIN2\b|\bCUII\b|\bAS?9929\b|\b9929\b|\bAS?4837\b|\b4837\b|\bAS?4809\b|\bCTGNET\b|\bAS?10099\b|\bIPLC\b|\bIEPL\b|\bBGP\b|\bNetlab\b|三网优化|三網優化|移动直连|聯通直連|联通直连|电信直连',re.I)
 CATEGORY_ID=re.compile(r'^(?:[pc]\d+|gd#\d+|stock|catalog)$',re.I)
-SPECIAL=re.compile(r'black[-_ ]?friday|cyber[-_ ]?monday|special[-_ ](?:promos?|vps[-_ ]plans|offers?)|limited[-_ ](?:edition|offer)|特价|特價|限量|限时优惠|限時優惠',re.I)
+# Strong title evidence only. Marketing labels, ordinary low-cost plans and
+# coupon/renewal discounts alone are not distinct limited promotion SKUs.
+SPECIAL_NAME=re.compile(r'\b(?:black[-_ ]?friday|cyber[-_ ]?monday|anniversary[-_ ](?:special|sale|deal|edition|offer)|birthday[-_ ](?:special|sale|deal|edition)|flash[-_ ](?:sale|deals?)|limited[-_ ](?:edition|offer)|special[-_ ](?:promos?|vps[-_ ]plans|offers?))\b|特价|特價|限量(?:特惠|优惠|優惠|发售|發售|款|版|套餐)|限时优惠|限時優惠|周年庆(?:特惠|限定|专属)|週年慶(?:特惠|限定|專屬)|黑五(?:特惠|限定|专属|專屬|套餐|活动|活動)|(?:年|季|月)付特惠套餐',re.I)
+SPECIAL_GROUP=re.compile(r'^(?:(?:20\d{2}[-_ ]?)?(?:black[-_ ]?friday|cyber[-_ ]?monday)(?:[-_ ](?:20\d{2}|specials?|deals?|sale|offers?|vps))*|(?:\d{1,2}(?:st|nd|rd|th)[-_ ])?(?:birthday|anniversary)[-_ ](?:sale|specials?|deals?|offers?|flash[-_ ]sale)(?:[-_ ]20\d{2})?|limited[-_ ]edition(?:[-_ ]vps)?|flash[-_ ]deals?|flash[-_ ]sale|special[-_ ]offers?|special[-_ ]promos?|(?:黑五|周年庆|週年慶|限量)(?:特惠|限定|套餐|活动|活動|专属|專屬))$',re.I)
+COUPON_ONLY=re.compile(r'\bcoupon\b|\bpromo[-_ ]code\b|\bdiscount[-_ ]code\b|优惠码|優惠碼|折扣码|折扣碼|续费折扣|續費折扣',re.I)
+_RULE_FILE=Path(__file__).resolve().parent/'data'/'promotion-rules.json'
+_RULE_DATA=json.loads(_RULE_FILE.read_text())
+_REVOKED_RULE_IDS=frozenset(_RULE_DATA.get('revoked_rule_ids',()))
+_PROMOTION_RULES=tuple(r for r in _RULE_DATA['rules'] if r['id'] not in _REVOKED_RULE_IDS)
+def _revision(value):
+    return hashlib.sha256(json.dumps(value,sort_keys=True,ensure_ascii=False,separators=(',',':')).encode()).hexdigest()[:16]
+_RULE_REVISIONS={r['id']:_revision(r) for r in _PROMOTION_RULES}
+_RULE_DECISIONS={r['id']:bool(r['decision']) for r in _PROMOTION_RULES}
+_GENERIC_REVISION=_revision([SPECIAL_NAME.pattern,SPECIAL_GROUP.pattern,COUPON_ONLY.pattern,sorted(_REVOKED_RULE_IDS)])
+PROMOTION_RULESET_REVISION=_revision([_RULE_DATA,_GENERIC_REVISION])
+_LEAD_NAME=re.compile(r'(?<![A-Za-z0-9])(?:BF[-_ ]?(?:20)?\d{2}|founder|festival|scrap|flash|anniversary|birthday|special|promo|(?:9999|2222|1313|1212|1111|6666|8888|1010))(?![A-Za-z0-9])|特[价價惠殊]|限[量时時]|周年|週年|创始|創始|黑五|集邮|集郵|活动款|活動款',re.I)
+_COMPILED_RULES=tuple((r,{k:re.compile(v,re.I) for k,v in r.items() if k.endswith('_regex')}) for r in _PROMOTION_RULES)
+
 
 def region_value(value):
     s=str(value or '').strip()
@@ -45,9 +66,9 @@ def region_hint(name):
 def group_from_url(url):
     try:
         p=urllib.parse.urlsplit(str(url or ''))
-        q=dict(urllib.parse.parse_qsl(p.query))
-        route=q.get('rp') or p.path
-        m=re.search(r'/store/([a-z0-9_-]+)(?:/|$)',route,re.I)
+        q=dict(urllib.parse.parse_qsl(p.query,keep_blank_values=True))
+        route=q.get('rp') or next((k for k in q if k.startswith('/cart/')),p.path)
+        m=re.search(r'/(?:store|cart|order/main/packages)/([a-z0-9_-]+)(?:/|$)',route,re.I)
         return m.group(1) if m else ''
     except ValueError:return ''
 
@@ -69,6 +90,120 @@ def non_vps(p):
         str(p.get('pid') or '')=='1444' and str(p.get('name') or '').casefold().startswith('free software')
         or str(p.get('name') or '').casefold().startswith('free software. powerful software'))
     
+def is_special(p):
+    flag=p.get('is_special')
+    return flag if type(flag) is bool else p.get('kind')=='special'
+
+
+def kind_matches(values,p):
+    """Public legacy rule values remain compatible; historical is independent."""
+    special=is_special(p)
+    return ('special' in values and special or
+            'historical' in values and p.get('kind')=='historical' or
+            not special and p.get('kind') in values and p.get('kind')!='special')
+
+
+def promotion_groups(p):
+    # Category may be an opaque upstream ID. Only complete group matches count.
+    values=(p.get('category'),group_from_url(p.get('url')),group_from_url(p.get('source')))
+    return tuple(dict.fromkeys(unicodedata.normalize('NFKC',str(v)).strip() for v in values if v))
+
+
+def promotion_evidence(rule, basis, value, url, decision=True):
+    return {'rule':rule,'basis':basis,'value':str(value)[:240],'url':str(url or '')[:1200],'decision':bool(decision),'rule_revision':_RULE_REVISIONS.get(rule,_GENERIC_REVISION)}
+
+
+def reviewed_promotion(p):
+    if not p or not p.get('id') or not p.get('merchant'):return None
+    name=unicodedata.normalize('NFKC',str(p.get('name') or '')).strip()
+    groups=promotion_groups(p)
+    try:path=urllib.parse.urlsplit(str(p.get('url') or '')).path
+    except ValueError:path=''
+    fields={'name_regex':(name,), 'category_regex':groups,'url_path_regex':(path,),
+            'id_regex':(str(p['id']),),'pid_regex':(str(p.get('pid') or ''),)}
+    positive=None
+    for r,patterns in _COMPILED_RULES:
+        if p['merchant']!=r['merchant'] or not patterns:continue
+        if all(any(pattern.search(x) for x in fields.get(k,())) for k,pattern in patterns.items()):
+            value=' / '.join(next(x for x in fields[k] if pattern.search(x)) for k,pattern in patterns.items())
+            evidence=promotion_evidence(r['id'],'reviewed_rule',value,r['source'],r['decision'])
+            if not r['decision']:return evidence
+            if positive is None:positive=evidence
+    return positive
+
+
+def reviewed_archive_id(p):
+    """Exact reviewed PID/group/name alias; independent of inventory freshness."""
+    evidence=reviewed_promotion(p)
+    if not evidence or not evidence['decision'] or not p.get('pid'):return None
+    return next((r.get('archive_id') for r in _PROMOTION_RULES if r['id']==evidence['rule']),None)
+
+
+def saved_promotion(row):
+    """Preserve unchanged evidence through omissions; retire obsolete rules."""
+    saved=row.get('promotion_evidence')
+    if not isinstance(saved,dict) or type(saved.get('decision')) is not bool or saved['decision']!=row.get('is_special'):return None
+    rule=saved.get('rule')
+    if rule in _REVOKED_RULE_IDS:return None
+    if saved.get('basis')=='reviewed_rule':
+        rev=_RULE_REVISIONS.get(rule)
+        if not rev or _RULE_DECISIONS[rule]!=saved['decision']:return None
+    else:
+        if rule not in ('legacy-reviewed-special','explicit-promotion-group','explicit-promotion-title'):return None
+        rev=_GENERIC_REVISION
+    if saved.get('rule_revision') not in (None,rev):return None
+    return dict(saved,rule_revision=rev)
+
+
+def promotion_lead(p):
+    """Local-only discovery hint, never an inventory or classification decision."""
+    if is_special(p) or non_vps(p) or not p.get('id') or not p.get('merchant'):return None
+    if reviewed_promotion(p) is not None:return None
+    title=unicodedata.normalize('NFKC',str(p.get('name') or '')).strip()
+    if COUPON_ONLY.search(title):return None
+    match=_LEAD_NAME.search(title+' '+str(p.get('category') or ''))
+    if not match:return None
+    return {'id':p['id'],'merchant':p['merchant'],'name':title[:240],'category':str(p.get('category') or '')[:160],'signal':match.group(0),'ruleset_revision':PROMOTION_RULESET_REVISION}
+
+
+def classify_promotion(p, incoming=None):
+    """Metadata-only classification. No stock state, observation or identity is changed.
+
+    Positive evidence persists through source omissions; reviewed negative rules
+    may correct legacy classification. An incoming exact identity can contribute
+    missing category/name evidence even when curated display metadata is retained.
+    """
+    rows=[r for r in (p,incoming) if isinstance(r,dict)]
+    reviewed=[r for row in rows if (r:=reviewed_promotion(row))]
+    decision=next((r for r in reviewed if not r['decision']),None)
+    if decision is None:
+        decision=next((r for r in reviewed if r['decision']),None)
+    if decision is None:
+        for row in rows:
+            saved=saved_promotion(row)
+            if saved is not None:
+                decision=saved;break
+    if decision is None:
+        for row in rows:
+            if row.get('kind')=='special' and row.get('is_special') is not False and 'legacy-reviewed-special' not in _REVOKED_RULE_IDS and not isinstance(row.get('promotion_evidence'),dict):
+                decision=promotion_evidence('legacy-reviewed-special','existing_catalogue',row.get('name'),row.get('source') or row.get('url'));break
+    if decision is None:
+        for row in rows:
+            if not row.get('id') or not row.get('merchant') or non_vps(row):continue
+            name=unicodedata.normalize('NFKC',str(row.get('name') or '')).strip()
+            if not name or COUPON_ONLY.search(name):continue
+            group=next((g for g in promotion_groups(row) if SPECIAL_GROUP.fullmatch(g)),None)
+            if group and 'explicit-promotion-group' not in _REVOKED_RULE_IDS:
+                decision=promotion_evidence('explicit-promotion-group','product_group',group,row.get('url') or row.get('source'));break
+            if 'explicit-promotion-title' not in _REVOKED_RULE_IDS and SPECIAL_NAME.search(name):
+                decision=promotion_evidence('explicit-promotion-title','product_title',name,row.get('url') or row.get('source'));break
+    p=dict(p)
+    p['is_special']=bool(decision and decision['decision'])
+    if decision:p['promotion_evidence']=decision
+    else:p.pop('promotion_evidence',None)
+    return p
+
+
 def normalize(p):
     p=dict(p)
     raw=str(p.get('region_raw') or p.get('region') or '').strip()
@@ -85,9 +220,7 @@ def normalize(p):
         # Only the explicitly named technology is extracted. No guessing from the merchant.
         found=list(dict.fromkeys(m.group(0).upper() for m in NETWORK.finditer(str(p.get('name') or ''))))
         if found:p['route']=' / '.join(found)
-    if p.get('kind','unclassified')=='unclassified' and SPECIAL.search(str(p.get('name') or '')+' '+group):
-        p['kind']='special'
-    return p
+    return classify_promotion(p)
 
 def region_matches(term,p):
     needle=region_value(term).casefold()

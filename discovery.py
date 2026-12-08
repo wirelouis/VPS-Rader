@@ -106,6 +106,19 @@ def category_url(url, label, hosts):
 def product_link(url, m, hosts):
     if not allowed_url(url,hosts):return None
     p=urllib.parse.urlsplit(url);q=dict(urllib.parse.parse_qsl(p.query));pid=q.get('pid','')
+    if m=='vmrack':
+        from vmrack_nuxt import offer_identity
+        key=offer_identity(url)
+        if key:
+            query=urllib.parse.urlencode({'id':key}) if '/vps-activation-deals' in p.path else ''
+            u=urllib.parse.urlunsplit(('https',p.netloc,p.path,query,''))
+            return m+':'+key,key,u
+    if m=='flawlessnode' and p.hostname=='panel.flawlessnode.com':
+        match=re.fullmatch(r'/products/([A-Za-z0-9_-]+)/([A-Za-z0-9_-]+)(?:/checkout)?/?',p.path)
+        if match:
+            group,slug=match.groups()
+            u='https://panel.flawlessnode.com/products/'+group+'/'+slug
+            return m+':official:'+group.lower()+':'+slug.lower(),'',u
     # WHMCS only. Never infer a product identity from a category, cart index, or order button.
     if pid.isdigit() and (p.path.endswith('/cart.php') and q.get('a')=='add' or p.path.endswith('/aff.php')):
         u=urllib.parse.urlunsplit(('https',p.netloc,p.path.rsplit('/',1)[0]+'/cart.php',urllib.parse.urlencode({'a':'add','pid':pid}),''))
@@ -118,7 +131,7 @@ def product_link(url, m, hosts):
         if EXCLUDE_GROUP.search(path):return None
         u=urllib.parse.urlunsplit(('https',p.netloc,p.path,urllib.parse.urlencode({'rp':path}),'') ) if q.get('rp') else urllib.parse.urlunsplit(('https',p.netloc,path,'',''))
         known=REGISTRY[m].get('product_aliases',{}).get(path)
-        if known and ((m=='spartanhost' and p.hostname=='billing.spartanhost.net') or (m=='greencloud' and p.hostname in ('greencloudvps.com','www.greencloudvps.com','billing.greencloudvps.com'))):return m+':'+known,known,u
+        if known and ((m=='hostdare' and p.hostname=='bill.hostdare.com') or (m=='spartanhost' and p.hostname=='billing.spartanhost.net') or (m=='greencloud' and p.hostname in ('greencloudvps.com','www.greencloudvps.com','billing.greencloudvps.com'))):return m+':'+known,known,u
         return m+':official:'+digest(path),'',u
     if m=='nosla' and p.hostname=='ccp.nosla.cloud' and re.fullmatch(r'/order/main/packages/[A-Za-z0-9_-]+/?',p.path) and q.get('group_id','').isdigit() and q.get('package_id','').isdigit():
         pid=q['package_id'];u=urllib.parse.urlunsplit(('https',p.netloc,p.path,urllib.parse.urlencode({'group_id':q['group_id'],'package_id':pid}),''))
@@ -273,7 +286,7 @@ def parse_catalog(html,base,merchant,hosts,allow_stock=True):
                 amount=re.search(r'(?<![\d.])(\d+(?:\.\d{1,2})?)\s*元',card.text())
                 cycle=re.search(r'每月|每季|每半年|每年|月付|季付|半年付|年付',card.text())
                 if amount and cycle:price='CNY '+amount.group(1)+' '+cycle.group(0)
-        item={'id':key,'merchant':merchant,'pid':pid,'name':name,'region':'','price':price,'specs':specs,'traffic':'','url':url,'source':base,'kind':'unclassified','note':'Official public catalogue; no cross-location availability inferred.'}
+        item={'id':key,'merchant':merchant,'pid':pid,'name':name,'region':'','price':price,'specs':specs,'traffic':'','url':url,'source':base,'category':catalog_quality.group_from_url(base) or catalog_quality.group_from_url(url),'kind':'unclassified','note':'Official public catalogue; no cross-location availability inferred.'}
         if merchant=='digitalvirt' and card:
             from catalog_display import explicit_spec_fields
             item['spec_structured']=explicit_spec_fields([x.split(': ',1) for x in spec if ': ' in x])
@@ -414,7 +427,7 @@ def nosla_rows(html,base,hosts):
         traffic=' / '.join(k+': '+v for k,v in fields if k in ('流量','带宽','頻寬'))
         url=urllib.parse.urlunsplit(('https',u.netloc,u.path,urllib.parse.urlencode({'group_id':q['group_id'],**({'package_id':pkg} if pkg else {})}),''))
         # Billing option prices are not a single canonical price when several cycles exist.
-        item=dict(id=key,merchant='nosla',pid='',name=name,region=vals.get('位置') or vals.get('地区') or vals.get('地區') or '',price='',specs=specs,traffic=traffic,spec_structured=typed,kind='unclassified',source=base,url=url,note='Official Blesta package group; explicit package-level stock signal only.')
+        item=dict(id=key,merchant='nosla',pid='',name=name,region=vals.get('位置') or vals.get('地区') or vals.get('地區') or '',price='',specs=specs,traffic=traffic,spec_structured=typed,kind='unclassified',source=base,url=url,category=catalog_quality.group_from_url(base),note='Official Blesta package group; explicit package-level stock signal only.')
         rows[key]=(item,st)
     return [v for k,v in rows.items() if k not in conflicts],sorted(groups)
 
@@ -509,11 +522,36 @@ def bwh_catalog_metadata(raw):
     # combine region-specific or term-specific inventory into a global claim.
     return {key:rows[0] for key,rows in groups.items() if all(x==rows[0] for x in rows)}
 
+def promotion_catalog(html,base,merchant,hosts):
+    """An official old campaign can establish identity, never stock or today's price."""
+    rows,_=parse_catalog(html,base,merchant,hosts,allow_stock=False)
+    result={}
+    for item,_ in rows:
+        # CloudCone puts the exact historical SKU in the checkout token; generic
+        # card headings are sometimes feature labels, not product names.
+        if merchant=='cloudcone':
+            token=urllib.parse.parse_qs(urllib.parse.urlsplit(item['url']).query).get('token',[''])[0]
+            if re.fullmatch(r'(?:bf-\d{2,4}-(?:ssd-vps|stor-vps|sc2)|frankenstein-\d{2}-ssd-vps|bday\d{2}-vps|ccturns\d+-stor-vps)-\d+',token,re.I):
+                item['name']=token.upper()
+        item=catalog_quality.classify_promotion(item)
+        if not catalog_quality.is_special(item) or not product_link(item.get('url',''),merchant,hosts):continue
+        price=item.pop('price','')
+        item.pop('specs',None);item.pop('spec_structured',None);item.pop('traffic',None)
+        item['promotion_offer']={'published_price':price,'conditions':'历史活动页面报价及赠送配置不代表当前可购条件。'}
+        result[item['id']]=(item,'unknown')
+    return list(result.values())
+
+
 class OfficialStore(Adapter):
     """One independent worker per merchant. Catalogue and live coverage reported separately."""
     def __init__(self,e,merchant):
         super().__init__(e,'official',env_int('DISCOVERY_INTERVAL'));self.merchant=merchant;self.entry=REGISTRY[merchant];self.hosts=hosts_for(merchant);self.gap=env_int('DISCOVERY_GAP');self.limit=max(env_int('DISCOVERY_MAX_PAGES'),24 if merchant in ('lisahost','racknerd','rfchost','lightlayer','nosla') else 12);self.health_name='official.'+merchant
         self.category_queue=deque();self.category_seen=set();self.last_valid=0
+        self.promotion_pages=tuple(self.entry.get('promotion_pages',()))
+        self.promotion_only=merchant in AGGREGATE_STOCK_ONLY and merchant not in AGGREGATE_METADATA_ONLY
+        self.promotion_due=0
+        if self.promotion_only and self.promotion_pages:self.interval=max(self.interval,3600)
+        self.limit=max(self.limit,len(self.entry['pages'])+len(self.promotion_pages))
         if merchant in AGGREGATE_METADATA_ONLY:self.interval=max(self.interval,3600);self.limit=max(self.limit,len(self.entry['pages']))
     def loop(self):
         delay=self.interval
@@ -526,7 +564,7 @@ class OfficialStore(Adapter):
                 self.e.health(self.health_name,'error',fetch_error_detail(ex));delay=max(self.interval,min(delay*2,3600),getattr(ex,'retry',0))
                 self.finish_cycle('error',delay,self.health_name)
     def snapshot(self):
-        if self.merchant in AGGREGATE_STOCK_ONLY and self.merchant not in AGGREGATE_METADATA_ONLY:
+        if self.promotion_only and not self.promotion_pages:
             self.last_valid=0
             return '库存由 StockPing / KunAI 提供，不重复直连'
         if self.merchant=='bwh':
@@ -539,7 +577,11 @@ class OfficialStore(Adapter):
                 changed=apply_official_metadata(c,'bwh',rows,url,int(time.time()))
             self.last_valid=0
             return f'{len(rows)} 个官方目录 PID；{changed} 个配置补全；限量库存仍由精确商品页监控'
-        seeds=list(self.entry['pages']);pages=deque(seeds)
+        seeds=[] if self.promotion_only else list(self.entry['pages'])
+        # Archived campaign pages are low-frequency metadata only; an order button or old price is never a current observation.
+        campaigns=set(self.promotion_pages) if self.promotion_only or time.monotonic()>=self.promotion_due else set()
+        if campaigns:self.promotion_due=time.monotonic()+3600
+        seeds.extend(p for p in self.promotion_pages if p in campaigns and p not in seeds);pages=deque(seeds)
         # Rotate discovered categories over sweeps instead of scanning hundreds of URLs at once.
         for _ in range(min(len(self.category_queue),max(0,self.limit-len(seeds)))):
             p=self.category_queue.popleft();pages.append(p);self.category_queue.append(p)
@@ -562,7 +604,9 @@ class OfficialStore(Adapter):
                     with self.e.core.db(write=True) as c:
                         apply_official_metadata(c,self.merchant,metadata,final,int(time.time()))
                     total+=len(metadata);success+=1;continue
-                if self.entry['adapter']=='table':rows=matrix_rows(html,final);groups=[]
+                if url in campaigns:
+                    rows=promotion_catalog(html,final,self.merchant,self.hosts);groups=[]
+                elif self.entry['adapter']=='table':rows=matrix_rows(html,final);groups=[]
                 elif self.merchant=='evoxt':rows=evoxt_rows(html,final);groups=[]
                 elif self.merchant=='nosla':rows,groups=nosla_rows(html,final,self.hosts)
                 else:rows,groups=parse_catalog(html,final,self.merchant,self.hosts,allow_stock=self.entry['adapter'] in ('whmcs','links'))
@@ -574,6 +618,9 @@ class OfficialStore(Adapter):
                 with self.e.core.db(write=True) as c:
                     for item,state in rows:
                         total+=1
+                        if url in campaigns:
+                            self.e.ingest(c,'catalog',item,item['id'],'unknown',None,now,notify=False,record_quote=False)
+                            continue
                         # A stale or absent stock signal only updates the catalogue. It never alerts.
                         if state=='unknown' or ts is None:
                             self.e.ingest(c,'catalog',item,item['id'],'unknown',None,now,notify=False,record_quote=True)
@@ -747,13 +794,15 @@ class ProductDetails(Adapter):
                 # monopolizing the queue; explicit HTTP cooldown still wins.
                 delay=max(min(30,self.interval),getattr(ex,'retry',0))
                 self.finish_cycle('error',delay,self.health_name)
-    def snapshot(self):
+    def snapshot(self,special_only=False,candidate_filter=None):
         if self.merchant in AGGREGATE_STOCK_ONLY:
             self.last_valid=0
             return '库存由 StockPing / KunAI 提供，不重复直连'
         by_link=defaultdict(list)
         for r in self.e.products(merchant=self.merchant):
             if r['merchant']!=self.merchant or not r.get('url') or r.get('kind')=='historical':continue
+            if special_only and (not catalog_quality.is_special(r) or r['id'] in self.last_attempt):continue
+            if candidate_filter is not None and not candidate_filter(r):continue
             link=product_link(r['url'],self.merchant,self.hosts)
             if not link:continue
             pid=str(r.get('pid') or '')
