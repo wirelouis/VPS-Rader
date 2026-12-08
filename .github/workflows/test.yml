@@ -58,6 +58,8 @@ jobs:
           python -m playwright install --with-deps chromium
           python tools/browser-smoke.py --url http://127.0.0.1:8080 --screenshots verification/browser
           python tools/browser-subscriptions.py --screenshots verification/browser
+      - name: HTTPS reverse-proxy stale asset cache regression
+        run: python tools/browser-proxy-cache.py --url http://127.0.0.1:8080
       - uses: actions/upload-artifact@v4
         if: always()
         with:
