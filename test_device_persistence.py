@@ -73,6 +73,12 @@ class DevicePersistence(unittest.TestCase):
             self.assertIsNone(sub.session_info(c,b))
             self.assertNotEqual(sub.session_info(c,token)['browser_key'],self.browser)
 
+    def test_passive_binding_does_not_reassign_identified_device(self):
+        token=self.pair()
+        other_browser=secrets.token_hex(32)
+        self.assertEqual(self.post('/api/subscriptions',{'action':'session'},token,other_browser)[1]['state'],'connected')
+        with app.db() as c:self.assertEqual(sub.session_info(c,token)['browser_key'],sub.browser_key(self.browser))
+
     def test_distinct_browsers_and_accounts_not_merged(self):
         a=self.pair()
         b=self.pair(browser=secrets.token_hex(32))
@@ -92,7 +98,9 @@ class DevicePersistence(unittest.TestCase):
         token=self.pair(browser='')
         before=self.session(token)[1]
         with app.db(write=True) as c:
-            c.execute("UPDATE web_session_meta SET browser_key=''")
+            c.execute('DROP INDEX web_session_browser')
+            c.execute('ALTER TABLE web_session_meta DROP COLUMN browser_key')
+            c.execute('ALTER TABLE bot_link_options DROP COLUMN browser_key')
             c.execute('PRAGMA user_version=5')
         old_engine=app.ENGINE;old_engine.stop.set();app.init()
         with app.db(write=True) as c:sub.verified_bot(c,123)

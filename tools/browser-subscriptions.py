@@ -68,7 +68,32 @@ def main():
                     page.goto(base+'/subscriptions');expect(page.locator('#item-list')).to_contain_text('MALIBU')
                     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth+1');assert not errors,errors
                     if a.screenshots:page.screenshot(path=str(a.screenshots/f'public-subscriptions-{width}.png'),full_page=True)
-                    context.close();print(f'PASS: public linking browser {width}x{height}, reload, cookie and follow',flush=True)
+                    # The browser installation identifier survives cookie-only loss.
+                    # Telegram authorization remains mandatory; the exact old device
+                    # must be reused and its old session revoked.
+                    old_device=page.evaluate('RadarAuth.state.device')
+                    old_token=next(c['value'] for c in context.cookies() if c['name']=='radar_session')
+                    installation=page.evaluate("localStorage.getItem('radar.browser.v1')")
+                    assert old_device and len(installation)==64
+                    context.clear_cookies();page.reload()
+                    expect(page.locator('#pair')).to_be_visible(timeout=15000)
+                    assert page.evaluate("localStorage.getItem('radar.browser.v1')")==installation
+                    with app.db(write=True) as c:code=subscriptions.create_pair(c,width+10000)
+                    page.locator('#pair-code').fill(code);page.locator('#pair-form button').click()
+                    expect(page.locator('#item-list')).to_contain_text('MALIBU',timeout=15000)
+                    assert page.evaluate('RadarAuth.state.device')==old_device
+                    with app.db() as c:
+                        assert len(subscriptions.devices(c,width+10000))==1
+                        assert subscriptions.session_info(c,old_token) is None
+                    tab=context.new_page();tab.goto(base+'/subscriptions')
+                    expect(tab.locator('#manage')).to_be_visible()
+                    assert tab.evaluate('RadarAuth.state.device')==old_device
+                    # Account state is synchronized across two live tabs.
+                    page.bring_to_front()
+                    page.locator('#logout').click()
+                    expect(page.locator('#pair')).to_be_visible()
+                    expect(tab.locator('#pair')).to_be_visible(timeout=15000)
+                    context.close();print(f'PASS: public linking browser {width}x{height}, reload, cookie, exact browser reuse and cross-tab logout',flush=True)
                 browser.close()
         finally:server.shutdown();server.server_close()
 if __name__=='__main__':main()

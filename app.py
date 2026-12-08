@@ -788,7 +788,7 @@ class Handler(BaseHTTPRequestHandler):
     return self.respond({'error':'账号或设备已切换，请刷新后重试。'},status=409)
    renewal=None
    active=action=='touch' or action=='session' and obj.get('active') is True or action not in ('list','session','devices')
-   needs_binding=bool(browser and browser!=info.get('browser_key'))
+   needs_binding=bool(browser and not info.get('browser_key'))
    due=bool(active and int(time.time())-(info['used'] or 0)>=subscriptions.TOUCH_INTERVAL)
    if legacy or needs_binding or due:
     with db(write=True) as c:

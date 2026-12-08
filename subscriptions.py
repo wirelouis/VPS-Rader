@@ -108,7 +108,7 @@ def browser_key(value):
 def associate_browser(c,token,key,now=None):
     if not key:return False
     row=session_info(c,token,now)
-    if not row or row.get('browser_key')==key:return False
+    if not row or row.get('browser_key'):return False
     # Passive authenticated validation must never invalidate another session.
     other=c.execute('SELECT 1 FROM web_session_meta m JOIN web_sessions s ON s.hash=m.hash WHERE s.chat=? AND s.hash<>? AND s.expires>? AND m.browser_key=?',
                     (row['chat'],row['hash'],int(time.time()) if now is None else now,key)).fetchone()
