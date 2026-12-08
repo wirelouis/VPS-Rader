@@ -18,7 +18,7 @@ def main():
                 for width,height in [(1440,900),(390,844)]:
                     with app.db() as c:code=subscriptions.create_pair(c,width)
                     context=browser.new_context(viewport={'width':width,'height':height});page=context.new_page();errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
-                    page.goto(base+'/subscriptions?product=dmit%3A186');expect(page.locator('#legacy-pair')).to_be_visible();expect(page.locator('#pair-code')).to_be_enabled();page.locator('#pair-code').fill(code);page.locator('#pair-form button').click();expect(page.locator('#manage')).to_be_visible()
+                    page.goto(base+'/subscriptions?product=dmit%3A186');expect(page.locator('#pair')).to_be_visible();expect(page.locator('#legacy-pair')).to_be_hidden();page.locator('#method-code').click();expect(page.locator('#legacy-pair')).to_be_visible();expect(page.locator('#pair-form button')).to_be_enabled();page.locator('#pair-code').fill(code);page.locator('#pair-form button').click();expect(page.locator('#manage')).to_be_visible()
                     page.locator('#pick-merchant').select_option('dmit');expect(page.locator('#chosen-merchant')).to_contain_text('DMIT');page.locator('[data-field="keyword"]').fill('MALIBU | CORONA');page.locator('#preview').click();expect(page.locator('#preview-result')).to_be_visible();expect(page.locator('#preview-result')).to_contain_text('MALIBU')
                     page.locator('#save-rule').click();expect(page.locator('#rule-list')).to_contain_text('已启用');page.get_by_role('button',name='编辑',exact=True).click();page.locator('[data-field="keyword"]').fill('MALIBU');page.locator('#save-rule').click();expect(page.locator('#rule-list')).not_to_contain_text('CORONA');page.get_by_role('button',name='暂停',exact=True).click();expect(page.locator('#rule-list')).to_contain_text('已暂停');page.get_by_role('button',name='启用',exact=True).click();expect(page.locator('#rule-list')).to_contain_text('已启用')
                     expect(page.locator('#rule-count')).to_have_text('1');expect(page.locator('#enabled-count')).to_have_text('1')
@@ -40,7 +40,15 @@ def main():
                 for width,height in [(1440,900),(390,844)]:
                     context=browser.new_context(viewport={'width':width,'height':height});page=context.new_page();errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
                     page.goto(base+'/subscriptions?product=dmit%3A186&min_cpu=2&merchant=dmit');expect(page.locator('#connect-start')).to_be_enabled()
-                    page.evaluate('window.open=()=>null');page.locator('#connect-start').click();expect(page.locator('#connect-code')).to_be_visible();expect(page.locator('#connect-qr')).to_be_visible()
+                    expect(page.locator('#legacy-pair')).to_be_hidden();expect(page.locator('#telegram-waiting')).to_be_hidden()
+                    page.locator('#connect-start').click();expect(page.locator('#connect-qr')).to_be_visible()
+                    cancelled_key=urllib.parse.parse_qs(urllib.parse.urlsplit(page.locator('#open-bot').get_attribute('href')).query)['start'][0][5:]
+                    page.locator('#method-code').click();expect(page.locator('#legacy-pair')).to_be_visible();expect(page.locator('#telegram-waiting')).to_be_hidden()
+                    with app.db() as c:assert not c.execute('SELECT 1 FROM bot_links WHERE hash=?',(subscriptions.digest(cancelled_key),)).fetchone()
+                    page.locator('#method-telegram').click();expect(page.locator('#connect-start')).to_be_enabled()
+                    page.locator('#remember-device').uncheck();expect(page.locator('#remember-hint')).to_contain_text('24 小时');page.locator('#remember-device').check()
+                    page.locator('#connect-start').click();expect(page.locator('#connect-code')).to_be_visible();expect(page.locator('#connect-qr')).to_be_visible()
+                    expect(page.locator('#remember-device')).to_be_disabled()
                     key=urllib.parse.parse_qs(urllib.parse.urlsplit(page.locator('#open-bot').get_attribute('href')).query)['start'][0][5:]
                     href=page.locator('#open-bot').get_attribute('href');page.reload();expect(page.locator('#connect-qr')).to_be_visible();expect(page.locator('#open-bot')).to_have_attribute('href',href)
                     with patch.object(app,'send'),patch.object(app,'tg'):
@@ -68,7 +76,37 @@ def main():
                     page.goto(base+'/subscriptions');expect(page.locator('#item-list')).to_contain_text('MALIBU')
                     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth+1');assert not errors,errors
                     if a.screenshots:page.screenshot(path=str(a.screenshots/f'public-subscriptions-{width}.png'),full_page=True)
-                    context.close();print(f'PASS: public linking browser {width}x{height}, reload, cookie and follow',flush=True)
+                    # The browser installation identifier survives cookie-only loss.
+                    # Telegram authorization remains mandatory; the exact old device
+                    # must be reused and its old session revoked.
+                    old_device=page.evaluate('RadarAuth.state.device')
+                    old_token=next(c['value'] for c in context.cookies() if c['name']=='radar_session')
+                    installation=page.evaluate("localStorage.getItem('radar.browser.v1')")
+                    assert old_device and len(installation)==64
+                    context.clear_cookies();page.reload()
+                    expect(page.locator('#pair')).to_be_visible(timeout=15000)
+                    assert page.evaluate("localStorage.getItem('radar.browser.v1')")==installation
+                    with app.db(write=True) as c:code=subscriptions.create_pair(c,width+10000)
+                    page.locator('#method-code').click();expect(page.locator('#pair-form button')).to_be_enabled()
+                    page.locator('#pair-code').fill(code);page.locator('#pair-form button').click()
+                    expect(page.locator('#item-list')).to_contain_text('MALIBU',timeout=15000)
+                    assert page.evaluate('RadarAuth.state.device')==old_device
+                    with app.db() as c:
+                        assert len(subscriptions.devices(c,width+10000))==1
+                        assert subscriptions.session_info(c,old_token) is None
+                    tab=context.new_page();tab.goto(base+'/subscriptions')
+                    expect(tab.locator('#manage')).to_be_visible()
+                    assert tab.evaluate('RadarAuth.state.device')==old_device
+                    # Account state is synchronized across two live tabs.
+                    page.bring_to_front()
+                    page.locator('#switch-account').click();expect(page.locator('#pair-title')).to_have_text('切换 Telegram 账号')
+                    expect(page.locator('#login-intro')).to_contain_text('才会退出')
+                    page.locator('#switch-cancel').click();expect(page.locator('#manage')).to_be_visible()
+                    assert page.evaluate('RadarAuth.state.device')==old_device
+                    page.locator('#logout').click()
+                    expect(page.locator('#pair')).to_be_visible()
+                    expect(tab.locator('#pair')).to_be_visible(timeout=15000)
+                    context.close();print(f'PASS: public linking browser {width}x{height}, reload, cookie, exact browser reuse and cross-tab logout',flush=True)
                 browser.close()
         finally:server.shutdown();server.server_close()
 if __name__=='__main__':main()

@@ -281,7 +281,7 @@ def bot_menu(chat):
 def bot_pair(chat):
  with db(write=True) as c:code=subscriptions.create_pair(c,chat)
  buttons=[[{'text':'打开网页','url':public_url()+'/subscriptions'}]] if public_url() else None
- return send(chat,'网页配对码\n\n'+code+'\n\n请将配对码输入 VPS Radar 网页。5 分钟内有效，仅可使用一次。请勿分享给他人。',buttons)
+ return send(chat,'网页配对码\n\n'+code+'\n\n在 VPS Radar 的订阅管理中选择「配对码」，输入上方代码即可连接。5 分钟内有效，仅可使用一次。请勿分享给他人。',buttons)
 
 def discover_bot():
  global BOT
@@ -302,10 +302,10 @@ def bot_menu_action(cid,arg):
  if arg=='web':return bot_pair(cid)
  if arg=='devices':
   with db() as c:rows=subscriptions.devices(c,cid)
-  buttons=[[{'text':'退出 '+r['label'],'callback_data':'device:'+r['id']}] for r in rows]
+  buttons=[[{'text':('退出 '+r['label']+' · '+r['id'][-6:].upper()+' · '+('长期' if r['remember'] else '临时'))[:64],'callback_data':'device:'+r['id']}] for r in rows]
   if rows:buttons.append([{'text':'退出全部网页设备','callback_data':'devices:all'}])
   buttons.append([{'text':'返回','callback_data':'menu:home'}])
-  return send(cid,'已连接 '+str(len(rows))+' 个网页设备。退出设备不会取消订阅。',buttons)
+  return send(cid,'已连接 '+str(len(rows))+' 个浏览器设备。设备尾号用于区分相同浏览器；退出设备不会取消订阅。',buttons)
  if arg=='subs':
   with db() as c:data=subscriptions.list_for(c,cid)
   buttons=[]
@@ -359,7 +359,7 @@ def handle(update):
    return send(cid,'所有网页设备已退出，订阅保留。')
   if op=='link':
    with db(write=True) as c:ok=bot_link.approve(c,tok,cid)
-   return send(cid,'已授权，返回原网页即可完成连接。' if ok else '连接已失效，请返回网页重试。')
+   return send(cid,'已授权。请返回发起连接的网页，页面会自动完成登录。' if ok else '连接已失效，请返回网页重试。')
   if op=='linkreject':
    with db(write=True) as c:ok=bot_link.reject(c,tok)
    return send(cid,'已拒绝此连接请求。' if ok else '连接请求已失效。')
@@ -716,6 +716,7 @@ class Handler(BaseHTTPRequestHandler):
    obj=json.loads(self.rfile.read(length))
    if not isinstance(obj,dict):raise ValueError('请求格式无效。')
    action=obj.get('action')
+   browser=subscriptions.browser_key(self.headers.get('X-Radar-Device'))
    if path in ('/api/connect','/api/session') and not self.secure_pairing():return self.respond({'error':'请使用已配置 HTTPS 的网站地址连接 Telegram。'},status=403)
    if path=='/api/connect':
     if action=='create':
@@ -726,7 +727,7 @@ class Handler(BaseHTTPRequestHandler):
      token,_=self.session_token()
      # Socket peer only; never trust client-supplied forwarding headers.
      peer=hashlib.sha256(self.client_address[0].encode()).hexdigest()
-     with db(write=True) as c:result=bot_link.create(c,peer,remember=remember,label=subscriptions.device_label(self.headers.get('User-Agent')),replace_hash=subscriptions.digest(token) if subscriptions.valid(token) else None)
+     with db(write=True) as c:result=bot_link.create(c,peer,remember=remember,label=subscriptions.device_label(self.headers.get('User-Agent')),replace_hash=subscriptions.digest(token) if subscriptions.valid(token) else None,browser=browser)
      if not result:return self.respond({'error':'连接请求过多，请稍后重试。'},status=429)
      result['url']='https://t.me/'+bot_username()+'?start=link_'+result['request']
      try:
@@ -735,8 +736,8 @@ class Handler(BaseHTTPRequestHandler):
      except ImportError:pass
      return self.respond(result)
     if action=='cancel':
-     with db(write=True) as c:bot_link.cancel(c,obj.get('request'),obj.get('proof'))
-     return self.respond({'ok':True})
+     with db(write=True) as c:state=bot_link.cancel(c,obj.get('request'),obj.get('proof'))
+     return self.respond({'ok':True,'state':state})
     if action=='status':
      # Pending checks use a read transaction; only approved requests acquire
      # the writer gate, so polling users cannot starve inventory.
@@ -763,7 +764,7 @@ class Handler(BaseHTTPRequestHandler):
     with db(write=True) as c:
      if not bot_identity_ready(c):return self.respond({'error':'正在验证机器人身份。'},status=503)
      if not subscriptions.pair_permitted(c,peer,now):return self.respond({'error':'错误尝试过多，请稍后重试。'},status=429)
-     result=subscriptions.exchange(c,obj.get('code'),now=now,remember=remember,label=subscriptions.device_label(self.headers.get('User-Agent')),proof=proof,replace_hash=subscriptions.digest(token) if subscriptions.valid(token) else None,allowed=chat_allowed)
+     result=subscriptions.exchange(c,obj.get('code'),now=now,remember=remember,label=subscriptions.device_label(self.headers.get('User-Agent')),proof=proof,replace_hash=subscriptions.digest(token) if subscriptions.valid(token) else None,allowed=chat_allowed,browser=browser)
      if not result:subscriptions.record_pair_failure(c,peer,now)
     if not result:return self.respond({'error':'配对码无效、已过期或已使用。'},status=401)
     if result['state']=='limit':return self.respond({'error':'已达到设备上限，请在 Telegram 设备管理中退出一个设备。'},status=409)
@@ -779,17 +780,25 @@ class Handler(BaseHTTPRequestHandler):
    if info and not identity_ready and TOKEN:
     return self.respond({'error':'正在核对机器人身份，连接暂时无法验证。'},status=503)
    if chat is None or not chat_allowed(chat):
-    cookie=self.session_cookie(clear=True) if token else None
-    if action in ('session','touch'):return self.respond({'state':'expired' if token else 'disconnected','service':service,'enabled':bool(TOKEN)},cookie=cookie)
-    return self.respond({'error':'请重新绑定 Telegram。'},status=401,cookie=cookie)
+    # A stale request from another tab must not clear a newer login cookie.
+    if action in ('session','touch'):return self.respond({'state':'expired' if token else 'disconnected','service':service,'enabled':bool(TOKEN)})
+    return self.respond({'error':'请重新绑定 Telegram。'},status=401)
+   expected=obj.get('expected_device')
+   if expected is not None and expected!=info['device']:
+    return self.respond({'error':'账号或设备已切换，请刷新后重试。'},status=409)
    renewal=None
-   if legacy or action not in ('list','session','devices'):
-    with db(write=True) as c:renewal=subscriptions.renew(c,token,force_cookie=legacy)
+   active=action=='touch' or action=='session' and obj.get('active') is True or action not in ('list','session','devices')
+   needs_binding=bool(browser and not info.get('browser_key'))
+   due=bool(active and int(time.time())-(info['used'] or 0)>=subscriptions.TOUCH_INTERVAL)
+   if legacy or needs_binding or due:
+    with db(write=True) as c:
+     if needs_binding:subscriptions.associate_browser(c,token,browser)
+     if legacy or due:renewal=subscriptions.renew(c,token,force_cookie=legacy)
    cookie=self.session_cookie(token,renewal['remember'],renewal['expires_in']) if renewal else None
    if action in ('session','touch'):
     with db() as c:
      info=subscriptions.session_info(c,token)
-     if not info:return self.respond({'state':'expired','service':service},cookie=self.session_cookie(clear=True))
+     if not info:return self.respond({'state':'expired','service':service})
      return self.respond({'state':'connected','service':service,'delivery':subscriptions.notification_state(c,chat),'remember':bool(info['remember']),'expires_at':info['expires'],'device':info['device'],'username':bot_username()},cookie=cookie)
    if action=='list':
     with db() as c:return self.respond(subscriptions.list_for(c,chat),cookie=cookie)
@@ -872,7 +881,9 @@ class Handler(BaseHTTPRequestHandler):
    if data is None:return self.send_error(404)
    return self.respond(data,'image/png',cache='public, max-age=86400')
   if path=='/api/telegram':
-   with db() as c:return self.respond({'enabled':bool(TOKEN),'connect':bool(bot_username()) and bot_identity_ready(c) and self.secure_pairing(),'username':bot_username(),'service':bot_service(c),'secure':self.secure_pairing()})
+   with db() as c:
+    ready=bool(TOKEN) and bot_identity_ready(c) and self.secure_pairing()
+    return self.respond({'enabled':bool(TOKEN),'connect':bool(bot_username()) and ready,'pair':ready,'username':bot_username(),'service':bot_service(c),'secure':self.secure_pairing()})
   if path=='/api/product':
    key=urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).get('id',[''])[0]
    if not 0<len(key)<=500:return self.respond({'error':'套餐不存在。'},status=404)

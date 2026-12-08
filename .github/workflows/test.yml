@@ -60,6 +60,8 @@ jobs:
           python tools/browser-subscriptions.py --screenshots verification/browser
       - name: HTTPS reverse-proxy stale asset cache regression
         run: python tools/browser-proxy-cache.py --url http://127.0.0.1:8080
+      - name: Persistent device and session across Docker restart and recreate
+        run: python tools/browser-device-persistence.py --url http://127.0.0.1:8080
       - uses: actions/upload-artifact@v4
         if: always()
         with:

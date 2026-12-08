@@ -38,6 +38,7 @@ class PublicBotTests(unittest.TestCase):
         status,result,h=self.status(c,d);self.assertEqual(status,200);self.assertEqual(result['state'],'connected')
         self.assertNotIn('token',result);self.assertIn('HttpOnly',h['Set-Cookie']);self.assertIn('SameSite=Lax',h['Set-Cookie'])
         self.assertEqual(self.status(c,d)[1]['state'],'connected') # safe retry of same approved request
+        self.assertEqual(self.post(c,'/api/connect',dict(action='cancel',request=d['request'],proof=d['proof']))[1]['state'],'claimed')
         return d
     def test_two_users_and_replay(self):
         a,b=self.client(),self.client()
