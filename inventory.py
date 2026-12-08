@@ -864,6 +864,52 @@ class Engine:
         msg=self.alert_message(c,payload,now,source).replace('🟢 补货提醒','🟡 第三方补货提醒',1)
         return msg+'\n来源：'+LABELS.get(source,source)+'\n本地发现：'+rt.absolute(now)+' UTC+8\n上游观测：'+(rt.absolute(upstream_at)+' UTC+8' if upstream_at else '未提供')+'\n参考库存可能延迟或有误，请以购买页为准。'
 
+    @staticmethod
+    def dormant_promotion(c,payload):
+        """A known historical special that has never had confirmed inventory.
+
+        Do not treat a source outage, an expired observation, or an actual
+        documented withdrawal as a first discovery. DMIT retains its own policy.
+        """
+        if not payload or payload.get('kind')!='historical' or payload.get('merchant')=='dmit' or not catalog_quality.is_special(payload):return False
+        key=payload['id']
+        lifecycle=c.execute('SELECT reason FROM product_lifecycle WHERE product=?',(key,)).fetchone()
+        if lifecycle and lifecycle[0]!='historical_catalogue':return False
+        return not (c.execute('SELECT 1 FROM last_confirmed_stock WHERE product=?',(key,)).fetchone()
+                    or c.execute("SELECT 1 FROM observations WHERE product=? AND status IN ('in','out')",(key,)).fetchone()
+                    or c.execute("SELECT 1 FROM events WHERE product=? AND kind IN ('restock','soldout','reference_restock','monitor_resumed')",(key,)).fetchone())
+
+    def notify_dormant_available(self,c,payload,winner,now,chats=None):
+        """Notify existing exact-product subscribers on first verified availability.
+        This is a discovery of current stock, not a fabricated out-to-in event.
+        No broad rule subscription is expanded on a first observation.
+        """
+        if (not winner or winner['status']!='in' or winner['source']=='catalog'
+                or not fresh(winner['observed'],now,winner['ttl'])
+                or not catalog_quality.is_special(payload)
+                or payload['merchant'] in self.config.get('disabled_merchants',[])):return False
+        key=payload['id']
+        subscribed={r[0] for r in c.execute('SELECT chat FROM subs WHERE product=?',(key,))}
+        if chats is not None:subscribed.intersection_update(chats)
+        if not subscribed:return False
+        # A normal restock in the same ingest/merge, or another alias of this
+        # observation, must not give the same chat a second notification.
+        recent={r[0] for r in c.execute("""SELECT DISTINCT o.chat FROM outbox o JOIN events e ON e.id=o.event
+            WHERE e.product=? AND e.kind IN ('restock','reference_restock','monitor_resumed')
+            AND e.ts>=? AND e.ts<=?""",(key,min(now,winner['observed'])-self.cooldown,now+rt.FUTURE_TOLERANCE_S))}
+        subscribed.difference_update(recent)
+        if not subscribed:return False
+        # Local discovery time is appropriate for this separate event. The
+        # message shows the real stock observation timestamp, never a fake change.
+        eid=c.execute('INSERT INTO events(product,kind,ts,source) VALUES(?,?,?,?)',(key,'monitor_resumed',now,winner['source'])).lastrowid
+        msg=self.resume_message(c,payload,now,winner)
+        for chat in subscribed:
+            c.execute('INSERT OR IGNORE INTO outbox(event,chat,message,url,queued_at_ms) VALUES(?,?,?,?,?)',(eid,chat,msg,payload.get('url',''),int(time.time()*1000)))
+        return True
+
+    def resume_message(self,c,payload,now,winner):
+        return self.alert_message(c,payload,now,winner['source'],winner['observed']).replace('补货提醒','恢复监控 · 当前有货',1).replace('库存变化发现：','库存观测：',1)
+
     def ingest(self, c, source, row, upstream, state, observed, now, ttl=None, notify=True, record_quote=False, snapshot_cutoff=None, check_reason=None, time_basis=None):
         row = catalog_quality.normalize(row)
         if row.get('merchant')=='dmit' and source in ('dmitpid','dmitea','official','detail','whmcs','gap','custom'):return False
@@ -886,9 +932,12 @@ class Engine:
         previous = self.winner(c, key, now)
         previous_confirmed=c.execute('SELECT * FROM last_confirmed_stock WHERE product=?',(key,)).fetchone()
         old = c.execute('SELECT payload FROM products WHERE id=?', (key,)).fetchone()
+        dormant=False
         if old:
             payload = json.loads(old[0])
             original_metadata=json.loads(old[0])
+            if notify and source!='catalog' and state=='in' and fresh(observed,now,ttl):
+                dormant=self.dormant_promotion(c,original_metadata)
             # Preserve curated price/specification/name/source; only fill missing fields.
             if source=='official' and state in ('in','out') and row.get('name'):
                 fallback='PID '+str(payload['pid']) if payload.get('pid') else '商品 '+key.rsplit(':',1)[-1][:8]
@@ -988,6 +1037,8 @@ class Engine:
         self.remember_stock(c,key,winner)
         if payload.get('merchant')=='dmit' and payload.get('kind')=='special' and winner and winner['source']==source and winner['status']=='out':
             c.execute('INSERT INTO dmit_reference_alerts VALUES(?,0,?) ON CONFLICT(product) DO UPDATE SET active=0,changed_at=excluded.changed_at WHERE active=1',(key,now))
+        if dormant and winner and winner['source']==source and winner['status']=='in' and winner['observed']==observed:
+            return self.notify_dormant_available(c,payload,winner,now)
         if not notify or not winner or winner['source']!=source or winner['status'] not in ('in','out') or not (changed or reopened or direct_restock):
             return False
         kind = 'restock' if winner['status'] == 'in' else 'soldout'
@@ -1379,6 +1430,12 @@ class Aggregate(Adapter):
         upstreams=Counter(upstream for _,_,upstream in good)
         count=0;skipped=0;seen=set();incomplete=bool(unrecognized)
         with self.e.core.db(write=True) as c:
+            # Trigger identity reconciliation on a newly verified source SKU,
+            # not a new HTTP worker or an independent archive polling task.
+            known_live={r[0] for r in c.execute("""SELECT s.upstream FROM source_ids s
+                JOIN observations o ON o.product=s.product AND o.source=s.source
+                WHERE s.source=? AND o.status IN ('in','out')""",(self.name,))}
+            new_live=False
             for rawrow,item,upstream in good:
                 m=item['merchant'];info=stats[m];ttl=self.merchant_ttl(m)
                 if ids[item['id']]>1 or upstreams[upstream]>1:
@@ -1410,13 +1467,16 @@ class Aggregate(Adapter):
                     c.execute('ROLLBACK TO aggregate_item');c.execute('RELEASE aggregate_item')
                     info['identity_conflict']+=1;skipped+=1;incomplete=True
                     continue
+                if upstream not in known_live and state in ('in','out') and reason=='ok':
+                    accepted=c.execute("SELECT 1 FROM observations WHERE product=? AND source=? AND status=? AND observed=?",(key,self.name,state,ts)).fetchone()
+                    if accepted:new_live=True
                 seen.add(key)
                 info[reason]+=1
                 if reason=='ok':count+=1
             # A malformed row must not cause unrelated archived identities to be
             # treated as disappeared. Their genuine observations expire normally.
             if not incomplete:self.e.reconcile_snapshot(c,self.name,seen,requested)
-            if count and time.monotonic()-self._last_gap_reconcile>=900:
+            if count and (new_live or time.monotonic()-self._last_gap_reconcile>=900):
                 from gap_review import reconcile_aggregate
                 unique=[(rawrow,item,upstream) for rawrow,item,upstream in good if ids[item['id']]==1 and upstreams[upstream]==1]
                 reconcile_aggregate(self.e,c,self.name,unique,seen,now,allow_name=not incomplete)
@@ -1567,7 +1627,14 @@ class Aggregate(Adapter):
         digest=hashlib.sha256(f'{upstream}|{state}|{ts}'.encode()).hexdigest()
         if c.execute('INSERT OR IGNORE INTO seen_events VALUES(?,?,?)',(self.name,digest,now)).rowcount==0:
             return True
+        known=c.execute("""SELECT 1 FROM source_ids s JOIN observations o ON o.product=s.product AND o.source=s.source
+            WHERE s.source=? AND s.upstream=? AND o.status IN ('in','out')""",(self.name,upstream)).fetchone()
         self.e.ingest(c,self.name,item,upstream,state,ts,now,ttl=ttl,notify=notify,record_quote=event_has_quote,time_basis=self.time_basis(event,True))
+        if notify and not known:
+            accepted=c.execute("""SELECT 1 FROM source_ids s JOIN observations o ON o.product=s.product AND o.source=s.source
+                WHERE s.source=? AND s.upstream=? AND o.status=? AND o.observed=?""",(self.name,upstream,state,ts)).fetchone()
+            # Wait for the next normal complete snapshot to resolve any aliases.
+            if accepted:self._last_gap_reconcile=-1e12
         return True
 
     def safe_event_record(self,c,event,now,notify,sse_id=None,event_name=None):

@@ -480,13 +480,16 @@ def outbox_once():
    payload_row=c.execute('SELECT payload FROM products WHERE id=?',(r['product'],)).fetchone()
    winner=ENGINE.winner(c,r['product'],now)
    reference=r['kind']=='reference_restock'
+   resumed=r['kind']=='monitor_resumed'
    ref=c.execute('SELECT * FROM dmit_reference_stock WHERE product=? AND source=?',(r['product'],r['source'])).fetchone() if reference else None
    ref_ok=bool(ref and ref['status']=='in' and ref['changed_at']==r['ts'] and 0<=now-ref['received_at']<=1800 and (not winner or winner['status']=='in'))
    active=payload_row and chat_allowed(r['chat']) and subscriptions.notification_state(c,r['chat'])!='reauthorize' and r['chat'] in features.eligible_chats(c,json.loads(payload_row['payload']),now,r['source'] if reference else winner['source'] if winner else None)
+   if resumed:
+    active=active and c.execute('SELECT 1 FROM subs WHERE product=? AND chat=?',(r['product'],r['chat'])).fetchone()
    newer=c.execute("SELECT 1 FROM events WHERE product=? AND id>? AND kind='soldout'",(r['product'],r['event'])).fetchone()
    pending=c.execute('SELECT 1 FROM outbox WHERE event=? AND chat=? AND sent=0',(r['event'],r['chat'])).fetchone()
    payload=json.loads(payload_row['payload']) if payload_row else {}
-   message=r['message'] if reference else ENGINE.alert_message(c,payload,now,winner['source'],r['ts']) if payload and winner else ''
+   message=r['message'] if reference else ENGINE.resume_message(c,payload,now,winner) if resumed and payload and winner else ENGINE.alert_message(c,payload,now,winner['source'],r['ts']) if payload and winner else ''
    url=payload.get('url','')
   outcome='cancelled'
   if not rt.fresh(r['ts'],now,ttl):outcome='expired'

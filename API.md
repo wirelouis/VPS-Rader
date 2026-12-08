@@ -33,3 +33,5 @@
 商品、紧凑 dashboard、normalized 数据及 CSV 返回 `is_special`（布尔值）和可选 `promotion_evidence`（rule、basis、value、url、decision）。`kind` 保留原始兼容分类及历史款语义；旧 `kind=special` 订阅改为按 `is_special` 匹配，历史特价仍可匹配 `historical`。`regular/unclassified` 筛选排除已确认特价。商家统计分别报告 special、special_verified、special_reference、special_unobserved。分类迁移不产生库存观测。
 
 `products[].inventory_observation` 为 `verified` / `reference` / `unobserved` / `archive_only`（库存证据类型，不是额外库存状态）。`coverage.promotion_counts`、`coverage.enabled_promotion_counts` 和各商家 `promotion_counts` 使用同一口径。原 `special_unobserved` 包含 `archive_only`；诊断报告提供有限线索与规则版本。订阅规则仍以 `is_special` 为准，不将当前观测类别转换成永久订阅条件。
+
+历史特价首次恢复有效有货时，精确商品订阅可生成独立内部通知事件 `monitor_resumed`；该事件只表示发现当前有效有货，不是 `restock`，不计入库存变化历史或 24 小时补货统计。当前库存仍由原有两态及观测证据规则计算。旧商品身份通过 `product_aliases` 兼容，不需重新订阅。

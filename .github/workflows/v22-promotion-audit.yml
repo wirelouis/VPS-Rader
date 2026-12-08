@@ -11,6 +11,7 @@ on:
       - 'gap_review.py'
       - 'test_promotion_expansion.py'
       - 'test_promotion_final.py'
+      - 'test_dormant_promotions.py'
       - 'radar_contract.py'
       - 'registry.py'
       - 'verification/promotion-baseline.json.gz'
