@@ -2002,10 +2002,11 @@ class WHMCS(Adapter):
             valid=sum(st=='ok' for st,_ in current)
             self.e.health(self.name+'.snapshot','ok' if valid else 'standby' if not merchants else 'error' if current else 'starting',f'{valid}/{len(merchants)} 个商家补测队列正常；独立截止时间调度')
             self.e.stop.wait(15)
-    def snapshot(self,only_merchant=None):
+    def snapshot(self,only_merchant=None,candidate_filter=None):
         rows=self.e.products(merchant=only_merchant); merchants=set(self.e.config.get('whmcs_merchants',['buyvm','spartanhost','hostdare']))-AGGREGATE_STOCK_ONLY
         candidates=[];seen=set()
         for r in rows:
+            if candidate_filter is not None and not candidate_filter(r):continue
             m=r['merchant'];pid=r.get('pid');url=r.get('url')
             if m in self.e.config.get('disabled_merchants',[]) or m not in merchants or m not in HOSTS or not pid or not str(pid).isdigit() or not url:
                 continue

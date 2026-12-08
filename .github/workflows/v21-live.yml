@@ -4,6 +4,7 @@ on:
     branches: [main]
     paths:
       - 'version.py'
+      - '.github/workflows/release-2.1.yml'
       - '.github/workflows/v21-live.yml'
       - 'inventory.py'
       - 'dmit_special.py'
@@ -11,9 +12,11 @@ on:
       - 'data/seed.json'
       - 'data/official-seed.json'
       - 'data/archive-extra.json'
+      - 'data/promotion-catalog.json'
+      - 'data/merchants.json'
       - 'radar_config.py'
-      - 'radar_contract.py'
-      - 'tools/probe-*'
+      - 'tools/probe-dmit-pids.py'
+      - 'tools/probe-vmrack-nuxt.py'
   pull_request:
     paths:
       - 'inventory.py'
@@ -22,19 +25,56 @@ on:
       - 'data/seed.json'
       - 'data/official-seed.json'
       - 'data/archive-extra.json'
+      - 'data/promotion-catalog.json'
+      - 'data/merchants.json'
       - 'radar_config.py'
-      - 'radar_contract.py'
-      - 'tools/probe-*'
+      - 'tools/probe-dmit-pids.py'
+      - 'tools/probe-vmrack-nuxt.py'
+      - 'tools/ci-live-scope.py'
       - '.github/workflows/v21-live.yml'
   workflow_dispatch:
+    inputs:
+      target:
+        description: Live adapter to verify
+        type: choice
+        options: [all, dmit, vmrack]
+        default: all
 permissions:
   contents: read
+concurrency:
+  group: scoped-live-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
+  scope:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    outputs:
+      dmit: ${{ steps.plan.outputs.dmit }}
+      vmrack: ${{ steps.plan.outputs.vmrack }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Select changed inventory adapters
+        id: plan
+        env:
+          MANUAL_TARGET: ${{ inputs.target || '' }}
+        run: python tools/ci-live-scope.py
   dmit:
+    needs: scope
+    if: needs.scope.outputs.dmit == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -50,10 +90,15 @@ jobs:
           path: verification/dmit-pids.json
           if-no-files-found: ignore
   vmrack:
+    needs: scope
+    if: needs.scope.outputs.vmrack == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
