@@ -10,6 +10,7 @@ import features
 import catalog_display
 import catalog_quality
 import brand_assets
+import web_assets
 import subscriptions
 import bot_link
 from http.cookies import SimpleCookie, CookieError
@@ -674,12 +675,15 @@ def accepts_gzip(header):
 class Handler(BaseHTTPRequestHandler):
  def respond(self,data,ctype='application/json; charset=utf-8',status=200,cache='no-store',cookie=None):
   if not isinstance(data,bytes):data=json.dumps(data,ensure_ascii=False,separators=(',',':')).encode()
+  if cache=='no-store':cache=web_assets.NO_CACHE
   compress=len(data)>1024 and (ctype.startswith('application/json') or ctype.startswith('text/')) and accepts_gzip(self.headers.get('Accept-Encoding'))
   if compress:data=gzip.compress(data,compresslevel=3,mtime=0)
   try:
    self.connection.settimeout(30)
    self.send_response(status);self.send_header('X-Content-Type-Options','nosniff');self.send_header('Referrer-Policy','no-referrer');self.send_header('X-Frame-Options','DENY');self.send_header('Content-Security-Policy',"default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'");self.send_header('Content-Type',ctype);self.send_header('Content-Length',str(len(data)));self.send_header('Cache-Control',cache)
    self.send_header('Vary','Accept-Encoding');self.send_header('X-Radar-Server-Time-Ms',str(time.time_ns()//1000000))
+   if cache==web_assets.NO_CACHE:
+    self.send_header('CDN-Cache-Control','no-store');self.send_header('Pragma','no-cache');self.send_header('Expires','0')
    if cookie is not None:self.send_header('Set-Cookie',cookie)
    if compress:self.send_header('Content-Encoding','gzip')
    self.end_headers();self.wfile.write(data)
@@ -858,22 +862,10 @@ class Handler(BaseHTTPRequestHandler):
   except (TimeoutError,OSError):return self.respond({'error':'请求超时，请重试。'},status=408)
  def do_GET(self):
   path=urllib.parse.urlsplit(self.path).path
-  if path=='/assets/ui.css':
-   return self.respond((ROOT/'web'/'ui.css').read_bytes(),'text/css; charset=utf-8')
-  if path=='/assets/workspace.css':
-   return self.respond((ROOT/'web'/'workspace.css').read_bytes(),'text/css; charset=utf-8')
-  if path=='/assets/contract.js':
-   return self.respond(('globalThis.RadarContract='+json.dumps(contract.public_contract(),ensure_ascii=True,separators=(',',':'))+';').encode(),'text/javascript; charset=utf-8')
-  if path=='/assets/auth.js':
-   return self.respond((ROOT/'web'/'auth.js').read_bytes(),'text/javascript; charset=utf-8')
-  if path=='/assets/query.js':
-   return self.respond((ROOT/'web'/'query.js').read_bytes(),'text/javascript; charset=utf-8')
-  if path=='/assets/time.js':
-   return self.respond((ROOT/'web'/'time.js').read_bytes(),'text/javascript; charset=utf-8')
-  if path=='/assets/theme.js':
-   return self.respond((ROOT/'web'/'theme.js').read_bytes(),'text/javascript; charset=utf-8')
-  if path=='/assets/InterVariable.woff2':
-   return self.respond((ROOT/'web'/'InterVariable.woff2').read_bytes(),'font/woff2',cache='public, max-age=86400')
+  if path.startswith('/assets/') and path not in ('/assets/brand','/assets/flag'):
+   asset,versioned=web_assets.bundle(ROOT/'web').resolve(path)
+   if asset is None:return self.respond({'error':'静态资源已变更或不存在，请重新加载页面。'},status=404)
+   return self.respond(asset.body,asset.content_type,cache=web_assets.IMMUTABLE_CACHE if versioned else 'no-store')
   if path in ('/assets/brand','/assets/flag'):
    key=urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).get('id',[''])[0]
    data=brand_assets.icon('brands' if path=='/assets/brand' else 'flags',key)
@@ -896,9 +888,8 @@ class Handler(BaseHTTPRequestHandler):
   if path=='/api/subscription-options':
    return self.respond({'merchants':[{'id':k,'name':v['name']} for k,v in registry.REGISTRY.items()],'regions':[{'id':k,'name':v[1]} for k,v in catalog_display.LOCATIONS.items()]+[{'id':'EU','name':'欧洲'},{'id':'OTHER','name':'其他地区'}],'routes':[x[0] for x in catalog_display.NETWORKS]})
   if path=='/api/brand-assets':return self.respond(brand_assets.manifest(),cache='public, max-age=3600')
-  if path in ('/','/subscriptions'):
-   file='index.html' if path=='/' else 'subscriptions.html'
-   return self.respond((ROOT/'web'/file).read_bytes(),'text/html; charset=utf-8')
+  if path in web_assets.PAGES:
+   return self.respond(web_assets.bundle(ROOT/'web').pages[path],'text/html; charset=utf-8')
   if path=='/api/dashboard':
    compact=urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).get('view',[''])[0]=='compact'
    if compact and self.headers.get('X-Radar-Snapshot')=='1':
@@ -939,7 +930,7 @@ class Handler(BaseHTTPRequestHandler):
   if path=='/healthz':return self.respond({'ok':True})
   if path=='/readyz':
    health=ENGINE.status();data=json.dumps({'ready':health['fresh']>0,'fresh_products':health['fresh'],'total':health['total']}).encode()
-   self.send_response(200 if health['fresh'] else 503);self.send_header('Content-Type','application/json');self.send_header('Cache-Control','no-store');self.send_header('Content-Length',str(len(data)));self.end_headers();self.wfile.write(data);return
+   self.send_response(200 if health['fresh'] else 503);self.send_header('Content-Type','application/json');self.send_header('Cache-Control',web_assets.NO_CACHE);self.send_header('CDN-Cache-Control','no-store');self.send_header('Content-Length',str(len(data)));self.end_headers();self.wfile.write(data);return
   if path=='/api/activity':return self.respond(recent_activity())
   if path=='/api/events':
    with db() as c: return self.respond([dict(r) for r in c.execute('SELECT * FROM events ORDER BY id DESC LIMIT 100')])
