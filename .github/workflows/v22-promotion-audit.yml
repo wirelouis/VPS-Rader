@@ -8,6 +8,8 @@ on:
       - 'data/archive-extra.json'
       - 'discovery.py'
       - 'inventory.py'
+      - 'gap_review.py'
+      - 'test_promotion_expansion.py'
       - 'tools/audit-promotions.py'
       - '.github/workflows/v22-promotion-audit.yml'
   workflow_dispatch:

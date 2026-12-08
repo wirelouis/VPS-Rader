@@ -1501,7 +1501,7 @@ class Aggregate(Adapter):
             c.execute('ROLLBACK TO promotion_event');c.execute('RELEASE promotion_event')
             return False
 
-    def promotion_history_batch(self,max_pages=20):
+    def promotion_history_batch(self,max_pages=8):
         """One bounded public history page, independent of the live notification cursor."""
         if self.name!='stockping':return 0,0,'disabled'
         prefix=self.name+'.promotion_history'
@@ -1708,10 +1708,16 @@ class Aggregate(Adapter):
             delay=60
             try:
                 _,_,done=self.promotion_history_batch()
+                with self.e.core.db(write=True) as c:self.e.cursor(c,prefix+'.failures',0)
                 if done:return
             except Exception as ex:
-                delay=max(300,getattr(ex,'retry',0))
+                failures=int(self.e.get_cursor(prefix+'.failures') or '0')+1
+                with self.e.core.db(write=True) as c:
+                    self.e.cursor(c,prefix+'.failures',failures)
+                    if failures>=3:self.e.cursor(c,prefix+'.done','unavailable')
                 LOG.warning('promotion history unavailable: %s',type(ex).__name__)
+                if failures>=3:return
+                delay=max(300,getattr(ex,'retry',0))
             if self.e.stop.wait(delay):return
 
     def event_loop(self):

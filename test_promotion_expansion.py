@@ -121,3 +121,68 @@ class ExpansionTests(unittest.TestCase):
                 app.init()
                 with app.db() as c:self.assertEqual(c.execute("SELECT count(*) FROM products WHERE id IN ('vmrack:archive:l3.vps.1c1g.base-($35/year)','vmrack:archive:l3-community-49-year')").fetchone()[0],0)
         finally:app.DB=old
+
+
+    def test_aggregate_first_reverse_labels(self):
+        positives=[
+            ('panstar','663','DE Pro DEPro Festival','p21'),
+            ('panstar','760','HK Pro HKPro Festival','p34'),
+            ('flawlessnode','12','Plus 特殊款 1','LAX'),
+            ('flawlessnode','33','Basic 特殊款 1','LAX'),
+            ('flawlessnode','34','Pro 特殊款 1 v2','LAX'),
+            ('vps','231','Frankfurt Nano KVM Nano FRA BF2023','frankfurt-nano-kvm-vps'),
+            ('vps','232','Amsterdam Nano KVM Nano AMS BF2023','amsterdam-nano-kvm-vps'),
+            ('vps','256','Amsterdam Nano KVM Nano AMS BF2024','amsterdam-nano-kvm-vps'),
+            ('vps','257','Frankfurt Nano KVM Nano FRA BF2024','frankfurt-nano-kvm-vps'),
+            ('vps','278','Amsterdam Nano KVM Nano AMS BF2025','amsterdam-nano-kvm-vps'),
+            ('vps','279','Frankfurt Nano KVM Nano FRA BF2025','frankfurt-nano-kvm-vps'),
+            ('ppflight','','US.LAX02 边角料（集邮者套餐）','SCRAP'),
+        ]
+        for merchant,pid,name,category in positives:
+            p={'id':merchant+':'+(pid or 'fixture'),'merchant':merchant,'pid':pid,'name':name,'category':category,'status':'out','stock_verified':True,'observed':123}
+            q=cq.classify_promotion(p)
+            self.assertTrue(q['is_special'],name)
+            for k,v in p.items():self.assertEqual(q[k],v)
+        for merchant,name,category in [('panstar','DE Pro DEPro Starter','p21'),('flawlessnode','流量型 Pro 2XS','LAX'),('vps','Tokyo EPYC Flash Gen 2','tokyo-performance-kvm-vps-gen-2'),('vps','Frankfurt Nano KVM Nano','frankfurt-nano-kvm-vps'),('novixlink','加拿大Beanfield家宽 YYZ-BF Lite 轻量版',''),('ppflight','US.LAX02 边角料套餐','SCRAP'),('zouter','JP BGP Global - Standard','日本 经典通用型')]:
+            self.assertFalse(cq.is_special(cq.normalize({'id':merchant+':test','merchant':merchant,'name':name,'category':category})),name)
+
+    def test_aggregate_first_policy(self):
+        from registry import REGISTRY
+        for merchant in ('akkocloud','gomami','greencloud','saltyfish','bytevirt','vps'):
+            self.assertTrue(REGISTRY[merchant]['gap_disabled'])
+        self.assertFalse(REGISTRY['bwh'].get('gap_disabled',False))
+        self.assertFalse(REGISTRY['flawlessnode'].get('promotion_pages'))
+        self.assertFalse(REGISTRY['flawlessnode']['pages'])
+        self.assertTrue(REGISTRY['vps']['metadata_only'])
+        self.assertTrue(REGISTRY['ppflight']['official_stock'])
+
+    def test_reviewed_panstar_alias_uses_aggregate_only(self):
+        import app,tempfile,time
+        from gap_review import reconcile_reviewed_archives
+        old_db=app.DB
+        try:
+            with tempfile.TemporaryDirectory() as d:
+                app.DB=d+'/radar.db';app.init();e=app.ENGINE;now=int(time.time())
+                archive='panstar:archive:depro-festival-2026'
+                item={'id':'panstar:663','merchant':'panstar','pid':'663','name':'DE Pro DEPro Festival','category':'p21','region':'DE','price':'USD 47.88/year'}
+                with app.db(write=True) as c:
+                    e.ingest(c,'stockping',item,'panstar:663','out',now,now,notify=False)
+                    target=c.execute("SELECT product FROM source_ids WHERE source='stockping' AND upstream='panstar:663'").fetchone()[0]
+                    c.execute('INSERT INTO subs VALUES(?,?)',(42,archive))
+                    c.execute('INSERT INTO account_favorites VALUES(?,?)',(42,archive))
+                    wrong=dict(item,pid='664')
+                    self.assertIsNone(cq.reviewed_archive_id(wrong))
+                    self.assertEqual(reconcile_reviewed_archives(e,c,'stockping',[({},item,'panstar:663')]*2,{target},now),0)
+                    before=tuple(c.execute('SELECT * FROM observations WHERE product=?',(target,)).fetchone())
+                    good=[({},item,'panstar:663')]
+                    self.assertEqual(reconcile_reviewed_archives(e,c,'stockping',good,{target},now),1)
+                    self.assertEqual(reconcile_reviewed_archives(e,c,'stockping',good,{target},now),0)
+                    self.assertEqual(c.execute('SELECT product FROM subs WHERE chat=42').fetchone()[0],target)
+                    self.assertEqual(c.execute('SELECT product FROM account_favorites WHERE chat=42').fetchone()[0],target)
+                    self.assertEqual(tuple(c.execute('SELECT * FROM observations WHERE product=?',(target,)).fetchone()),before)
+                    self.assertEqual(c.execute('SELECT count(*) FROM events').fetchone()[0],0)
+                    self.assertEqual(c.execute('SELECT count(*) FROM outbox').fetchone()[0],0)
+                    self.assertFalse(c.execute('SELECT 1 FROM products WHERE id=?',(archive,)).fetchone())
+                app.init()
+                with app.db() as c:self.assertFalse(c.execute('SELECT 1 FROM products WHERE id=?',(archive,)).fetchone())
+        finally:app.DB=old_db

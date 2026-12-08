@@ -16,7 +16,7 @@ from collections import defaultdict
 from inventory import Adapter, fresh, env_bool, env_int, whmcs_state, reviewed_unlisted_checkout, fetch_error_detail
 from registry import AGGREGATE_STOCK_ONLY, REGISTRY, hosts_for, RETIRED
 from catalog_display import product_specs
-from catalog_quality import region_value,classify_promotion
+from catalog_quality import region_value,classify_promotion,reviewed_archive_id,is_special
 from features import price_fields
 
 LOG = logging.getLogger(__name__)
@@ -253,12 +253,46 @@ def reconcile_aggregate(e,c,source,good,seen,now,allow_name=True):
             peers=c.execute("SELECT id,payload FROM products WHERE json_extract(payload,'$.merchant')=? AND id<>? AND id<>?",(m,r['id'],target))
             if any(name_key(json.loads(x['payload']))==name_key(p) and json.loads(x['payload']).get('pid') for x in peers):continue
         if merge_existing(e,c,r['id'],target,now,{'catalog','official','detail','whmcs','gap'}):merged+=1
-    return merged+reconcile_666_campaigns(e,c,source,good,seen,now)+(reconcile_named_promotions(e,c,source,good,seen,now) if allow_name else 0)
+    return (merged+reconcile_reviewed_archives(e,c,source,good,seen,now)
+            +reconcile_666_campaigns(e,c,source,good,seen,now)
+            +(reconcile_named_promotions(e,c,source,good,seen,now) if allow_name else 0))
+
+
+def reconcile_reviewed_archives(e,c,source,good,seen,now):
+    """Link curated historical aliases to exact existing aggregate SKU, without stock replay.
+
+    A known stable PID plus reviewed full title and group is independent identity
+    evidence, even when the stock observation is stale. Never use a guessed PID,
+    historical price, category alone or fuzzy name to merge an archive.
+    """
+    if source not in ('stockping','kunai'):return 0
+    candidates=defaultdict(list)
+    for _,item,upstream in good:
+        origin=reviewed_archive_id(item)
+        if origin:candidates[origin].append((item,upstream))
+    merged=0
+    for origin,choices in candidates.items():
+        if len(choices)!=1:continue
+        item,upstream=choices[0]
+        if item['merchant'] in e.config.get('disabled_merchants',[]):continue
+        a=c.execute('SELECT payload FROM products WHERE id=?',(origin,)).fetchone()
+        mapping=c.execute('SELECT product FROM source_ids WHERE source=? AND upstream=?',(source,upstream)).fetchone()
+        if not a or not mapping or mapping[0] not in seen or mapping[0]==origin:continue
+        target=mapping[0]
+        b=c.execute('SELECT payload FROM products WHERE id=?',(target,)).fetchone()
+        if not b:continue
+        old,new=json.loads(a[0]),json.loads(b[0])
+        if old.get('merchant')!=item['merchant'] or old.get('kind')!='historical' or old.get('pid') or not is_special(old):continue
+        if new.get('merchant')!=item['merchant'] or str(new.get('pid') or '')!=str(item['pid']) or not is_special(classify_promotion(new,item)):continue
+        if c.execute('SELECT 1 FROM observations WHERE product=?',(origin,)).fetchone() or c.execute('SELECT 1 FROM quotes WHERE product=?',(origin,)).fetchone():continue
+        if not compatible(old,new):continue
+        if merge_existing(e,c,origin,target,now,{'catalog'}):merged+=1
+    return merged
 
 
 def reconcile_named_promotions(e,c,source,good,seen,now):
     """Only a unique independently named live product at the reviewed billing price can absorb an archive."""
-    if source!='stockping':return 0
+    if source not in ('stockping','kunai'):return 0
     merged=0
     for r in c.execute("SELECT id,payload FROM products WHERE id LIKE '%:archive:%' AND json_type(payload,'$.promotion_offer.match')='object'").fetchall():
         p=json.loads(r['payload']);m=p['merchant'];match=p['promotion_offer']['match']

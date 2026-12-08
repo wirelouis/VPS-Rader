@@ -3,6 +3,53 @@
   "reviewed_on": "2026-12-08",
   "rules": [
     {
+      "id": "panstar-depro-festival-stock",
+      "merchant": "panstar",
+      "decision": true,
+      "pid_regex": "^663$",
+      "name_regex": "^(?:DE Pro )?DEPro Festival$",
+      "category_regex": "^p21$",
+      "archive_id": "panstar:archive:depro-festival-2026",
+      "source": "https://www.nodeseek.com/post-1077482-1",
+      "note": "Explicit independent annual Festival SKU, mapped to actual aggregate PID and group; no merchant stock request."
+    },
+    {
+      "id": "panstar-hkpro-festival-stock",
+      "merchant": "panstar",
+      "decision": true,
+      "pid_regex": "^760$",
+      "name_regex": "^(?:HK Pro )?HKPro Festival$",
+      "category_regex": "^p34$",
+      "archive_id": "panstar:archive:hkpro-festival-2026",
+      "source": "https://www.nodeseek.com/post-1077482-1",
+      "note": "Explicit independent annual Festival SKU, mapped to actual aggregate PID and group; no merchant stock request."
+    },
+    {
+      "id": "vps-frankfurt-nano-bf",
+      "merchant": "vps",
+      "decision": true,
+      "name_regex": "^(?:Frankfurt Nano KVM )?Nano FRA BF20\\d{2}$",
+      "source": "https://vps.hosting/?action=add&cmd=cart&id=257",
+      "note": "Provider lists three independent Frankfurt BF-year plans, separate from ordinary Nano/Nano Pro."
+    },
+    {
+      "id": "vps-amsterdam-nano-bf",
+      "merchant": "vps",
+      "decision": true,
+      "name_regex": "^(?:Amsterdam Nano KVM )?Nano AMS BF20\\d{2}$",
+      "source": "https://vps.hosting/?action=add&cmd=cart&id=256",
+      "note": "Independent Amsterdam BF-year plans, exact title matched to existing upstream identities; ordinary Nano excluded."
+    },
+    {
+      "id": "ppflight-scrap-collector",
+      "merchant": "ppflight",
+      "decision": true,
+      "name_regex": "^(?:US\\.LAX02\\s+)?边角料[（(]集邮者套餐[）)]$",
+      "category_regex": "^SCRAP$",
+      "source": "https://www.nodeseek.com/post-1099297-1",
+      "note": "Explicit limited collector SKU. Generic scrap title remains separate until exact identity/price evidence; no assumption of identical upstream IDs."
+    },
+    {
       "id": "bwh-regular-promo-catalog",
       "merchant": "bwh",
       "decision": false,
@@ -113,8 +160,8 @@
       "id": "panstar-festival",
       "merchant": "panstar",
       "decision": true,
-      "name_regex": "^(?:DEPro|HKPro)[\\s_-]+Festival$",
-      "source": "https://idcflare.com/t/topic/148825",
+      "name_regex": "^(?:(?:DE Pro )?DEPro|(?:HK Pro )?HKPro)[\\s_-]+Festival$",
+      "source": "https://www.nodeseek.com/post-1077482-1",
       "note": "Independent Festival orders; do not match the ordinary Pro line."
     },
     {
@@ -310,9 +357,9 @@
       "id": "flawlessnode-special-model",
       "merchant": "flawlessnode",
       "decision": true,
-      "name_regex": "^(?:LAX|Los Angeles)[\\s·_-]+(?:Basic|Plus|Pro)[\\s·_-]*(?:特殊款|特价款|Special(?:[\\s_-]+Plan)?)(?:[\\s_-]*\\d+)?$",
-      "source": "https://www.nodeseek.com/post-954665-1",
-      "note": "Explicit independent special model; ordinary Pro XS and discount-code plans excluded."
+      "name_regex": "^(?:(?:LAX|Los Angeles)[\\s·_-]+)?(?:Basic|Plus|Pro)[\\s·_-]+(?:特殊款|特价款|Special(?:[\\s_-]+Plan)?)[\\s_-]*\\d+(?:[\\s_-]+v\\d+)?$",
+      "source": "https://www.nodeloc.com/t/topic/110921",
+      "note": "Distinct numbered Basic/Plus/Pro special products, including localized aggregate titles and explicit v2. Regular Bandwidth/Compute plans and general coupon excluded."
     },
     {
       "id": "matrixidc-la-event",

@@ -30,7 +30,7 @@
     "evidence": "production_export_product_url",
     "live_verified": false,
     "check_product_pages": false,
-    "note": "Public product URL observed in production CSV; read-only parser candidate, not live-verified.",
+    "note": "Public product URL observed in production CSV; read-only parser candidate, not live-verified. Aggregate-first: no standing direct gap probes; reviewed 2026-12-08 full audit showed no valid additional inventory from this worker. Catalogue metadata, where enabled, is unchanged.",
     "retired": false,
     "aliases": [
       "akko"
@@ -38,7 +38,8 @@
     "link_hosts": [
       "www.akkocloud.com",
       "akkocloud.com"
-    ]
+    ],
+    "gap_disabled": true
   },
   {
     "id": "aethercloud",
@@ -259,9 +260,7 @@
     "id": "flawlessnode",
     "name": "FlawlessNode",
     "aggregate": true,
-    "pages": [
-      "https://www.flawlessnode.com/summer-special-2026/"
-    ],
+    "pages": [],
     "hosts": [
       "www.flawlessnode.com",
       "flawlessnode.com",
@@ -279,10 +278,7 @@
       "panel.flawlessnode.com",
       "www.flawlessnode.com"
     ],
-    "promotion_pages": [
-      "https://www.flawlessnode.com/summer-special-2026/"
-    ],
-    "note": "Official campaign page is catalogue only; aggregate remains inventory authority."
+    "note": "Aggregate-only inventory. Historical campaign URLs and exact SKU evidence retained in promotion catalogue/rules; no recurring campaign-page requests."
   },
   {
     "id": "gomami",
@@ -304,13 +300,14 @@
     "evidence": "production_export_product_url",
     "live_verified": false,
     "check_product_pages": true,
-    "note": "Seven official published VPS categories reviewed 2026-12-08; exact product-level signals only.",
+    "note": "Seven official published VPS categories reviewed 2026-12-08; exact product-level signals only. Aggregate-first: no standing direct gap probes; reviewed 2026-12-08 full audit showed no valid additional inventory from this worker. Catalogue metadata, where enabled, is unchanged.",
     "retired": false,
     "aliases": [],
     "display_name": "GoMami",
     "link_hosts": [
       "gomami.io"
-    ]
+    ],
+    "gap_disabled": true
   },
   {
     "id": "greencloud",
@@ -351,7 +348,9 @@
       "greencloudvps.com",
       "www.greencloudvps.com",
       "billing.greencloudvps.com"
-    ]
+    ],
+    "gap_disabled": true,
+    "note": " Aggregate-first: no standing direct gap probes; reviewed 2026-12-08 full audit showed no valid additional inventory from this worker. Catalogue metadata, where enabled, is unchanged."
   },
   {
     "id": "highendnetwork",
@@ -546,7 +545,7 @@
     "evidence": "production_export_product_url",
     "live_verified": false,
     "check_product_pages": true,
-    "note": "Official WHMCS query-route category seeds; other linked VPS groups discovered without duplicate route requests.",
+    "note": "Official WHMCS query-route category seeds; other linked VPS groups discovered without duplicate route requests. Aggregate-first: no standing direct gap probes; reviewed 2026-12-08 full audit showed no valid additional inventory from this worker. Catalogue metadata, where enabled, is unchanged.",
     "retired": false,
     "aliases": [
       "咸鱼云",
@@ -556,7 +555,8 @@
     "link_hosts": [
       "portal.saltyfish.io",
       "saltyfish.io"
-    ]
+    ],
+    "gap_disabled": true
   },
   {
     "id": "sa.net",
@@ -663,7 +663,7 @@
     "adapter": "aggregate",
     "evidence": "reported_aggregate_list",
     "live_verified": false,
-    "note": "Official location cards enrich only existing exact product IDs. Aggregate remains runtime stock source.",
+    "note": "Official location cards enrich only existing exact product IDs. Aggregate remains runtime stock source. Aggregate-first: no standing direct gap probes; reviewed 2026-12-08 full audit showed no valid additional inventory from this worker. Catalogue metadata, where enabled, is unchanged.",
     "retired": false,
     "aliases": [
       "v.ps"
@@ -673,7 +673,8 @@
       "v.ps",
       "www.v.ps"
     ],
-    "metadata_only": true
+    "metadata_only": true,
+    "gap_disabled": true
   },
   {
     "id": "vps.taxi",

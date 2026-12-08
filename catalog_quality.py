@@ -119,6 +119,13 @@ def reviewed_promotion(p):
     return None
 
 
+def reviewed_archive_id(p):
+    """Exact reviewed PID/group/name alias; independent of inventory freshness."""
+    evidence=reviewed_promotion(p)
+    if not evidence or not evidence['decision'] or not p.get('pid'):return None
+    return next((r.get('archive_id') for r in _PROMOTION_RULES if r['id']==evidence['rule']),None)
+
+
 def classify_promotion(p, incoming=None):
     """Metadata-only classification. No stock state, observation or identity is changed.
 
