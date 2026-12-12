@@ -43,7 +43,7 @@ def init(c):
     CREATE INDEX IF NOT EXISTS outbox_ready ON outbox(sent,next_try,event);
     ''')
     cols={r['name'] for r in c.execute('PRAGMA table_info(outbox)')}
-    for name,definition in [('delivery_state',"TEXT DEFAULT 'pending'"),('finished_at','INTEGER DEFAULT 0'),('last_error',"TEXT DEFAULT ''"),('queued_at_ms','INTEGER DEFAULT 0'),('delivered_at_ms','INTEGER DEFAULT 0')]:
+    for name,definition in [('delivery_state',"TEXT DEFAULT 'pending'"),('finished_at','INTEGER DEFAULT 0'),('last_error',"TEXT DEFAULT ''"),('queued_at_ms','INTEGER DEFAULT 0'),('delivered_at_ms','INTEGER DEFAULT 0'),('claim_id',"TEXT DEFAULT ''"),('lease_until','INTEGER DEFAULT 0'),('message_id','INTEGER')]:
         if name not in cols:c.execute('ALTER TABLE outbox ADD COLUMN '+name+' '+definition)
     c.execute("UPDATE outbox SET delivery_state='closed_legacy' WHERE sent=1 AND delivery_state='pending'")
     if not c.execute("SELECT 1 FROM meta WHERE key='quotes_v3'").fetchone():

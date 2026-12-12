@@ -51,3 +51,40 @@ class DeliveryRecovery(unittest.TestCase):
             with patch('app.time.time',return_value=time.time()+42):
                 app.outbox_once()
             send.assert_not_called()
+
+    def test_confirmed_send_does_not_retry_transport_on_local_error(self):
+        with patch.object(app,'send',return_value={'message_id':123}) as send:
+            with patch.object(app.subscriptions,'delivery',side_effect=sqlite3.OperationalError('local')):
+                app.outbox_once()
+            with patch('app.time.time',return_value=time.time()+5):
+                app.outbox_once()
+            send.assert_called_once()
+        with app.db() as c:
+            self.assertEqual(tuple(c.execute('SELECT delivery_state,message_id FROM outbox').fetchone()),('delivered',123))
+
+    def test_unknown_timeout_not_replayed(self):
+        with patch.object(app,'send',side_effect=TimeoutError()) as send:
+            app.outbox_once()
+            app.init()
+            with patch('app.time.time',return_value=time.time()+5):
+                app.outbox_once()
+            send.assert_called_once()
+        self.assertEqual(app.delivery_status()['counts']['unknown'],1)
+
+    def test_interrupted_send_cannot_be_reclaimed(self):
+        with patch.object(app,'send',side_effect=SystemExit()):
+            with self.assertRaises(SystemExit):
+                app.outbox_once()
+        app.init()
+        with patch.object(app,'send') as send,patch('app.time.time',return_value=time.time()+95):
+            app.outbox_once()
+            send.assert_not_called()
+        self.assertEqual(app.delivery_status()['counts']['unknown'],1)
+
+    def test_definitive_server_error_can_retry(self):
+        with patch.object(app,'send',side_effect=[app.TelegramError(503),{'message_id':2}]) as send:
+            app.outbox_once()
+            with patch('app.time.time',return_value=time.time()+5):
+                app.outbox_once()
+            self.assertEqual(send.call_count,2)
+        self.assertEqual(app.delivery_status()['counts']['delivered'],1)

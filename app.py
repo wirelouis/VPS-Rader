@@ -470,48 +470,8 @@ def bot_loop():
   except Exception as e:meta('tg_status',type(e).__name__);time.sleep(max(5,getattr(e,'retry',0)))
 
 def outbox_once():
- ttl=policy.env_int('NOTIFICATION_TTL')
- with db(write=True,priority=True) as c:
-  c.execute("UPDATE outbox SET sent=1,delivery_state='expired',finished_at=? WHERE sent=0 AND event IN (SELECT id FROM events WHERE ts<?)",(int(time.time()),int(time.time())-ttl))
-  rows=c.execute('SELECT o.*, e.product, e.ts, e.source, e.kind FROM outbox o JOIN events e ON e.id=o.event WHERE o.sent=0 AND o.next_try<=? ORDER BY o.event LIMIT 30',(int(time.time()),)).fetchall()
- for r in rows:
-  now=int(time.time())
-  with db() as c:
-   if not bot_identity_ready(c):return
-   payload_row=c.execute('SELECT payload FROM products WHERE id=?',(r['product'],)).fetchone()
-   winner=ENGINE.winner(c,r['product'],now)
-   reference=r['kind']=='reference_restock'
-   resumed=r['kind']=='monitor_resumed'
-   ref=c.execute('SELECT * FROM dmit_reference_stock WHERE product=? AND source=?',(r['product'],r['source'])).fetchone() if reference else None
-   ref_ok=bool(ref and ref['status']=='in' and ref['changed_at']==r['ts'] and 0<=now-ref['received_at']<=1800 and (not winner or winner['status']=='in'))
-   active=payload_row and chat_allowed(r['chat']) and subscriptions.notification_state(c,r['chat'])!='reauthorize' and r['chat'] in features.eligible_chats(c,json.loads(payload_row['payload']),now,r['source'] if reference else winner['source'] if winner else None)
-   if resumed:
-    active=active and c.execute('SELECT 1 FROM subs WHERE product=? AND chat=?',(r['product'],r['chat'])).fetchone()
-   newer=c.execute("SELECT 1 FROM events WHERE product=? AND id>? AND kind='soldout'",(r['product'],r['event'])).fetchone()
-   pending=c.execute('SELECT 1 FROM outbox WHERE event=? AND chat=? AND sent=0',(r['event'],r['chat'])).fetchone()
-   payload=json.loads(payload_row['payload']) if payload_row else {}
-   message=r['message'] if reference else ENGINE.resume_message(c,payload,now,winner) if resumed and payload and winner else ENGINE.alert_message(c,payload,now,winner['source'],r['ts']) if payload and winner else ''
-   url=payload.get('url','')
-  outcome='cancelled'
-  if not rt.fresh(r['ts'],now,ttl):outcome='expired'
-  elif pending and active and not newer and (ref_ok if reference else winner and winner['status']=='in' and winner['source']==r['source'] and now-r['ts']<=winner['ttl']):
-   try:
-    send(r['chat'],message,[[{'text':'查看商品','url':url}]] if url else None)
-    outcome='delivered';meta('tg_delivery_status','ok')
-    with db(write=True) as c:subscriptions.delivery(c,r['chat'],'ok')
-   except Exception as e:
-    error='HTTP '+str(e.code) if isinstance(e,TelegramError) else type(e).__name__
-    meta('tg_delivery_status',error)
-    permanent=isinstance(e,TelegramError) and e.code in (400,403,404)
-    delay=max(min(2**min(r['attempts']+1,6),60),getattr(e,'retry',0))
-    with db(write=True,priority=True) as c:
-     c.execute('UPDATE outbox SET attempts=attempts+1,next_try=?,sent=?,delivery_state=?,finished_at=?,last_error=? WHERE event=? AND chat=?',(now+delay,int(permanent),'permanent_error' if permanent else 'pending',now if permanent else 0,error,r['event'],r['chat']))
-     if permanent:subscriptions.delivery(c,r['chat'],'unreachable')
-     if isinstance(e,TelegramError) and e.code==429:c.execute('UPDATE outbox SET next_try=MAX(next_try,?) WHERE sent=0',(now+delay,))
-    if isinstance(e,TelegramError) and e.code==429:return
-    continue
-  finished_ms=int(time.time()*1000)
-  with db(write=True,priority=True) as c:c.execute('UPDATE outbox SET sent=1,delivery_state=?,finished_at=?,delivered_at_ms=? WHERE event=? AND chat=?',(outcome,finished_ms//1000,finished_ms if outcome=='delivered' else 0,r['event'],r['chat']))
+ import delivery
+ delivery.dispatch(sys.modules[__name__])
 
 def recent_activity(now=None):
  now=int(time.time()) if now is None else now
@@ -533,7 +493,7 @@ def delivery_status():
   values=sorted(values)
   return {'samples':len(values),'p50_ms':values[(len(values)-1)//2] if values else None,'p95_ms':values[(95*len(values)+99)//100-1] if values else None,'max_ms':values[-1] if values else None}
  latency={'queue_to_delivery':stats([r['delivered_at_ms']-r['queued_at_ms'] for r in recent]),'observation_to_delivery':stats([max(0,r['delivered_at_ms']-1000*r['ts']) for r in recent]),'sample_limit':200}
- terminal=counts.get('delivered',0)+counts.get('permanent_error',0)+counts.get('expired',0)
+ terminal=counts.get('unknown',0)+counts.get('delivered',0)+counts.get('permanent_error',0)+counts.get('expired',0)
  return {'enabled':bool(TOKEN),'counts':counts,'delivery_success_rate':counts.get('delivered',0)/terminal if terminal else None,'delivery_success_denominator':terminal,'oldest_pending_age':max(0,int(time.time())-oldest) if oldest else 0,'last_status':last[0] if last else 'not_started','latency':latency}
 
 def outbox_loop():
