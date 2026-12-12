@@ -109,6 +109,13 @@ def reviewed_unlisted_checkout(row,html,final,requested):
     if re.search(r'(?:[?&]|&amp;)pid='+re.escape(review['pid'])+r'(?!\d)',html,re.I):return False
     return True
 
+def probe_snoozes(c, now):
+    """Share backoff across PID and detail queues, never delay subscribed or previously verified items."""
+    return {row[0] for row in c.execute("""SELECT product FROM probe_retries r WHERE retry_at>? AND attempted<=?
+        AND NOT EXISTS(SELECT 1 FROM last_confirmed_stock l WHERE l.product=r.product)
+        AND NOT EXISTS(SELECT 1 FROM subs s WHERE s.product=r.product)""",(now,now))}
+
+
 def stock_refresh_schedule(rows,now,mono,last_attempt,interval,gap,ttl,watched=(),waiting_since=None):
     """Plan real checks before the *last* valid observation expires.
     Healthy independent sources suppress redundant direct requests. A serial
@@ -425,6 +432,8 @@ class Engine:
               name TEXT PRIMARY KEY, updated INTEGER NOT NULL, payload TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS source_ids(source TEXT NOT NULL, upstream TEXT NOT NULL,
               product TEXT NOT NULL, PRIMARY KEY(source,upstream));
+            CREATE TABLE IF NOT EXISTS probe_retries(
+              product TEXT PRIMARY KEY, misses INTEGER NOT NULL, attempted INTEGER NOT NULL, retry_at INTEGER NOT NULL);
             CREATE TABLE IF NOT EXISTS product_checks(
               product TEXT NOT NULL, source TEXT NOT NULL, reason TEXT NOT NULL,
               attempted INTEGER NOT NULL, observed INTEGER,
@@ -464,6 +473,17 @@ class Engine:
             # and the aggregate lookup prefix, rather than rewriting archived IDs.
             self.migrate_merchant_aliases(c)
             self.migrate_ppf_public(c)
+            # Forum-only LIFT entries have no verified public identity. Keep
+            # their own subscriptions and links instead of merging by name.
+            c.execute("""UPDATE products SET payload=json_set(payload,'$.kind','historical')
+                         WHERE id IN ('ppflight:archive:lift-l3','ppflight:archive:lift-m3',
+                         'ppflight:archive:lift-s3','ppflight:archive:lift-s3+','ppflight:archive:lift-xl3')
+                         AND json_extract(payload,'$.kind')='regular'
+                         AND coalesce(json_extract(payload,'$.pid'),'')=''
+                         AND coalesce(json_extract(payload,'$.url'),'')=''
+                         AND NOT EXISTS(SELECT 1 FROM source_ids WHERE product=products.id AND source!='catalog')
+                         AND NOT EXISTS(SELECT 1 FROM last_confirmed_stock WHERE product=products.id)""")
+            c.execute("DELETE FROM probe_retries WHERE product NOT IN (SELECT id FROM products)")
             self.migrate_dmit_special(c)
             self.migrate_vmrack_promotions(c)
             # Retire only live direct DMIT claims; historical events and prices survive.
@@ -819,8 +839,16 @@ class Engine:
         """Bounded, privacy-safe diagnostics, never changes inventory by itself."""
         if not re.fullmatch(r'[a-z0-9_]{1,60}',reason):reason='check_failed'
         if reason=='ok':
+            c.execute('DELETE FROM probe_retries WHERE product=? AND attempted<=?',(key,now))
             c.execute('DELETE FROM product_checks WHERE product=? AND source=? AND attempted<=?',(key,source,now))
         else:
+            if (source in ('whmcs','detail') and key.startswith(('hostdare:','cloudcone:'))
+                    and reason=='no_explicit_stock_signal'):
+                old=c.execute('SELECT misses,attempted FROM probe_retries WHERE product=?',(key,)).fetchone()
+                if not old or now>old['attempted']:
+                    misses=min(8,old['misses']+1 if old else 1)
+                    delay=0 if misses<3 else min(7200,300*2**(misses-3))
+                    c.execute('INSERT OR REPLACE INTO probe_retries VALUES(?,?,?,?)',(key,misses,now,now+delay))
             c.execute("""INSERT INTO product_checks VALUES(?,?,?,?,?)
                 ON CONFLICT(product,source) DO UPDATE SET reason=excluded.reason,
                 attempted=excluded.attempted,observed=excluded.observed
@@ -834,7 +862,7 @@ class Engine:
         # For current reference conflicts prefer the positive lead, but do not
         # present it as verified; preserve last received state on total failure.
         r=max(choices,key=lambda x:(int(bool(recent) and x['status']=='in'),x['changed_at'],x['received_at'],x['source']))
-        return {'source':r['source'],'status':r['status'],'upstream_at':r['upstream_at'],'received_at':r['received_at'],'changed_at':r['changed_at'],'recent':bool(recent),'conflict':len({x['status'] for x in recent})>1}
+        return {'source':r['source'],'status':r['status'],'upstream_at':r['upstream_at'],'received_at':r['received_at'],'changed_at':r['changed_at'],'recent':bool(recent),'expires_at':rt.expiry(r['received_at'],1800),'conflict':len({x['status'] for x in recent})>1}
 
     def reference_stock(self,c,payload,source,state,upstream_at,now,verified=False):
         if 'dmit' in self.config.get('disabled_merchants',[]) or source not in policy.DMIT_SPECIAL_SOURCES or payload.get('merchant')!='dmit' or payload.get('kind')!='special' or str(payload.get('pid')) in ('209','220') or state not in ('in','out'):return False
@@ -1050,13 +1078,34 @@ class Engine:
         eid = c.execute('INSERT INTO events(product,kind,ts,source) VALUES(?,?,?,?)', (key, kind, observed, source)).lastrowid
         if kind == 'restock':
             if prior_alert:return True
-            last_alert = c.execute("SELECT MAX(ts) FROM events WHERE product=? AND kind='restock' AND id<>?", (key, eid)).fetchone()[0]
-            if last_alert is not None and observed-last_alert < self.cooldown:
-                return True
+            # Cool down successful deliveries, never an unsent event belonging
+            # to another subscriber. Rebind pending work to the newest event
+            # while carrying its retry deadline across rapid sell-outs.
+            delivered = {r[0] for r in c.execute("""
+                SELECT o.chat FROM events e JOIN outbox o ON e.id=o.event
+                WHERE e.product=? AND e.kind='restock' AND o.delivery_state='delivered'
+                AND o.finished_at>?""", (key,now-self.cooldown))} if self.cooldown else set()
             msg=self.alert_message(c,payload,now,source,observed)
             if reopened:msg=msg.replace('补货提醒','恢复销售提醒',1)
-            for chat in features.eligible_chats(c,payload,now,source):
-                c.execute('INSERT OR IGNORE INTO outbox(event,chat,message,url,queued_at_ms) VALUES(?,?,?,?,?)', (eid,chat,msg,payload.get('url',''),int(time.time()*1000)))
+            waiting = {}
+            for row in c.execute("""
+                SELECT o.chat,o.event,o.next_try,o.attempts FROM outbox o JOIN events e ON e.id=o.event
+                WHERE e.product=? AND e.kind='restock' AND o.sent=0 AND o.delivery_state='pending'
+                ORDER BY o.event""",(key,)):
+                waiting.setdefault(row['chat'],[]).append(row)
+            for chat in features.eligible_chats(c,payload,now,source) - delivered:
+                queued=int(time.time()*1000)
+                old=waiting.get(chat,[])
+                if old:
+                    c.execute("""UPDATE outbox SET event=?,message=?,url=?,queued_at_ms=?,next_try=?,attempts=?
+                        WHERE event=? AND chat=?""",(eid,msg,payload.get('url',''),queued,
+                        max(x['next_try'] for x in old),max(x['attempts'] for x in old),old[-1]['event'],chat))
+                    c.executemany("""UPDATE outbox SET sent=1,delivery_state='cancelled',
+                        last_error='superseded',finished_at=? WHERE event=? AND chat=?""",
+                        [(now,x['event'],chat) for x in old[:-1]])
+                else:
+                    c.execute('INSERT INTO outbox(event,chat,message,url,queued_at_ms) VALUES(?,?,?,?,?)',
+                              (eid,chat,msg,payload.get('url',''),queued))
         return True
 
     def alert_message(self,c,payload,now,source,observed=None):
@@ -1082,25 +1131,39 @@ class Engine:
             c.executemany("UPDATE observations SET status='unknown',received=? WHERE product=? AND source=?", ((int(time.time()),x,source) for x in ids))
             c.executemany('DELETE FROM pending WHERE product=? AND source=?', ((x,source) for x in ids))
 
-    def products(self, now=None, merchant=None):
+    def products(self, now=None, merchant=None, *, product_id=None, summary=False):
         now = int(time.time()) if now is None else now
         with self.core.db() as c:
-            rows = c.execute('SELECT id,payload FROM products ORDER BY id').fetchall() if merchant is None else c.execute("SELECT id,payload FROM products WHERE json_extract(payload,'$.merchant')=? ORDER BY id",(merchant,)).fetchall()
-            keys={r['id'] for r in rows}
-            observations = defaultdict(list)
-            bound={r[0] for r in c.execute("SELECT DISTINCT product FROM source_ids WHERE source<>'catalog'") if r[0] in keys}
+            # Capture all inputs from one WAL snapshot, then release the read
+            # transaction before normalization, sorting and rendering.
+            c.execute('BEGIN')
+            if product_id is not None:
+                rows=c.execute('SELECT id,payload FROM products WHERE id=?',(product_id,)).fetchall()
+                where,params=' WHERE product=?',(product_id,)
+            elif merchant is not None:
+                rows=c.execute("SELECT id,payload FROM products WHERE json_extract(payload,'$.merchant')=? ORDER BY id",(merchant,)).fetchall()
+                if not rows:return []
+                where=' WHERE product IN ('+','.join('?' for _ in rows)+')'
+                params=tuple(r['id'] for r in rows)
+            else:
+                rows=c.execute('SELECT id,payload FROM products ORDER BY id').fetchall()
+                where,params='',()
+            def records(table):
+                return c.execute('SELECT * FROM '+table+where,params)
+            observations=defaultdict(list)
             checks=defaultdict(list)
-            for check in c.execute('SELECT * FROM product_checks'):
-                if check['product'] in keys:checks[check['product']].append(check)
-            for o in c.execute('SELECT * FROM observations'):
-                if o['product'] in keys:observations[o['product']].append(o)
-            remembered={r['product']:r for r in c.execute('SELECT * FROM last_confirmed_stock') if r['product'] in keys}
+            for check in records('product_checks'):checks[check['product']].append(check)
+            for o in records('observations'):observations[o['product']].append(o)
+            remembered={r['product']:r for r in records('last_confirmed_stock')}
             references=defaultdict(list)
-            for ref in c.execute('SELECT * FROM dmit_reference_stock'):
-                if ref['product'] in keys and ref['source'] in policy.DMIT_SPECIAL_SOURCES:references[ref['product']].append(ref)
-            lifecycle={r['product']:r for r in c.execute('SELECT * FROM product_lifecycle') if r['product'] in keys}
-            clocks={(r['product'],r['source'],r['observed']):r['basis'] for r in c.execute('SELECT * FROM observation_clock') if r['product'] in keys}
-            changed={r['product']:r['changed'] for r in c.execute("SELECT product,MAX(ts) changed FROM events WHERE kind IN ('restock','soldout') AND ts<=? GROUP BY product",(now+rt.FUTURE_TOLERANCE_S,)) if r['product'] in keys}
+            for ref in records('dmit_reference_stock'):
+                if ref['source'] in policy.DMIT_SPECIAL_SOURCES:references[ref['product']].append(ref)
+            lifecycle={r['product']:r for r in records('product_lifecycle')}
+            clocks={} if summary else {(r['product'],r['source'],r['observed']):r['basis'] for r in records('observation_clock')}
+            events="SELECT product,MAX(ts) changed FROM events"+(where+' AND ' if where else ' WHERE ')+"""
+                kind IN ('restock','soldout') AND ts<=? GROUP BY product"""
+            changed={} if summary else {r['product']:r['changed'] for r in c.execute(events,(*params,now+rt.FUTURE_TOLERANCE_S))}
+            quotes=[] if summary else c.execute('SELECT * FROM quotes'+where+' ORDER BY last_seen DESC,source',params).fetchall()
         result=[]
         for r in rows:
             p=catalog_quality.normalize(json.loads(r['payload']));p['id']=r['id']; obs=observations[r['id']]
@@ -1145,7 +1208,7 @@ class Engine:
                      sources=[{'source':o['source'],'status':o['status'],'observed':o['observed'],'expires_at':rt.expiry(o['observed'],o['ttl']),'received_at':o['received'],'time_basis':clocks.get((r['id'],o['source'],o['observed']),'legacy_unspecified') if o['status'] in ('in','out') else None,'fresh':o['status'] in ('in','out') and fresh(o['observed'],now,o['ttl'])} for o in obs])
             p['inventory_observation']=contract.observation_class(p)
             result.append(p)
-        with self.core.db() as c:features.attach_quotes(c,result,now)
+        if not summary:features.attach_quotes(None,result,now,records=quotes)
         return result
 
     def status(self, rows=None, now=None):
@@ -1177,7 +1240,7 @@ class Engine:
                     h['last_success_at']=None
             counts={r['source']:r['n'] for r in c.execute("SELECT source,COUNT(*) n FROM observations WHERE observed+ttl>=? AND observed<=? AND status IN ('in','out') AND NOT EXISTS (SELECT 1 FROM product_lifecycle l WHERE l.product=observations.product AND l.archived_at>observations.observed) GROUP BY source",(now,now+5))}
             mapping_count=c.execute('SELECT COUNT(*) FROM source_ids').fetchone()[0]
-        rows=self.products(now) if rows is None else rows
+        rows=self.products(now,summary=True) if rows is None else rows
         stats=contract.stock_counts(rows)
         return {'sources':health,'stock_counts':stats,'coverage':counts,'total':len(rows),'fresh':stats['verified'],
                 'classification':{k:stats[k] for k in ('in','out')},
@@ -1934,7 +1997,7 @@ def whmcs_state(html,url,pid,hosts,requested_url=None,expected_name=None):
         # Only a merchant-reviewed exact slug/PID alias may identify a
         # redirected WHMCS error page. Never accept a generic category redirect.
         from discovery import product_link
-        merchant=next((m for m in ('spartanhost','buyvm','bwh','dmit','greencloud') if u.hostname in hosts_for(m)),None)
+        merchant=next((m for m in ('spartanhost','buyvm','bwh','dmit','greencloud','hostdare') if u.hostname in hosts_for(m)),None)
         if not merchant or not requested_url:return 'unknown'
         link=product_link(url,merchant,hosts)
         start=product_link(requested_url,merchant,hosts)
@@ -2032,12 +2095,16 @@ class WHMCS(Adapter):
         for row in candidates:queues[row[0]].append(row)
         # Bounded, deadline-aware batches. Keep the original request gap and
         # per-sweep cap; a backlog causes an earlier *next* sweep.
-        with self.e.core.db() as c:watched={r[0] for r in c.execute('SELECT DISTINCT product FROM subs')}
+        with self.e.core.db() as c:
+            watched={r[0] for r in c.execute('SELECT DISTINCT product FROM subs')}
+            paused=probe_snoozes(c,int(time.time()))
         limit=env_int('WHMCS_MAX_PER_MERCHANT')
         now=int(time.time());mono=time.monotonic()
         for m,items in list(queues.items()):
             indexed={x[2]['id']:x for x in items}
             order=stock_refresh_schedule([x[2] for x in items],now,mono,self.last_attempt,self.interval,max(self.gap,env_int('DISCOVERY_GAP')),max(self.e.ttl,self.interval*3),watched,self.waiting_since)
+            stats[m]['paused']=sum(k in paused for k in order)
+            order=[k for k in order if k not in paused]
             self.backlog[m]=len(order)>limit
             stats[m]['candidates']=len(items)
             if self.next_due.get(m,0)-mono>self.gap:
@@ -2070,7 +2137,12 @@ class WHMCS(Adapter):
                     if ts is None:st='unknown'
                     with self.e.core.db(write=True) as c:
                         if st=='unknown' and not unlisted:
-                            self.e.check_product(c,r['id'],self.name,'expired_http_response' if ts is None else 'no_explicit_stock_signal',now,ts)
+                            reason='expired_http_response' if ts is None else 'no_explicit_stock_signal'
+                            if reason=='no_explicit_stock_signal' and m=='hostdare' and final!=url:
+                                from discovery import product_link
+                                target=product_link(final,m,HOSTS[m])
+                                if not target or target[1]!=pid:reason='redirect_or_identity_unconfirmed'
+                            self.e.check_product(c,r['id'],self.name,reason,now,ts)
                         else:
                             self.e.ingest(c,self.name,r,m+':'+pid,st,ts,now,ttl=ttl,check_reason='confirmed_unlisted' if unlisted else None)
                     count+=st!='unknown';stats[m]['valid']+=int(st!='unknown')
@@ -2086,7 +2158,7 @@ class WHMCS(Adapter):
 
         for m,s in stats.items():
             if s['cooldown']:continue
-            self.e.health('whmcs.merchant.'+m,'ok' if s['valid'] else 'error' if s['attempted'] else 'standby',f"{s['valid']}/{s['attempted']} 明确库存，{s['candidates']} 候选，{s['errors']} 请求失败，{s['deferred']} 冷却跳过")
+            self.e.health('whmcs.merchant.'+m,'ok' if s['valid'] else 'error' if s['attempted'] else 'standby',f"{s['valid']}/{s['attempted']} 明确库存，{s['candidates']} 候选，{s['paused']} 延后，{s['errors']} 请求失败，{s['deferred']} 冷却跳过")
         if attempted and not count:
             raise ValueError(f'{attempted} 个商品页未取得明确库存；'+('; '.join(errors)[:100] if errors else '页面规则待真实样本验证'))
         return f'{count}/{attempted} 个本轮有效商品页观测；{len(candidates)} 个待补测 PID'

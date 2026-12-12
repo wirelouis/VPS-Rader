@@ -81,16 +81,31 @@ def main():
        page.keyboard.press('Escape')
        expect(page.locator('#filters-toggle')).to_be_focused()
        open_filters()
+       page.locator('#filter-drawer').evaluate('(d)=>Promise.all(d.getAnimations().map(a=>a.finished))')
       page.screenshot(path=str(a.screenshots/f'{width}-filters.png'))
      city.get_by_role('button',name='清除已选机房').click()
      expect(page.locator('#region')).to_have_value('JP')
      clear_filters()
-     page.locator('#stat-in').click();expect(page.locator('#stat-in')).to_have_attribute('aria-pressed','true');page.locator('#stat-out').click();expect(page.locator('#stock')).to_have_value('out');assert page.evaluate("[...document.querySelectorAll('#rows tr[data-product]')].every(tr=>tr.dataset.stock==='out')");assert page.locator('.stats button[aria-pressed=true]').count()==1;page.locator('#stat-all').click();assert page.locator('.stats button[aria-pressed=true]').count()==1;page.locator('#tab-activity').click();expect(page.locator('#activity-panel')).to_be_visible();expect(page.locator('#unavailable-count')).not_to_have_text('—');page.locator('#events-all').click();page.locator('#tab-products').click();page.locator('#theme-toggle').click();page.locator('#theme-toggle').click();expect(page.locator('html')).to_have_attribute('data-theme','dark');page.locator('#theme-toggle').click()
+     page.locator('#quick-in').click();expect(page.locator('#quick-in')).to_have_attribute('aria-pressed','true');page.locator('#quick-out').click();expect(page.locator('#stock')).to_have_value('out');assert page.evaluate("[...document.querySelectorAll('#rows tr[data-product]')].every(tr=>tr.dataset.stock==='out')");assert page.locator('.stock-tabs button[aria-pressed=true]').count()==1;page.locator('#quick-all').click();assert page.locator('.stock-tabs button[aria-pressed=true]').count()==1;page.locator('#tab-activity').click();expect(page.locator('#activity-panel')).to_be_visible();expect(page.locator('#unavailable-count')).not_to_have_text('—');page.locator('#events-all').click();page.locator('#tab-products').click();page.locator('#theme-toggle').click();page.locator('#theme-toggle').click();expect(page.locator('html')).to_have_attribute('data-theme','dark');page.locator('#theme-toggle').click()
+     page.locator('#query').fill('LIFT S2|S3')
+     expect(page.locator('#search-explanation')).to_contain_text('必须包含 lift')
+     assert page.evaluate('RadarQuery.keywords("LIFT S2|S3")')=={'keyword_all':['lift'],'keyword':['s2','s3']}
+     assert page.evaluate('RadarQuery.keywords("New York | Tokyo")')=={'keyword':['new york','tokyo']}
+     assert page.evaluate("RadarQuery.state({status:'in',stock_verified:false,reference_stock:{recent:false}})")== 'out'
      page.locator('#query').fill('DMIT MALIBU');expect(page.locator('#rows')).to_contain_text('MALIBU');assert page.locator('#quick-out-count').inner_text()==page.evaluate("String(all.filter(p=>visibleCatalog(p)&&p.status==='out'&&RadarQuery.matches({keyword_all:['dmit','malibu']},p)).length)");expect(page.locator('#rows .spec-grid').first).to_contain_text('1');expect(page.locator('#rows .provider-mark').first).to_be_visible()
+     page.locator('#quick-out').click()
+     expect(page.locator('#query')).to_have_value('DMIT MALIBU')
+     page.locator('#quick-all').click()
+     page.locator('#rows .product-title').first.click()
+     expect(page.locator('#history-dialog')).to_be_visible()
+     page.keyboard.press('Escape')
+     expect(page.locator('#history-dialog')).to_be_hidden()
      page.locator('#rows button').filter(has_text='详情').first.click();expect(page.locator('#history-dialog')).to_be_visible();expect(page.locator('#history-info')).not_to_contain_text('正在');expect(page.locator('#history-specs .spec-grid')).to_be_visible();expect(page.locator('#history-actions')).to_contain_text('订阅补货提醒');expect(page.locator('#history-price')).to_be_visible();expect(page.locator('#history-title')).to_contain_text('MALIBU');assert not page.locator('#history-info').inner_text().startswith('dmit:');page.locator('.detail-raw summary').click();expect(page.locator('#history-raw')).to_contain_text('MALIBU')
      page.locator('#history-close').click();page.locator('#rows tr').filter(has_text='MALIBU').first.locator('.pin').click();page.locator('#quick-pinned').click();expect(page.locator('#rows')).to_contain_text('MALIBU');page.locator('#quick-out').click();expect(page.locator('#stock')).to_have_value('out');page.locator('#quick-special').click();expect(page.locator('#kind')).to_have_value('special');expect(page.locator('#quick-pinned')).to_have_attribute('aria-pressed','true');expect(page.locator('#quick-out')).to_have_attribute('aria-pressed','true');expect(page.locator('#quick-special')).to_have_attribute('aria-pressed','true');assert page.evaluate("lastFiltered.length===1&&lastFiltered[0].kind==='special'&&lastFiltered[0].status==='out'&&pins.has(lastFiltered[0].id)");assert page.evaluate("Number(document.querySelector('#total').textContent.replaceAll(',',''))===all.length");page.locator('#quick-all').click();expect(page.locator('#stock')).to_have_value('');expect(page.locator('#quick-special')).to_have_attribute('aria-pressed','true');expect(page.locator('#quick-pinned')).to_have_attribute('aria-pressed','true');clear_filters();page.locator('#quick-in').click();expect(page.locator('#stock')).to_have_value('in');clear_filters();assert page.locator('#query').input_value()=='' and page.locator('#stock').input_value()=='';page.locator('#quick-special').click();assert page.locator('#quick-special').get_attribute('aria-pressed')=='true';clear_filters();page.locator('#sort-order').select_option('price');assert '币种与账期' in page.locator('#count').inner_text();clear_filters();
      if width<650:expect(page.locator('.catalog-main table')).to_have_css('display','block')
      page.locator('#tab-merchants').click();expect(page.locator('#coverage')).to_be_visible()
+     expect(page.locator('#query')).to_be_hidden()
+     expect(page.locator('#coverage-query')).to_be_visible()
      assert page.locator('#coverage-rows tr').count()>=len(app.registry.REGISTRY),'merchant coverage missing'
      assert page.evaluate("merchantRows.every(r=>r.products===r.in_stock+r.out_of_stock&&r.fresh<=r.products)")
      assert page.locator('#coverage-rows').get_by_text('历史停售',exact=False).count()==0
@@ -106,7 +121,10 @@ def main():
      def evaluate(expression):return cdp.send('Runtime.evaluate',{'expression':expression,'returnByValue':True})['result'].get('value')
      assert evaluate('document.documentElement.scrollWidth <= innerWidth+1'),'page horizontal overflow'
      if a.screenshots:
+      if mobile:page.locator('#view-cards').click()
+      page.locator('#query').blur()
       a.screenshots.mkdir(parents=True,exist_ok=True);page.screenshot(path=str(a.screenshots/f'{width}.png'),full_page=True)
+     page.locator(".sync-info summary").click();expect(page.locator("#available")).to_be_visible()
      page.route('**/api/dashboard?view=compact',lambda route:route.abort());evaluate('refresh()');expect(page.locator('#status')).to_contain_text('自动重试中',timeout=20000)
      assert page.locator('#available').inner_text()=='0','unverified stock cannot appear available'
      assert evaluate("all.every(r=>r.status==='out'&&!r.stock_verified)"), 'unverified stock promoted'

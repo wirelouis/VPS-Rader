@@ -470,48 +470,8 @@ def bot_loop():
   except Exception as e:meta('tg_status',type(e).__name__);time.sleep(max(5,getattr(e,'retry',0)))
 
 def outbox_once():
- ttl=policy.env_int('NOTIFICATION_TTL')
- with db(write=True,priority=True) as c:
-  c.execute("UPDATE outbox SET sent=1,delivery_state='expired',finished_at=? WHERE sent=0 AND event IN (SELECT id FROM events WHERE ts<?)",(int(time.time()),int(time.time())-ttl))
-  rows=c.execute('SELECT o.*, e.product, e.ts, e.source, e.kind FROM outbox o JOIN events e ON e.id=o.event WHERE o.sent=0 AND o.next_try<=? ORDER BY o.event LIMIT 30',(int(time.time()),)).fetchall()
- for r in rows:
-  now=int(time.time())
-  with db() as c:
-   if not bot_identity_ready(c):return
-   payload_row=c.execute('SELECT payload FROM products WHERE id=?',(r['product'],)).fetchone()
-   winner=ENGINE.winner(c,r['product'],now)
-   reference=r['kind']=='reference_restock'
-   resumed=r['kind']=='monitor_resumed'
-   ref=c.execute('SELECT * FROM dmit_reference_stock WHERE product=? AND source=?',(r['product'],r['source'])).fetchone() if reference else None
-   ref_ok=bool(ref and ref['status']=='in' and ref['changed_at']==r['ts'] and 0<=now-ref['received_at']<=1800 and (not winner or winner['status']=='in'))
-   active=payload_row and chat_allowed(r['chat']) and subscriptions.notification_state(c,r['chat'])!='reauthorize' and r['chat'] in features.eligible_chats(c,json.loads(payload_row['payload']),now,r['source'] if reference else winner['source'] if winner else None)
-   if resumed:
-    active=active and c.execute('SELECT 1 FROM subs WHERE product=? AND chat=?',(r['product'],r['chat'])).fetchone()
-   newer=c.execute("SELECT 1 FROM events WHERE product=? AND id>? AND kind='soldout'",(r['product'],r['event'])).fetchone()
-   pending=c.execute('SELECT 1 FROM outbox WHERE event=? AND chat=? AND sent=0',(r['event'],r['chat'])).fetchone()
-   payload=json.loads(payload_row['payload']) if payload_row else {}
-   message=r['message'] if reference else ENGINE.resume_message(c,payload,now,winner) if resumed and payload and winner else ENGINE.alert_message(c,payload,now,winner['source'],r['ts']) if payload and winner else ''
-   url=payload.get('url','')
-  outcome='cancelled'
-  if not rt.fresh(r['ts'],now,ttl):outcome='expired'
-  elif pending and active and not newer and (ref_ok if reference else winner and winner['status']=='in' and winner['source']==r['source'] and now-r['ts']<=winner['ttl']):
-   try:
-    send(r['chat'],message,[[{'text':'查看商品','url':url}]] if url else None)
-    outcome='delivered';meta('tg_delivery_status','ok')
-    with db(write=True) as c:subscriptions.delivery(c,r['chat'],'ok')
-   except Exception as e:
-    error='HTTP '+str(e.code) if isinstance(e,TelegramError) else type(e).__name__
-    meta('tg_delivery_status',error)
-    permanent=isinstance(e,TelegramError) and e.code in (400,403,404)
-    delay=max(min(2**min(r['attempts']+1,6),60),getattr(e,'retry',0))
-    with db(write=True,priority=True) as c:
-     c.execute('UPDATE outbox SET attempts=attempts+1,next_try=?,sent=?,delivery_state=?,finished_at=?,last_error=? WHERE event=? AND chat=?',(now+delay,int(permanent),'permanent_error' if permanent else 'pending',now if permanent else 0,error,r['event'],r['chat']))
-     if permanent:subscriptions.delivery(c,r['chat'],'unreachable')
-     if isinstance(e,TelegramError) and e.code==429:c.execute('UPDATE outbox SET next_try=MAX(next_try,?) WHERE sent=0',(now+delay,))
-    if isinstance(e,TelegramError) and e.code==429:return
-    continue
-  finished_ms=int(time.time()*1000)
-  with db(write=True,priority=True) as c:c.execute('UPDATE outbox SET sent=1,delivery_state=?,finished_at=?,delivered_at_ms=? WHERE event=? AND chat=?',(outcome,finished_ms//1000,finished_ms if outcome=='delivered' else 0,r['event'],r['chat']))
+ import delivery
+ delivery.dispatch(sys.modules[__name__])
 
 def recent_activity(now=None):
  now=int(time.time()) if now is None else now
@@ -533,7 +493,7 @@ def delivery_status():
   values=sorted(values)
   return {'samples':len(values),'p50_ms':values[(len(values)-1)//2] if values else None,'p95_ms':values[(95*len(values)+99)//100-1] if values else None,'max_ms':values[-1] if values else None}
  latency={'queue_to_delivery':stats([r['delivered_at_ms']-r['queued_at_ms'] for r in recent]),'observation_to_delivery':stats([max(0,r['delivered_at_ms']-1000*r['ts']) for r in recent]),'sample_limit':200}
- terminal=counts.get('delivered',0)+counts.get('permanent_error',0)+counts.get('expired',0)
+ terminal=counts.get('unknown',0)+counts.get('delivered',0)+counts.get('permanent_error',0)+counts.get('expired',0)
  return {'enabled':bool(TOKEN),'counts':counts,'delivery_success_rate':counts.get('delivered',0)/terminal if terminal else None,'delivery_success_denominator':terminal,'oldest_pending_age':max(0,int(time.time())-oldest) if oldest else 0,'last_status':last[0] if last else 'not_started','latency':latency}
 
 def outbox_loop():
@@ -544,14 +504,24 @@ def outbox_loop():
 
 # Compact browser view keeps every raw field used by search/detail/price, but
 # omits repeated source observations and quote history (full API unchanged).
-BROWSE_FIELDS=frozenset('id merchant name pid kind is_special promotion_evidence promotion_offer region region_raw route route_raw category specs traffic price quote price_filter url status stock_verified stock_checked_at stock_received_at stock_changed_at stock_time_basis last_processed_at price_checked_at classification_reason archived_at archive_reason archive_evidence observed last_checked last_observed inventory_source inventory_source_label inventory_observation inventory_state inventory_reason stock_expires_at quote_expires_at display supplement_key subscribe_url availability_policy availability_reason availability_reference availability_expires_at last_known_stock stock_fallbacks reference_stock'.split())
+BROWSE_FIELDS=frozenset('id merchant name pid kind is_special promotion_evidence promotion_offer region region_raw route route_raw category specs traffic price quote quote_alert_eligible price_filter url status stock_verified stock_checked_at stock_received_at stock_changed_at stock_time_basis last_processed_at price_checked_at classification_reason archived_at archive_reason archive_evidence observed last_checked last_observed inventory_source inventory_source_label inventory_observation inventory_state inventory_reason stock_expires_at quote_expires_at display supplement_key subscribe_url availability_policy availability_reason availability_reference availability_expires_at last_known_stock stock_fallbacks reference_stock'.split())
 def public_product_aliases():
  with db() as c:return {r['old_id']:r['product'] for r in c.execute('SELECT old_id,product FROM product_aliases')}
+
+def watch_coverage(rows):
+ # Only aggregate counts are public. Rules can describe arbitrary searches,
+ # so their matches are kept separate from explicit product subscriptions.
+ with db() as c:
+  ids={r[0] for r in c.execute('SELECT DISTINCT product FROM subs')}
+ watched=[p for p in rows if p['id'] in ids]
+ special=[p for p in watched if catalog_quality.is_special(p)]
+ return dict(total=len(watched),verified=sum(bool(p['stock_verified']) for p in watched),
+             special=len(special),special_fast=sum(p['stock_verified'] and p['inventory_source'] not in policy.LOW_FREQUENCY for p in special))
 
 def dashboard_result(compact=False):
  started=rt.now_s();rows=products(started,include_normalized=not compact)
  for r in rows:r['subscribe_url']='https://t.me/'+BOT+'?start=sub_'+token_for(r['id']) if BOT and re.fullmatch(r'[A-Za-z0-9_]+',BOT) else ''
- health=dict(ENGINE.status(rows,now=started),delivery=delivery_status(),database=WRITE_GATE.stats(),clock=ENGINE.clock_status(started))
+ health=dict(ENGINE.status(rows,now=started),delivery=delivery_status(),watch_coverage=watch_coverage(rows),database=WRITE_GATE.stats(),clock=ENGINE.clock_status(started))
  cov=registry.coverage(rows,health['sources'],ENGINE.config)
  return {'version':VERSION,'health':health,'coverage':cov,'products':[{k:v for k,v in r.items() if k in BROWSE_FIELDS} for r in rows] if compact else rows,
          'activity':recent_activity(started),'assets':brand_assets.manifest(),'snapshot_at':started,'time_contract':rt.contract(),'contract_version':contract.VERSION,'product_aliases':public_product_aliases()}
@@ -572,8 +542,10 @@ def product_gaps(rows, engine=None, checks=None, now=None):
  byobs=defaultdict(list);bymap=defaultdict(list);bycheck=defaultdict(dict)
  keys={p.get('id') for p in rows}
  now=rt.now_s() if now is None else now
+ retries={}
  if engine is not None:
   with engine.core.db() as c:
+   retries={r['product']:dict(misses=r['misses'],retry_at=r['retry_at']) for r in c.execute('SELECT * FROM probe_retries')}
    for r in c.execute('SELECT * FROM observations'):
     if r['product'] in keys and r['source'] in public:
      byobs[r['product']].append(dict(r))
@@ -654,7 +626,7 @@ def product_gaps(rows, engine=None, checks=None, now=None):
   if p.get('archived_at'):
    archives.append(dict(item,archive_reason=p.get('archive_reason'),archived_at=p.get('archived_at')))
   if not p.get('stock_verified'):
-   fallback.append(dict(item,classification=p['status'],classification_reason=p.get('classification_reason'),reference_stock=p.get('reference_stock')))
+   fallback.append(dict(item,probe_backoff=retries.get(p['id']),classification=p['status'],classification_reason=p.get('classification_reason'),reference_stock=p.get('reference_stock')))
   if fields:
    # Structured and descriptive input are necessary to distinguish absent
    # source data from a parsing failure. Custom source strings are omitted.
@@ -673,10 +645,10 @@ def accepts_gzip(header):
  return False
 
 class Handler(BaseHTTPRequestHandler):
- def respond(self,data,ctype='application/json; charset=utf-8',status=200,cache='no-store',cookie=None):
+ def respond(self,data,ctype='application/json; charset=utf-8',status=200,cache='no-store',cookie=None,encoded=False):
   if not isinstance(data,bytes):data=json.dumps(data,ensure_ascii=False,separators=(',',':')).encode()
   if cache=='no-store':cache=web_assets.NO_CACHE
-  compress=len(data)>1024 and (ctype.startswith('application/json') or ctype.startswith('text/')) and accepts_gzip(self.headers.get('Accept-Encoding'))
+  compress=not encoded and len(data)>1024 and (ctype.startswith('application/json') or ctype.startswith('text/')) and accepts_gzip(self.headers.get('Accept-Encoding'))
   if compress:data=gzip.compress(data,compresslevel=3,mtime=0)
   try:
    self.connection.settimeout(30)
@@ -685,7 +657,7 @@ class Handler(BaseHTTPRequestHandler):
    if cache==web_assets.NO_CACHE:
     self.send_header('CDN-Cache-Control','no-store');self.send_header('Pragma','no-cache');self.send_header('Expires','0')
    if cookie is not None:self.send_header('Set-Cookie',cookie)
-   if compress:self.send_header('Content-Encoding','gzip')
+   if encoded or compress:self.send_header('Content-Encoding','gzip')
    self.end_headers();self.wfile.write(data)
   except (BrokenPipeError,ConnectionResetError,socket.timeout):
    # Client cancellation does not indicate a source or database failure.
@@ -897,7 +869,7 @@ class Handler(BaseHTTPRequestHandler):
    if not row:return self.respond({'error':'套餐不存在。'},status=404)
    p=catalog_display.decorate(json.loads(row['payload']));m=p.get('merchant','')
    if m in registry.RETIRED:return self.respond({'error':'套餐已停止监控。'},status=404)
-   current=next((r for r in ENGINE.products(merchant=m) if r['id']==key),None)
+   current=next((r for r in ENGINE.products(product_id=key) if r['id']==key),None)
    if current:p=catalog_display.decorate(current)
    return self.respond({'id':key,'name':p.get('name',''),'merchant_name':registry.REGISTRY.get(m,{}).get('name',m),'display':p['display'],'normalized':contract.normalized_product(p)})
   if path=='/api/subscription-options':
@@ -908,19 +880,22 @@ class Handler(BaseHTTPRequestHandler):
   if path=='/api/dashboard':
    compact=urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).get('view',[''])[0]=='compact'
    if compact and self.headers.get('X-Radar-Snapshot')=='1':
-    raw=DASHBOARD_SNAPSHOT.get()
-    if raw is not None:return self.respond(raw)
+    compressed=accepts_gzip(self.headers.get('Accept-Encoding'))
+    raw=DASHBOARD_SNAPSHOT.get(compressed=compressed)
+    if raw is not None:return self.respond(raw,encoded=compressed)
    try:data=DASHBOARD_CACHE.get((DB,ENGINE,compact),lambda:dashboard_result(compact))
    except DashboardBusy:return self.respond({'error':'库存正在更新，请稍后重试。'},status=503)
    except sqlite3.OperationalError:return self.respond({'error':'数据库暂时繁忙，请稍后重试。'},status=503)
    return self.respond(data)
   if path in ('/api/products','/api/summary'):
-   now=rt.now_s();rows=products(now,include_normalized=path=='/api/products')
-   for r in rows:r['subscribe_url']='https://t.me/'+BOT+'?start=sub_'+token_for(r['id']) if BOT and re.fullmatch(r'[A-Za-z0-9_]+',BOT) else ''
+   now=rt.now_s()
    if path=='/api/summary':
+    rows=ENGINE.products(now,summary=True)
     health=dict(ENGINE.status(rows,now=now),delivery=delivery_status(),database=WRITE_GATE.stats(),clock=ENGINE.clock_status(now))
     result={'version':VERSION,'health':health,'coverage':registry.coverage(rows,health['sources'],ENGINE.config),'as_of':now,'time_contract':rt.contract()}
     return self.respond(result)
+   rows=products(now,include_normalized=True)
+   for r in rows:r['subscribe_url']='https://t.me/'+BOT+'?start=sub_'+token_for(r['id']) if BOT and re.fullmatch(r'[A-Za-z0-9_]+',BOT) else ''
    return self.respond(rows)
   if path=='/api/diagnostics':
    now=rt.now_s();rows=products(now);health=ENGINE.status(rows,now=now);cov=registry.coverage(rows,health['sources'],ENGINE.config)
@@ -930,7 +905,7 @@ class Handler(BaseHTTPRequestHandler):
    def safe_check(h):
     return {k:h.get(k) for k in ('name','status','last_success','last_success_at','reported_at','last_transport_ok_at','interval_s','mode','schedule','schedule_scope','failures','detail')}
    checks=[safe_check(h) for h in health['sources'] if h['name'].split('.')[0] in prefixes]
-   return self.respond({'version':VERSION,'server_time':now,'time_contract':rt.contract(),'coverage':{k:v for k,v in cov.items() if k!='merchants'},'sources':checks,'inventory_states':health['inventory_states'],'product_gaps':product_gaps(rows,ENGINE,checks,now),'runtime':dict(ENGINE.diagnostics(),settings=policy.public_settings(),database=WRITE_GATE.stats(),clock=ENGINE.clock_status(now),dashboard=DASHBOARD_CACHE.stats()),'merchants':[{k:m[k] for k in ('id','name','products','fresh','fast_fresh','direct_fresh','monitor_state','sources','catalog_only','check_failed','stale','in_stock','out_of_stock','fallback_out','operation_state','inventory_coverage','last_stock_checked_at')} for m in cov['merchants']]})
+   return self.respond({'version':VERSION,'server_time':now,'time_contract':rt.contract(),'coverage':{k:v for k,v in cov.items() if k!='merchants'},'sources':checks,'inventory_states':health['inventory_states'],'product_gaps':product_gaps(rows,ENGINE,checks,now),'watch_coverage':watch_coverage(rows),'runtime':dict(ENGINE.diagnostics(),settings=policy.public_settings(),database=WRITE_GATE.stats(),clock=ENGINE.clock_status(now),dashboard=DASHBOARD_CACHE.stats()),'merchants':[{k:m[k] for k in ('id','name','products','fresh','fast_fresh','direct_fresh','monitor_state','sources','catalog_only','check_failed','stale','in_stock','out_of_stock','fallback_out','operation_state','inventory_coverage','last_stock_checked_at')} for m in cov['merchants']]})
   if path=='/api/status':return self.respond(dict(ENGINE.status(),delivery=delivery_status(),database=WRITE_GATE.stats(),clock=ENGINE.clock_status()))
   if path=='/api/merchants':
    now=rt.now_s();rows=products(now);return self.respond(registry.coverage(rows,ENGINE.status(rows,now=now)['sources'],ENGINE.config))
@@ -941,7 +916,7 @@ class Handler(BaseHTTPRequestHandler):
     if not c.execute('SELECT 1 FROM products WHERE id=?',(key,)).fetchone():return self.send_error(404)
     return self.respond(features.history(c,key))
   if path=='/api/contract':return self.respond(contract.public_contract())
-  if path=='/api/version':return self.respond({'version':VERSION,'contract_version':contract.VERSION,'database_version':radar_db.SCHEMA_VERSION})
+  if path=='/api/version':return self.respond({'version':VERSION,'contract_version':contract.VERSION,'database_version':radar_db.SCHEMA_VERSION,'commit':os.getenv('RADAR_COMMIT','local'),'built_at':os.getenv('RADAR_BUILT_AT','unknown')})
   if path=='/healthz':return self.respond({'ok':True})
   if path=='/readyz':
    health=ENGINE.status();data=json.dumps({'ready':health['fresh']>0,'fresh_products':health['fresh'],'total':health['total']}).encode()

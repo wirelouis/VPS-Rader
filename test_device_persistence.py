@@ -104,11 +104,11 @@ class DevicePersistence(unittest.TestCase):
             c.execute('PRAGMA user_version=5')
         old_engine=app.ENGINE;old_engine.stop.set();app.init()
         with app.db(write=True) as c:sub.verified_bot(c,123)
-        self.assertTrue(pathlib.Path(app.DB+'.before-schema-6.bak').exists())
+        self.assertTrue(pathlib.Path(app.DB+'.before-schema-7.bak').exists())
         after=self.session(token)[1]
         self.assertEqual((after['state'],after['device'],after['expires_at']),(before['state'],before['device'],before['expires_at']))
         with app.db() as c:
-            self.assertEqual(c.execute('PRAGMA user_version').fetchone()[0],6)
+            self.assertEqual(c.execute('PRAGMA user_version').fetchone()[0],7)
             self.assertEqual(sub.session_info(c,token)['browser_key'],sub.browser_key(self.browser))
         self.assertEqual(self.session(self.pair())[1]['device'],before['device'])
 

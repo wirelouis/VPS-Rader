@@ -8,7 +8,10 @@ def write_report(path,report):
  path.parent.mkdir(parents=True,exist_ok=True);tmp=path.with_suffix(path.suffix+'.tmp');tmp.write_text(json.dumps(report,ensure_ascii=False,indent=2)+'\n');tmp.replace(path)
 
 def main():
- p=argparse.ArgumentParser(description=__doc__);p.add_argument('--url',default='http://127.0.0.1:8080');p.add_argument('--require-merchants',type=int,default=50);p.add_argument('--require-merchant-ids',default='',help='Comma-separated required merchant IDs, in addition to numeric threshold');p.add_argument('--allow-low-frequency',action='store_true',help='Accept fresh low-frequency observations as well as realtime ones; report separately');p.add_argument('--wait',type=int,default=0,help='Maximum seconds to allow workers to establish live coverage');p.add_argument('--report',type=pathlib.Path);p.add_argument('--require-zero-pending',action='store_true',help='Require every record including historical records to have verified stock');p.add_argument('--require-complete-specs',action='store_true',help='Require CPU, RAM, disk, traffic and bandwidth on every record');a=p.parse_args()
+ p=argparse.ArgumentParser(description=__doc__);p.add_argument('--url',default='http://127.0.0.1:8080');p.add_argument('--require-merchants',type=int,default=50);p.add_argument('--require-merchant-ids',default='',help='Comma-separated required merchant IDs, in addition to numeric threshold');p.add_argument('--allow-low-frequency',action='store_true',help='Accept fresh low-frequency observations as well as realtime ones; report separately');p.add_argument('--wait',type=int,default=0,help='Maximum seconds to allow workers to establish live coverage');p.add_argument('--report',type=pathlib.Path);p.add_argument('--require-zero-pending',action='store_true',help='Require every record including historical records to have verified stock');p.add_argument('--require-complete-specs',action='store_true',help='Require CPU, RAM, disk, traffic and bandwidth on every record');p.add_argument('--baseline',action='store_true');a=p.parse_args()
+ if a.baseline:
+  cfg=json.loads((pathlib.Path(__file__).resolve().parents[1]/'data/acceptance.json').read_text())
+  a.require_merchants=cfg['minimum'];a.require_merchant_ids=','.join(cfg['required'])
  if a.require_merchants<1 or a.wait<0:p.error('invalid threshold')
  required=set(filter(None,a.require_merchant_ids.split(',')));deadline=time.monotonic()+a.wait;last={};best=None;attempts=0
  while True:
@@ -27,6 +30,8 @@ def main():
    print(f"{c['live_merchants']}/{c['target_merchants']} merchants, {h['fresh']} fresh products; threshold {a.require_merchants}",flush=True)
   except Exception as e:
    last={'mode':'running_service','checked_at':int(time.time()),'passed':False,'error':f'{type(e).__name__}: {e}'};print(last['error'],flush=True)
+  if 'coverage' in last and (a.require_merchants>last['coverage']['target_merchants'] or required-{x['id'] for x in last['merchants'] if x['target']}):
+   last.update(passed=False,error='Acceptance baseline exceeds registered merchants');deadline=time.monotonic()
   attempts+=1;last['attempts']=attempts;last['best_observed_coverage']=best;last['complete']=False
   if a.report:write_report(a.report,last)
   if last.get('passed') or time.monotonic()>=deadline:break

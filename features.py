@@ -43,9 +43,13 @@ def init(c):
     CREATE INDEX IF NOT EXISTS outbox_ready ON outbox(sent,next_try,event);
     ''')
     cols={r['name'] for r in c.execute('PRAGMA table_info(outbox)')}
-    for name,definition in [('delivery_state',"TEXT DEFAULT 'pending'"),('finished_at','INTEGER DEFAULT 0'),('last_error',"TEXT DEFAULT ''"),('queued_at_ms','INTEGER DEFAULT 0'),('delivered_at_ms','INTEGER DEFAULT 0')]:
+    for name,definition in [('delivery_state',"TEXT DEFAULT 'pending'"),('finished_at','INTEGER DEFAULT 0'),('last_error',"TEXT DEFAULT ''"),('queued_at_ms','INTEGER DEFAULT 0'),('delivered_at_ms','INTEGER DEFAULT 0'),('claim_id',"TEXT DEFAULT ''"),('lease_until','INTEGER DEFAULT 0'),('message_id','INTEGER')]:
         if name not in cols:c.execute('ALTER TABLE outbox ADD COLUMN '+name+' '+definition)
     c.execute("UPDATE outbox SET delivery_state='closed_legacy' WHERE sent=1 AND delivery_state='pending'")
+    c.execute("CREATE INDEX IF NOT EXISTS outbox_chat_events ON outbox(chat,event DESC)")
+    c.execute("CREATE INDEX IF NOT EXISTS outbox_counts ON outbox(delivery_state)")
+    c.execute("""CREATE INDEX IF NOT EXISTS outbox_recent_delivery ON outbox(delivered_at_ms DESC)
+        WHERE delivery_state='delivered' AND queued_at_ms>0 AND delivered_at_ms>=queued_at_ms""")
     if not c.execute("SELECT 1 FROM meta WHERE key='quotes_v3'").fetchone():
         # Reference archive prices are NOT copied into observed history.
         c.execute("INSERT INTO meta VALUES('quotes_v3','1')")
@@ -60,9 +64,10 @@ def record_quote(c,key,source,price,seen):
     c.execute('''INSERT INTO quotes(product,source,price,first_seen,last_seen) VALUES(?,?,?,?,?)
       ON CONFLICT(product,source) DO UPDATE SET price=excluded.price,last_seen=excluded.last_seen''',(key,source,price,seen,seen))
 
-def attach_quotes(c,rows,now,ttl=rt.PRICE_TTL_S):
+def attach_quotes(c,rows,now,ttl=rt.PRICE_TTL_S,*,records=None):
     all_quotes={}
-    for r in c.execute('SELECT * FROM quotes ORDER BY last_seen DESC,source'):
+    if records is None:records=c.execute('SELECT * FROM quotes ORDER BY last_seen DESC,source')
+    for r in records:
         all_quotes.setdefault(r['product'],[]).append(dict(r))
     for p in rows:
         quotes=all_quotes.get(p['id'],[]);p['quotes']=quotes
@@ -72,6 +77,7 @@ def attach_quotes(c,rows,now,ttl=rt.PRICE_TTL_S):
         if q is None:q=next((q for q in fresh if q['source']!='catalog' and price_fields(q['price'])),None)
         if q is None:q=fresh[0] if fresh else None
         p['quote']=q or None
+        p['quote_alert_eligible']=bool(q and select_alert_quote(fresh,now,p.get('inventory_source'))==q)
         p['quote_expires_at']=rt.expiry(q['last_seen'],ttl) if q else 0
         p['price_checked_at']=q['last_seen'] if q and q['source']!='catalog' else None
         p['price_filter']=price_fields(q['price']) if q and q['source']!='catalog' else {}
@@ -133,24 +139,46 @@ def current_quote(c,key,now,source=None):
     rows=c.execute("SELECT * FROM quotes WHERE product=? AND source NOT IN ('catalog') AND last_seen>=? AND last_seen<=? ORDER BY (source=?) DESC,last_seen DESC,source",(key,now-rt.PRICE_TTL_S,now+rt.FUTURE_TOLERANCE_S,source or '')).fetchall()
     return next((r for r in rows if price_fields(r['price'])),None)
 
-def alert_quote(c,key,now,source):
-    # Match alerts against the same quote displayed in the sent message.
-    if source in ('ppflight','ovh','vmrack','official','detail','whmcs','gap','custom'):
-        return current_quote(c,key,now,source)
-    if not source:return None
-    row=c.execute('SELECT * FROM quotes WHERE product=? AND source=? AND last_seen>=? AND last_seen<=?',(key,source,now-rt.PRICE_TTL_S,now+rt.FUTURE_TOLERANCE_S)).fetchone()
-    return row if row and price_fields(row['price']) else None
+CROSS_SOURCE_PRICES = frozenset(('ppflight','ovh','vmrack','official','detail','whmcs','gap','custom'))
 
-def eligible_chats(c,p,now,source=None):
+
+def select_alert_quote(rows, now, source):
+    """Use a same-source valid quote first, with explicit direct-adapter exceptions."""
+    if not source:
+        return None
+    fallback=None
+    for q in rows:
+        if q['source']=='catalog' or not rt.fresh(q['last_seen'],now,rt.PRICE_TTL_S) or not price_fields(q['price']):
+            continue
+        if q['source']==source:
+            return q
+        if source in CROSS_SOURCE_PRICES and fallback is None:
+            fallback=q
+    return fallback
+
+
+def alert_quote(c,key,now,source):
+    rows=c.execute('SELECT * FROM quotes WHERE product=? ORDER BY last_seen DESC,source',(key,))
+    return select_alert_quote(rows,now,source)
+
+
+def eligible_chats(c,p,now,source=None,*,recipient=None):
     if p.get('merchant') in RETIRED or catalog_quality.non_vps(p):return set()
-    chats={r['chat'] for r in c.execute('SELECT chat FROM subs WHERE product=?',(p['id'],))}
+    clause=' AND chat=?' if recipient is not None else ''
+    params=(recipient,) if recipient is not None else ()
+    chats={r['chat'] for r in c.execute('SELECT chat FROM subs WHERE product=?'+clause,(p['id'],*params))}
+    if recipient is not None and chats:return chats
     # Conditions are only checked against actual recently observed quotes, not historic reference prices.
     p=dict(p);q=alert_quote(c,p['id'],now,source)
     p['price_filter']=price_fields(q['price']) if q and q['source']!='catalog' else {}
     p=catalog_display.decorate(p)
-    for r in c.execute('SELECT chat,filters FROM rules WHERE enabled=1'):
+    matched={}
+    for r in c.execute('SELECT chat,filters FROM rules WHERE enabled=1'+clause,params):
         try:
-            if match(json.loads(r['filters']),p):chats.add(r['chat'])
+            raw=r['filters']
+            if r['chat'] in chats:continue
+            if raw not in matched:matched[raw]=match(json.loads(raw),p)
+            if matched[raw]:chats.add(r['chat'])
         except (ValueError,KeyError,TypeError):continue
     return chats
 

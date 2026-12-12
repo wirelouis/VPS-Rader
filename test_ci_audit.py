@@ -38,6 +38,17 @@ class AuditPlannerTests(unittest.TestCase):
         self.assertEqual(plan.report()['counts'],{'previously_inconclusive_special':1})
         self.assertNotIn('stock_verified',p)
         self.assertTrue(plan.allows(dict(p,id='bwh:9998',pid='9998',url='https://bandwagonhost.com/cart.php?a=add&pid=9998')))
+    def test_limited_rechecks_respect_aggregate_and_archives(self):
+        for m in ('cloudcone','hostdare'):
+            rows=[self.row(id=f'{m}:{i}',merchant=m,pid=str(i),inventory_reason='no_valid_signal',
+                           last_checked=123) for i in range(6)]
+            rows[0]['kind']='historical'
+            initial=[dict(rows[1],stock_verified=True,inventory_source='stockping')]
+            plan=audit.ProbePlan({'merchants':[{'merchant':m,'products':rows}]},initial)
+            for _ in range(2):
+                self.assertEqual([p['id'] for p in rows if plan.allows(p)],[f'{m}:{i}' for i in (2,3,4)])
+            self.assertEqual(len(plan.report()['revisit_candidates']),3)
+
     def test_preserve_verified_and_new_nonarchive(self):
         p=self.row()
         self.assertTrue(self.plan([self.row(stock_verified=True,inventory_source='gap')]).allows(p))
@@ -61,3 +72,21 @@ class AuditPlannerTests(unittest.TestCase):
         audit.run_pipelines(result,[[('official.a',lambda:calls.append('a1')),('details.a',lambda:calls.append('a2'))],[('official.b',lambda:calls.append('b1'))]])
         self.assertLess(calls.index('a1'),calls.index('a2'))
         self.assertTrue(all('elapsed_s' in x for x in result['sources']))
+
+class ReleasePolicyTests(unittest.TestCase):
+    def test_baseline_possible_and_explicit(self):
+        import registry
+        cfg=json.loads((ROOT/'data/acceptance.json').read_text())
+        self.assertEqual(len(set(cfg['required'])),cfg['minimum'])
+        self.assertTrue(set(cfg['required'])<=set(registry.REGISTRY))
+        self.assertTrue(set(cfg['continuous'])<=set(cfg['required']))
+        self.assertIn('lowendrack',cfg['required'])
+        self.assertGreaterEqual(cfg['minimum'],46)
+
+    def test_candidate_does_not_automatically_promote(self):
+        stable=(ROOT/'.github/workflows/release-2.1.yml').read_text()
+        self.assertIn('Candidate builds cannot be promoted',stable)
+        self.assertIn('V2.2 promotion catalogue evidence',stable)
+        self.assertNotIn('"$IMAGE:latest"',stable)
+        self.assertIn('"$IMAGE:stable"',stable)
+        self.assertIn('steps.baseline.outcome', (ROOT/'.github/workflows/live-acceptance.yml').read_text())

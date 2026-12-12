@@ -40,6 +40,7 @@ jobs:
             gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/test.yml/runs" -f branch=main -f event=push -f head_sha="$SHA" -f per_page=100 > /tmp/regression-runs.json
             python -c 'import json,sys; rows=json.load(open("/tmp/regression-runs.json"))["workflow_runs"]; assert any(r["head_sha"]==sys.argv[1] and r["conclusion"]=="success" for r in rows), "Current main has no successful full regression run"' "$SHA"
           fi
+          echo "built_at=$(date -u +%FT%TZ)" >> "$GITHUB_OUTPUT"
           echo "publish=true" >> "$GITHUB_OUTPUT"
           echo "sha=$SHA" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-python@v5
@@ -48,7 +49,7 @@ jobs:
           python-version: '3.12'
       - name: Regression tests (also required for manual builds)
         if: steps.gate.outputs.publish == 'true'
-        run: python -m unittest discover -v
+        run: python -m pip install qrcode==8.2 && python -m unittest discover -v
       - name: Derive immutable preview tag
         if: steps.gate.outputs.publish == 'true'
         id: image
@@ -71,6 +72,9 @@ jobs:
         with:
           context: .
           platforms: linux/amd64,linux/arm64
+          build-args: |
+            RADAR_COMMIT=${{ steps.gate.outputs.sha }}
+            RADAR_BUILT_AT=${{ steps.gate.outputs.built_at }}
           push: true
           tags: ${{ steps.image.outputs.tag }}
           labels: |
