@@ -14,13 +14,19 @@
 <script src="/assets/auth.js"></script>
 </head>
 <body class="subscriptions-page">
-<header class="topbar">
+<header class="topbar"><div class="topbar-inner">
   <div class="topbar-left">
     <a href="/" class="brand"><img class="site-logo" src="/assets/logo.png" alt="" width="26" height="26"><span>VPS Radar</span></a>
-    <nav class="nav-tabs" aria-label="主导航"><a class="nav-tab" href="/">库存总览</a><a class="nav-tab" href="/subscriptions" aria-current="page">订阅管理</a></nav>
+    <nav class="nav-tabs" aria-label="主导航">
+      <a href="/#products"><svg class="i" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4h7v7H3z M14 4h7v7h-7z M3 15h7v5H3z M14 15h7v5h-7z"/></svg>库存</a>
+      <a href="/#activity"><svg class="i" aria-hidden="true" viewBox="0 0 24 24"><path d="M2 12h5l3-8 4 16 3-8h5"/></svg>补货动态</a>
+      <a href="/#merchants"><svg class="i" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 10v10h16V10 M9 20v-6h6v6 M2 9l2-5h16l2 5c0 3-4 4-5 1-1 3-4 3-5 0-1 3-4 3-5 0-1 3-5 2-5-1Z"/></svg>商家</a>
+      <a href="/#health"><svg class="i" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 5c0-4 16-4 16 0s-16 4-16 0v14c0 4 16 4 16 0V5 M4 12c0 4 16 4 16 0"/></svg>数据源</a>
+      <a href="/subscriptions" id="nav-alerts" aria-current="page"><svg class="i" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 17h16c-2-2-2-4-2-7a6 6 0 0 0-12 0c0 3 0 5-2 7 M10 20a2 2 0 0 0 4 0 M12 2v2"/></svg>订阅管理</a>
+    </nav>
   </div>
   <div class="topbar-right">
-    <a id="telegram-account" class="button" href="/subscriptions">Telegram · 检查中</a>
+    <span class="account-link"><svg class="i" aria-hidden="true" viewBox="0 0 24 24"><path d="M21 3 3 10l7 3 3 7 8-17ZM10 13 21 3"/></svg><a id="telegram-account" class="button" href="/subscriptions">Telegram · 检查中</a></span>
     <button class="theme-toggle" id="theme-toggle" type="button" aria-label="切换主题"><svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
           <circle cx="12" cy="12" r="4"></circle>
           <line x1="12" y1="2" x2="12" y2="4"></line>
@@ -35,21 +41,21 @@
           <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
         </svg></button>
   </div>
-</header>
+</div></header>
 
 <main class="alerts-main">
   <section class="radar-instrument-bar subscription-instrument" aria-labelledby="subscription-title">
-    <div class="instrument-meta"><span class="radar-disc" aria-hidden="true"><i></i><b></b></span><div class="instrument-text">
+    <div class="instrument-meta"><div class="instrument-text">
       <h1 id="subscription-title">订阅管理</h1>
-      <p>按套餐或条件监听补货，通过 Telegram 接收提醒。</p>
+      <p>管理通过 Telegram 接收的补货提醒。</p>
     </div></div>
     <nav class="subscription-summary" id="subscription-summary" hidden aria-label="订阅概览">
-      <a href="#saved-rules"><strong id="rule-count">0</strong> 条条件</a>
+      <a href="#saved-rules"><strong id="rule-count">0</strong> 条规则</a>
       <a href="#saved-rules"><strong id="enabled-count">0</strong> 条启用</a>
-      <a href="#saved-items"><strong id="item-count">0</strong> 个关注套餐</a>
+      <a href="#saved-items"><strong id="item-count">0</strong> 个套餐</a>
     </nav>
   </section>
-  <p id="notice" role="status" aria-live="polite"></p>
+  <div class="notice-anchor"><p id="notice" role="status" aria-live="polite"></p><button id="dismiss-notice" aria-label="关闭提示"><svg class="i" aria-hidden="true" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
 
   <section class="alert-card connect-card recovery-card" id="session-recovery" aria-labelledby="recovery-title">
     <div class="alert-heading"><span class="alert-icon recovery-icon" aria-hidden="true">↻</span><div><h2 id="recovery-title">正在检查登录状态</h2><p id="recovery-detail" role="status">正在恢复此浏览器的连接。</p></div></div>
@@ -67,7 +73,7 @@
     </div>
     <section class="login-method" id="telegram-pair" aria-label="Telegram 授权">
       <div id="telegram-start">
-        <p>打开机器人或扫描二维码，确认授权后返回此页即可完成连接。</p>
+        <p>下一步会显示授权链接和二维码。</p>
         <button id="connect-start" class="alert-primary" type="button" disabled>开始连接</button>
       </div>
       <div class="login-waiting" id="telegram-waiting" hidden>
@@ -107,21 +113,21 @@
         <section class="alert-card channel-card" aria-labelledby="channel-title">
           <div class="alert-heading">
             <span class="alert-icon telegram-icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 2 9 15"/><path d="m22 2-7 20-4-9-9-4 20-7"/></svg></span>
-            <div><h2 id="channel-title">Telegram 通知</h2><p id="channel-handle">通过已绑定的机器人接收补货提醒</p></div>
+            <div><h2 id="channel-title">Telegram 通知</h2><p id="channel-handle">已绑定 Telegram 机器人</p></div>
           </div>
           <div class="alert-actions">
             <span class="state-tag state-enabled"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg> 已连接</span>
             <button id="test-notification" type="button">测试通知</button>
             <button id="logout" type="button" hidden>退出此设备</button><button id="switch-account" type="button">切换账号</button><button id="show-devices" type="button">登录设备</button>
           </div>
-        </section>
-        <p id="notification-state" role="status" class="hint"></p><p id="session-detail" class="hint"></p><section class="alert-card" id="device-panel" hidden><div class="alert-heading"><h2>登录设备</h2><button id="hide-devices" type="button">收起</button></div><div id="device-list" class="alert-list"></div><button id="logout-all" class="danger" type="button">退出全部网页设备</button></section><section class="alert-card" id="favorite-panel"><h2>账号收藏</h2><p id="favorite-count" class="hint"></p><button id="merge-favorites" type="button">导入本机访客收藏</button><p class="hint">账号收藏跨设备同步，不会自动变成补货订阅。</p></section>
+          <div class="account-meta"><p id="notification-state" role="status" class="hint"></p><p id="session-detail" class="hint"></p></div></section>
+        <section class="alert-card" id="device-panel" hidden><div class="alert-heading"><h2>登录设备</h2><button id="hide-devices" type="button">收起</button></div><div id="device-list" class="alert-list"></div><button id="logout-all" class="danger" type="button">退出全部网页设备</button></section>
         <section id="follow-section" class="alert-card follow-card" hidden>
           <div class="alert-heading"><span class="alert-icon code-icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h16v7H4zm0 9h16v7H4zM8 7.5h.01M8 16.5h.01"/></svg></span><div><h2>关注所选套餐</h2><p id="follow-name"></p></div></div>
           <button id="follow" type="button" class="alert-primary">订阅补货提醒</button>
         </section>
         <section id="saved-rules" class="alert-card saved-card">
-          <div class="alert-heading"><span class="alert-icon code-icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M7 12h10m-7 6h4"/></svg></span><div><h2>条件订阅</h2><p id="rule-summary"></p></div><button id="new-rule" type="button">新建规则 <span aria-hidden="true">↗</span></button></div>
+          <div class="alert-heading"><span class="alert-icon code-icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M7 12h10m-7 6h4"/></svg></span><div><h2>条件订阅</h2><p id="rule-summary"></p></div><button id="new-rule" type="button">新建规则</button></div>
           <div id="rule-list" class="alert-list"></div>
         </section>
         <section id="saved-items" class="alert-card saved-card">
@@ -129,10 +135,11 @@
           <div id="item-list" class="alert-list"></div>
           <a href="/" class="browse-link"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h7v7H4zm9 0h7v7h-7zM4 13h7v7H4zm9 0h7v7h-7z"/></svg> 浏览库存 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></a>
         </section>
+      <section class="alert-card" id="favorite-panel"><h2>账号收藏</h2><p id="favorite-count" class="hint"></p><button id="merge-favorites" type="button">导入本机访客收藏</button><p class="hint">账号收藏跨设备同步，不会自动变成补货订阅。</p></section>
       </aside>
       <section class="alert-card editor" id="rule-editor" aria-labelledby="editor-title">
         <div class="alert-section-head">
-          <div class="alert-heading"><span class="alert-icon code-icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M7 12h10m-7 6h4"/></svg></span><div><h2 id="editor-title" tabindex="-1">新建订阅</h2><p>确认补货且符合所有已填写条件时通知。</p></div></div>
+          <div class="alert-heading"><span class="alert-icon code-icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M7 12h10m-7 6h4"/></svg></span><div><h2 id="editor-title" tabindex="-1">新建订阅</h2><p>套餐补货时，提醒我符合以下条件的机型。</p></div></div>
           <button id="reset" type="button">清空</button>
         </div>
         <form id="rule-form">
@@ -147,15 +154,15 @@
           <fieldset class="alert-fieldset keywords-fieldset">
             <legend>关键词</legend>
             <div class="alert-fields fields-two">
-              <label><span><b class="logic or">OR</b> 任一匹配</span><input data-field="keyword" placeholder="MALIBU | CORONA"></label>
-              <label><span><b class="logic and">AND</b> 全部包含</span><input data-field="keyword_all" placeholder="例如 LIFT | S2"></label>
+              <label><span>包含任意一个词</span><input data-field="keyword" placeholder="MALIBU | CORONA"></label>
+              <label><span>包含所有词</span><input data-field="keyword_all" placeholder="例如 LIFT | S2"></label>
             </div>
-            <p>多个词用 <code>|</code> 分隔。比如「MALIBU | CORONA」匹配其中任一词。</p>
+            <p>多个关键词用 <code>|</code> 分隔。</p>
           </fieldset>
           <fieldset class="alert-fieldset">
             <legend>预算与账期</legend>
             <div class="alert-fields fields-two">
-              <label><span>套餐类型</span><input data-field="kind" list="kind-list" placeholder="special | regular"><datalist id="kind-list"><option value="special">特价</option><option value="regular">常规</option><option value="unclassified">未分类</option></datalist></label>
+              <label><span>套餐类型</span><select id="pick-kind"><option value="">添加类型</option></select><input data-field="kind" type="hidden"><span id="chosen-kind" class="chosen"></span></label>
               <label><span>付款上限</span><input data-field="max_price" type="number" min="0" step="any" placeholder="50"></label>
               <label><span>币种</span><select data-field="currency"><option value="">不限</option><option>USD</option><option>CNY</option><option>EUR</option><option>GBP</option><option>HKD</option><option>JPY</option><option>TWD</option><option>CAD</option><option>AUD</option><option>SGD</option></select></label>
               <label><span>账期</span><select data-field="cycle"><option value="">不限</option><option value="month">月付</option><option value="quarter">季付</option><option value="halfyear">半年付</option><option value="year">年付</option></select></label>
@@ -185,10 +192,15 @@
 <footer class="footer">VPS Radar <span aria-hidden="true">·</span> 补货提醒</footer>
 
 <script>
-const $=id=>document.getElementById(id),fields=[...document.querySelectorAll('[data-field]')];let editId=null,busy=false,connected=false,switching=false,linkRequest=null,linkTimer=0,linkGeneration=0,pollTask=null,loginMethod='telegram',loginPhase='idle',botInfo=null,botCheck=null,sessionRevision=0,deviceRevision=0,pairProof=null,linkClock=null;const initial=new URLSearchParams(location.search),product=initial.get('product')||'';for(let f of fields){let v=initial.get(f.dataset.field);if(v&&v.length<=150)f.value=v}if(initial.get('review'))document.getElementById('notice').textContent='请确认订阅条件。当前库存、收藏和数据来源不作为补货条件。';if([...fields].some(f=>f.dataset.field.startsWith('min_')&&f.value))$('resource-fields').open=true;const labels=RadarContract.rule_labels;const valueNames={...RadarContract.kind_labels,...RadarContract.cycle_labels};
-function msg(text,error=false){$('notice').textContent=text;$('notice').className=error?'error':'good'}function setConnected(v){$('session-recovery').hidden=true;connected=v;$('pair').hidden=v&&!switching;$('manage').hidden=!v||switching;$('logout').hidden=!v;$('subscription-summary').hidden=!v||switching;syncLogin();if(!v){$('rule-list').replaceChildren();$('item-list').replaceChildren();$('device-list').replaceChildren();$('device-panel').hidden=true;$('favorite-count').textContent='';editId=null}}
+const $=id=>document.getElementById(id),fields=[...document.querySelectorAll('[data-field]')];let editId=null,busy=false,connected=false,switching=false,linkRequest=null,linkTimer=0,linkGeneration=0,pollTask=null,loginMethod='telegram',loginPhase='idle',botInfo=null,botCheck=null,sessionRevision=0,deviceRevision=0,pairProof=null,linkClock=null;const initial=new URLSearchParams(location.search),product=initial.get('product')||'';for(let f of fields){let v=initial.get(f.dataset.field);if(v&&v.length<=150)f.value=v}if(initial.get('review'))document.getElementById('notice').textContent='请确认订阅条件。当前库存、收藏和数据来源不作为补货条件。';if([...fields].some(f=>f.dataset.field.startsWith('min_')&&f.value))$('resource-fields').open=true;const labels={...RadarContract.rule_labels,keyword:'任一词',keyword_all:'全部词'};const valueNames={...RadarContract.kind_labels,...RadarContract.cycle_labels};
+document.getElementById('dismiss-notice').onclick=()=>msg('');
+let noticeTimeout;
+function msg(text,error=false){
+ clearTimeout(noticeTimeout);
+ if(text&&!error)noticeTimeout=setTimeout(()=>{$('notice').textContent=''},4200);
+ $('notice').textContent=text;$('notice').className=error?'error':'good'}function setConnected(v){$('session-recovery').hidden=true;connected=v;$('pair').hidden=v&&!switching;$('manage').hidden=!v||switching;$('logout').hidden=!v;$('subscription-summary').hidden=!v||switching;syncLogin();if(!v){$('rule-list').replaceChildren();$('item-list').replaceChildren();$('device-list').replaceChildren();$('device-panel').hidden=true;$('favorite-count').textContent='';editId=null}}
 function localFavorites(){try{let d=JSON.parse(localStorage.getItem('radar.pins')||'[]');return Array.isArray(d)?d.filter(x=>typeof x==='string').slice(0,1000):[]}catch{return []}}
-function showStatus(d){const services={ready:'服务可用',healthy:'服务可用',ok:'服务可用',disabled:'未配置',unavailable:'暂不可用',unknown:'尚未验证',starting:'正在核对',error:'服务异常'};const delivery={ok:'最近投递成功',error:'最近投递失败',unreachable:'机器人无法向此账号发送，请在 Telegram 重新开启对话',reauthorize:'机器人身份已更换，请在 Telegram 重新授权',unknown:'尚无投递记录'};$('notification-state').textContent='通知服务：'+(services[d.service]||d.service||'未知')+' · '+(delivery[d.delivery]||'尚无投递记录');$('session-detail').textContent=d.expires_at?'当前设备'+(d.remember?' · 长期登录':' · 临时登录')+' · 有效至 '+RadarTime.absolute(d.expires_at):''}
+function showStatus(d){const services={ready:'服务可用',healthy:'服务可用',ok:'服务可用',disabled:'未配置',unavailable:'暂不可用',unknown:'尚未验证',starting:'正在核对',error:'服务异常'};const delivery={ok:'上次发送成功',error:'上次发送失败',unreachable:'机器人无法向此账号发送，请在 Telegram 重新开启对话',reauthorize:'机器人身份已更换，请在 Telegram 重新授权',unknown:'尚未发送通知'};$('notification-state').textContent='通知服务：'+(services[d.service]||d.service||'未知')+' · '+(delivery[d.delivery]||'尚未发送通知');$('session-detail').textContent=d.expires_at?'当前设备'+(d.remember?' · 长期登录':' · 临时登录')+' · 有效至 '+RadarTime.absolute(d.expires_at):''}
 function showRecovery(state){
  $('pair').hidden=true;$('manage').hidden=true;$('subscription-summary').hidden=true;$('logout').hidden=true;
  $('session-recovery').hidden=false;$('recovery-title').textContent=state==='checking'?'正在恢复连接':'连接暂时无法验证';
@@ -240,7 +252,46 @@ function text(tag,v){let el=document.createElement(tag);el.textContent=v;return 
   return [key, labels[key] || key, names.join(key === 'keyword_all' ? ' + ' : ' / ')];
  });
 }
-const choiceLabels={merchant:new Map(),region:new Map(),route:new Map()};function syncChoices(){for(let key of ['merchant','region','route']){let input=fields.find(x=>x.dataset.field===key),root=$('chosen-'+key);root.replaceChildren();for(let id of input.value.split('|').map(x=>x.trim()).filter(Boolean)){let label=choiceLabels[key].get(id)||choiceLabels[key].get(id.toLowerCase())||id;let b=text('button',label+' ×');b.type='button';b.onclick=()=>{input.value=input.value.split('|').map(x=>x.trim()).filter(x=>x!==id).join('|');syncChoices()};root.append(b)}}}function setupChoices(key,options){let sel=$('pick-'+key),input=fields.find(x=>x.dataset.field===key);for(let item of options){choiceLabels[key].set(item.id,item.name);choiceLabels[key].set(item.id.toLowerCase(),item.name);sel.add(new Option(item.name,item.id))}sel.onchange=()=>{let values=input.value.split('|').map(x=>x.trim()).filter(Boolean);if(sel.value&&!values.some(x=>x.toLowerCase()===sel.value.toLowerCase())&&values.length<10)values.push(sel.value);input.value=values.join('|');sel.value='';syncChoices()}}function element(tag, value, className) {
+const choiceLabels={merchant:new Map(),region:new Map(),route:new Map(),kind:new Map()};
+function syncChoices(){
+ for(const key of Object.keys(choiceLabels)){
+  const input=fields.find(x=>x.dataset.field===key),root=$('chosen-'+key);
+  root.replaceChildren();
+  for(const id of input.value.split('|').map(x=>x.trim()).filter(Boolean)){
+   const label=choiceLabels[key].get(id)||choiceLabels[key].get(id.toLowerCase())||id;
+   const b=text('button',label+' ×');
+   b.type='button';
+   b.setAttribute('aria-label','移除 '+label);
+   b.onclick=()=>{
+    input.value=input.value.split('|').map(x=>x.trim()).filter(x=>x!==id).join('|');
+    input.dispatchEvent(new Event('input',{bubbles:true}));
+    syncChoices();
+   };
+   root.append(b);
+  }
+ }
+}
+function setupChoices(key,options){
+ const sel=$('pick-'+key),input=fields.find(x=>x.dataset.field===key);
+ for(const item of options){
+  choiceLabels[key].set(item.id,item.name);
+  choiceLabels[key].set(item.id.toLowerCase(),item.name);
+  sel.add(new Option(item.name,item.id));
+ }
+ sel.onchange=()=>{
+  const values=input.value.split('|').map(x=>x.trim()).filter(Boolean);
+  if(sel.value&&!values.some(x=>x.toLowerCase()===sel.value.toLowerCase())){
+   if(values.length<10)values.push(sel.value);
+   else msg('每项最多选 10 个，请先移除一个。',true);
+  }
+  input.value=values.join('|');
+  sel.value='';
+  syncChoices();
+ };
+}
+setupChoices('kind',['special','regular','unclassified'].map(id=>({id,name:RadarContract.kind_labels[id]})));
+syncChoices();
+function element(tag, value, className) {
  const node = text(tag, value);
  node.className = className;
  return node;
@@ -292,7 +343,7 @@ function render(data) {
  }
  if (!data.rules.length) {
   const empty = element('div', '', 'alerts-empty');
-  empty.append(text('strong', '还没有条件订阅。'), text('p', '可按商家、地区或线路设定补货提醒。'));
+  empty.append(text('strong', '还没有条件订阅'), text('p', '可按商家、地区或线路设定补货提醒。'));
   rules.append(empty);
  }
 
@@ -311,7 +362,7 @@ function render(data) {
  }
  if (!data.items.length) {
   const empty = element('div', '', 'alerts-empty');
-  empty.append(text('strong', '还没有关注单品。'), text('p', '在库存页选中套餐后，可直接订阅它的补货提醒。'));
+  empty.append(text('strong', '还没有关注单品'), text('p', '在库存页选中套餐后，可直接订阅它的补货提醒。'));
   items.append(empty);
  }
 }
@@ -346,7 +397,25 @@ $('new-rule').onclick=()=>{reset();focusEditor()};
 function collect(){return Object.fromEntries(fields.filter(f=>f.value.trim()).map(f=>[f.dataset.field,f.value.trim()]))}
 async function run(fn){if(busy)return;busy=true;let buttons=[...document.querySelectorAll('button:not(:disabled)')];for(let b of buttons)b.disabled=true;try{await fn()}catch(e){msg(e.message||'连接失败，请重试。',true)}finally{busy=false;for(let b of buttons)b.disabled=false}}
 async function load(){await RadarAuth.refresh();await checkBot();if(product){$('follow-section').hidden=false;$('follow-name').textContent='已选择套餐';try{let r=await fetch('/api/product?id='+encodeURIComponent(product),{signal:timeoutSignal(12000)});if(r.ok){let p=await r.json();$('follow-name').textContent=(p.display?.name||p.name)+' · '+p.merchant_name}}catch{}}try{let r=await fetch('/api/subscription-options',{signal:timeoutSignal(12000)});if(r.ok){let d=await r.json();setupChoices('merchant',d.merchants);setupChoices('region',d.regions);setupChoices('route',d.routes.map(x=>({id:x,name:x})));syncChoices();if(connected)render(await api('list'))}}catch{};restoreLink()}
-$('logout').onclick=()=>run(async()=>{await api('logout');setConnected(false);reset();msg('已退出此设备，原有订阅继续有效。')});$('reset').onclick=reset;$('rule-form').onsubmit=e=>{e.preventDefault();run(async()=>{let payload={filters:collect()};if(editId!==null)payload.id=editId;render(await api('save',payload));reset();msg('订阅已保存。')})};$('preview').onclick=()=>run(async()=>{let d=await api('preview',{filters:collect()}),root=$('preview-result');root.replaceChildren(text('strong',`匹配 ${d.count} 个套餐 · 有效观测 ${d.verified} · 近期参考 ${d.reference} · 报价依据不足另排除 ${d.price_excluded} 个`));let ul=document.createElement('ul');for(let p of d.items)ul.append(text('li',`${p.merchant} · ${p.name} · ${p.price||'—'} · ${RadarContract.stock_labels[RadarQuery.state(p)]}`));if(d.items.length)root.append(ul);else root.append(text('p','当前没有套餐符合这些条件。'));root.hidden=false;msg('')});$('test-notification').onclick=()=>run(async()=>{try{await api('test');msg('Telegram 测试通知已发送。')}finally{await RadarAuth.refresh()}});$('follow').onclick=()=>run(async()=>{render(await api('follow',{product}));$('follow-section').hidden=true;msg('已关注该套餐。')});
+$('logout').onclick=()=>run(async()=>{await api('logout');setConnected(false);reset();msg('已退出此设备，原有订阅继续有效。')});$('reset').onclick=reset;$('rule-form').onsubmit=e=>{e.preventDefault();run(async()=>{let payload={filters:collect()};if(editId!==null)payload.id=editId;render(await api('save',payload));reset();msg('订阅已保存。')})};
+$('rule-form').addEventListener('input',()=>{$('preview-result').hidden=true});
+$('preview').onclick=()=>run(async()=>{
+ const filters=collect(),root=$('preview-result');
+ root.hidden=true;
+ const d=await api('preview',{filters});
+ if(JSON.stringify(filters)!==JSON.stringify(collect()))return;
+ const stats=['库存有效 '+d.verified,'近期参考 '+d.reference];
+ if(d.price_excluded)stats.push('另有 '+d.price_excluded+' 个套餐因报价不完整未计入');
+ root.replaceChildren(text('strong',`匹配 ${d.count} 个套餐`),text('small',stats.join(' · ')));
+ const ul=document.createElement('ul');
+ for(const p of d.items)ul.append(text('li',`${p.merchant} · ${p.name} · ${p.price||'—'} · ${RadarContract.stock_labels[RadarQuery.state(p)]}`));
+ if(d.items.length)root.append(ul);
+ else root.append(text('p','当前没有套餐符合这些条件。'));
+ root.hidden=false;
+ root.scrollIntoView({block:'nearest'});
+ msg('');
+});
+$('test-notification').onclick=()=>run(async()=>{try{await api('test');msg('Telegram 测试通知已发送。')}finally{await RadarAuth.refresh()}});$('follow').onclick=()=>run(async()=>{render(await api('follow',{product}));$('follow-section').hidden=true;msg('已关注该套餐。')});
 // A single login state drives both methods, instructions and controls.
 function loginMessage(value,error=false){const node=$('login-message');node.textContent=value;node.hidden=!value;node.classList.toggle('error',error)}
 function loginLocked(){return ['creating','submitting','cancelling','confirming'].includes(loginPhase)}
