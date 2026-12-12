@@ -76,6 +76,16 @@ class ProbePlan:
             for key in dormant_identity_keys(p):self.by_key[key].append(p)
         self.aggregate_ids={p['id'] for p in initial_rows if p.get('stock_verified') and p.get('inventory_source') in ('stockping','kunai')}
         self.skips={};self.lock=threading.Lock()
+        # Recheck a bounded sample where the stock parser changed. A fixed
+        # sample is reproducible and does not grow with each candidate sweep.
+        self.revisit=set()
+        for merchant in ('cloudcone','hostdare'):
+            candidates=sorted(k for k,p in self.old.items() if p['merchant']==merchant
+                              and p.get('is_special') and p.get('inventory_reason')=='no_valid_signal'
+                              and p.get('last_checked') and not p.get('reference_stock')
+                              and not p.get('last_known_stock') and not p.get('stock_verified')
+                              and p.get('kind')!='historical' and k not in self.aggregate_ids)
+            self.revisit.update(candidates[:3])
 
     def match(self,p):
         old=self.old.get(p['id'])
@@ -91,6 +101,7 @@ class ProbePlan:
         if p.get('last_known_stock') or old and (old.get('stock_verified') or old.get('last_known_stock')):return None
         if p.get('kind')=='historical' or p.get('inventory_observation')=='archive_only':return 'dormant_archive'
         if old and old.get('is_special') and old.get('inventory_reason')=='no_valid_signal' and old.get('last_checked') and not old.get('reference_stock'):
+            if p['id']==old['id'] and p['id'] in self.revisit:return None
             return 'previously_inconclusive_special'
         return None
 
@@ -102,7 +113,7 @@ class ProbePlan:
 
     def report(self):
         entries=sorted(self.skips.values(),key=lambda p:p['id'])
-        return {'skipped':entries,'counts':dict(collections.Counter(p['reason'] for p in entries)),
+        return {'revisit_candidates':sorted(self.revisit),'skipped':entries,'counts':dict(collections.Counter(p['reason'] for p in entries)),
                 'note':'Prior evidence selects requests only. Skipped/expired stock is never counted as verified.'}
 
 
@@ -318,7 +329,17 @@ def main():
             prohibited={'akkocloud','gomami','greencloud','saltyfish','bytevirt','flawlessnode','dmit'}
             result['policy_violations']=sorted(k for k in prohibited if attempts[k])
         result['inventory_reassessment']=reassess_inventory(rows)
-        if args.mode=='unified':result['live_comparison']=live_comparison(rows,result)
+        if args.mode=='unified':
+            comparison=result['live_comparison']=live_comparison(rows,result)
+            for merchant,stats in comparison['targeted_coverage'].items():
+                counts={k:v for k,v in stats.items() if k!='gaps'}
+                for field in ('new_verified_ids','lost_verified_ids'):
+                    counts[field]=[k for k in comparison[field] if k.startswith(merchant+':')]
+                print('TARGET '+json.dumps(dict(merchant=merchant,**counts)),flush=True)
+            revisit=set(result['probe_plan']['revisit_candidates'])
+            print('REVISIT '+json.dumps([{'id':p['id'],'checked':bool(p.get('last_checked')),
+                'verified':bool(p.get('stock_verified')),'reason':p.get('inventory_reason')}
+                for p in rows if p['id'] in revisit]),flush=True)
         result['completed_at']=int(time.time())
         result['elapsed_s']=round(time.monotonic()-start,3)
         args.report.parent.mkdir(parents=True,exist_ok=True)

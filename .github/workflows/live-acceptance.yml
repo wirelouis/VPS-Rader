@@ -11,20 +11,26 @@ on:
       - "compose.build.yaml"
       - ".env.example"
       - ".github/workflows/live-acceptance.yml"
+  pull_request:
+    types: [labeled]
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
-  group: live-acceptance-${{ github.ref }}
+  group: live-acceptance-${{ github.ref }}-${{ github.event.label.name || github.event_name }}
   cancel-in-progress: true
 jobs:
   live:
+    if: github.event_name != 'pull_request' || (github.event.label.name == 'live-baseline' && github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-latest
     timeout-minutes: 27
     env:
       COMPOSE_FILE: compose.build.yaml
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'

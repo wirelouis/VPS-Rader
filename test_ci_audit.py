@@ -38,6 +38,17 @@ class AuditPlannerTests(unittest.TestCase):
         self.assertEqual(plan.report()['counts'],{'previously_inconclusive_special':1})
         self.assertNotIn('stock_verified',p)
         self.assertTrue(plan.allows(dict(p,id='bwh:9998',pid='9998',url='https://bandwagonhost.com/cart.php?a=add&pid=9998')))
+    def test_limited_rechecks_respect_aggregate_and_archives(self):
+        for m in ('cloudcone','hostdare'):
+            rows=[self.row(id=f'{m}:{i}',merchant=m,pid=str(i),inventory_reason='no_valid_signal',
+                           last_checked=123) for i in range(6)]
+            rows[0]['kind']='historical'
+            initial=[dict(rows[1],stock_verified=True,inventory_source='stockping')]
+            plan=audit.ProbePlan({'merchants':[{'merchant':m,'products':rows}]},initial)
+            for _ in range(2):
+                self.assertEqual([p['id'] for p in rows if plan.allows(p)],[f'{m}:{i}' for i in (2,3,4)])
+            self.assertEqual(len(plan.report()['revisit_candidates']),3)
+
     def test_preserve_verified_and_new_nonarchive(self):
         p=self.row()
         self.assertTrue(self.plan([self.row(stock_verified=True,inventory_source='gap')]).allows(p))
