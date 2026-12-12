@@ -48,7 +48,7 @@ def validate(core, c, r, now, ttl):
             message = core.ENGINE.resume_message(c,payload,now,winner)
         else:
             message = core.ENGINE.alert_message(c,payload,now,source,r['ts'])
-    if chat not in features.eligible_chats(c,payload,now,source):
+    if chat not in features.eligible_chats(c,payload,now,source,recipient=chat):
         return 'no_longer_matches', None
     url = payload.get('url')
     return '', (chat,message,[[{'text':'查看商品','url':url}]] if url else None)

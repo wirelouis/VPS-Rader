@@ -1103,25 +1103,39 @@ class Engine:
             c.executemany("UPDATE observations SET status='unknown',received=? WHERE product=? AND source=?", ((int(time.time()),x,source) for x in ids))
             c.executemany('DELETE FROM pending WHERE product=? AND source=?', ((x,source) for x in ids))
 
-    def products(self, now=None, merchant=None):
+    def products(self, now=None, merchant=None, *, product_id=None, summary=False):
         now = int(time.time()) if now is None else now
         with self.core.db() as c:
-            rows = c.execute('SELECT id,payload FROM products ORDER BY id').fetchall() if merchant is None else c.execute("SELECT id,payload FROM products WHERE json_extract(payload,'$.merchant')=? ORDER BY id",(merchant,)).fetchall()
-            keys={r['id'] for r in rows}
-            observations = defaultdict(list)
-            bound={r[0] for r in c.execute("SELECT DISTINCT product FROM source_ids WHERE source<>'catalog'") if r[0] in keys}
+            # Capture all inputs from one WAL snapshot, then release the read
+            # transaction before normalization, sorting and rendering.
+            c.execute('BEGIN')
+            if product_id is not None:
+                rows=c.execute('SELECT id,payload FROM products WHERE id=?',(product_id,)).fetchall()
+                where,params=' WHERE product=?',(product_id,)
+            elif merchant is not None:
+                rows=c.execute("SELECT id,payload FROM products WHERE json_extract(payload,'$.merchant')=? ORDER BY id",(merchant,)).fetchall()
+                if not rows:return []
+                where=' WHERE product IN ('+','.join('?' for _ in rows)+')'
+                params=tuple(r['id'] for r in rows)
+            else:
+                rows=c.execute('SELECT id,payload FROM products ORDER BY id').fetchall()
+                where,params='',()
+            def records(table):
+                return c.execute('SELECT * FROM '+table+where,params)
+            observations=defaultdict(list)
             checks=defaultdict(list)
-            for check in c.execute('SELECT * FROM product_checks'):
-                if check['product'] in keys:checks[check['product']].append(check)
-            for o in c.execute('SELECT * FROM observations'):
-                if o['product'] in keys:observations[o['product']].append(o)
-            remembered={r['product']:r for r in c.execute('SELECT * FROM last_confirmed_stock') if r['product'] in keys}
+            for check in records('product_checks'):checks[check['product']].append(check)
+            for o in records('observations'):observations[o['product']].append(o)
+            remembered={r['product']:r for r in records('last_confirmed_stock')}
             references=defaultdict(list)
-            for ref in c.execute('SELECT * FROM dmit_reference_stock'):
-                if ref['product'] in keys and ref['source'] in policy.DMIT_SPECIAL_SOURCES:references[ref['product']].append(ref)
-            lifecycle={r['product']:r for r in c.execute('SELECT * FROM product_lifecycle') if r['product'] in keys}
-            clocks={(r['product'],r['source'],r['observed']):r['basis'] for r in c.execute('SELECT * FROM observation_clock') if r['product'] in keys}
-            changed={r['product']:r['changed'] for r in c.execute("SELECT product,MAX(ts) changed FROM events WHERE kind IN ('restock','soldout') AND ts<=? GROUP BY product",(now+rt.FUTURE_TOLERANCE_S,)) if r['product'] in keys}
+            for ref in records('dmit_reference_stock'):
+                if ref['source'] in policy.DMIT_SPECIAL_SOURCES:references[ref['product']].append(ref)
+            lifecycle={r['product']:r for r in records('product_lifecycle')}
+            clocks={} if summary else {(r['product'],r['source'],r['observed']):r['basis'] for r in records('observation_clock')}
+            events="SELECT product,MAX(ts) changed FROM events"+(where+' AND ' if where else ' WHERE ')+"""
+                kind IN ('restock','soldout') AND ts<=? GROUP BY product"""
+            changed={} if summary else {r['product']:r['changed'] for r in c.execute(events,(*params,now+rt.FUTURE_TOLERANCE_S))}
+            quotes=[] if summary else c.execute('SELECT * FROM quotes'+where+' ORDER BY last_seen DESC,source',params).fetchall()
         result=[]
         for r in rows:
             p=catalog_quality.normalize(json.loads(r['payload']));p['id']=r['id']; obs=observations[r['id']]
@@ -1166,7 +1180,7 @@ class Engine:
                      sources=[{'source':o['source'],'status':o['status'],'observed':o['observed'],'expires_at':rt.expiry(o['observed'],o['ttl']),'received_at':o['received'],'time_basis':clocks.get((r['id'],o['source'],o['observed']),'legacy_unspecified') if o['status'] in ('in','out') else None,'fresh':o['status'] in ('in','out') and fresh(o['observed'],now,o['ttl'])} for o in obs])
             p['inventory_observation']=contract.observation_class(p)
             result.append(p)
-        with self.core.db() as c:features.attach_quotes(c,result,now)
+        if not summary:features.attach_quotes(None,result,now,records=quotes)
         return result
 
     def status(self, rows=None, now=None):
@@ -1198,7 +1212,7 @@ class Engine:
                     h['last_success_at']=None
             counts={r['source']:r['n'] for r in c.execute("SELECT source,COUNT(*) n FROM observations WHERE observed+ttl>=? AND observed<=? AND status IN ('in','out') AND NOT EXISTS (SELECT 1 FROM product_lifecycle l WHERE l.product=observations.product AND l.archived_at>observations.observed) GROUP BY source",(now,now+5))}
             mapping_count=c.execute('SELECT COUNT(*) FROM source_ids').fetchone()[0]
-        rows=self.products(now) if rows is None else rows
+        rows=self.products(now,summary=True) if rows is None else rows
         stats=contract.stock_counts(rows)
         return {'sources':health,'stock_counts':stats,'coverage':counts,'total':len(rows),'fresh':stats['verified'],
                 'classification':{k:stats[k] for k in ('in','out')},

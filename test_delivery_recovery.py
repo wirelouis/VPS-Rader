@@ -88,3 +88,14 @@ class DeliveryRecovery(unittest.TestCase):
                 app.outbox_once()
             self.assertEqual(send.call_count,2)
         self.assertEqual(app.delivery_status()['counts']['delivered'],1)
+
+    def test_dispatch_checks_only_recipient_rules(self):
+        with app.db(write=True) as c:
+            c.execute("DELETE FROM subs")
+            for cid in range(300):
+                app.features.add_rule(c,cid,{'merchant':['dmit']})
+        self.bounce()
+        with patch.object(app.features,'match',wraps=app.features.match) as match,patch.object(app,'send') as send:
+            app.outbox_once()
+            self.assertEqual(send.call_count,30)
+            self.assertEqual(match.call_count,30)

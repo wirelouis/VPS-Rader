@@ -54,3 +54,24 @@ class CatalogRecovery(unittest.TestCase):
         old=t.e.reference_choice([r],t.n+1801)
         self.assertEqual(old['expires_at'],t.n+1801)
         self.assertFalse(old['recent'])
+
+    def test_summary_and_single_product_match_full(self):
+        t=self.fixture(test_app.TestRadar)
+        t.obs('stockping','in')
+        now=t.n+1
+        rows=t.e.products(now)
+        self.assertEqual(t.e.products(now,product_id='dmit:186'),[r for r in rows if r['id']=='dmit:186'])
+        def coverage(items):
+            return app.registry.coverage(items,[],t.e.config)
+        self.assertEqual(coverage(rows),coverage(t.e.products(now,summary=True)))
+
+    def test_one_compression_per_snapshot(self):
+        from dashboard_cache import DashboardSnapshot
+        import gzip,time
+        from unittest.mock import patch
+        cache=DashboardSnapshot()
+        with patch('dashboard_cache.gzip.compress',wraps=gzip.compress) as compress:
+            raw=cache.publish({'products':[],'snapshot_at':int(time.time())})
+            for _ in range(8):
+                self.assertEqual(gzip.decompress(cache.get(True)),raw)
+            compress.assert_called_once()

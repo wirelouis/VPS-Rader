@@ -26,8 +26,8 @@ def main():
             c.executemany('INSERT INTO quotes VALUES(?,?,?,?,?)',quotes)
         server=app.ThreadingHTTPServer(('127.0.0.1',0),app.Handler);threading.Thread(target=server.serve_forever,daemon=True).start()
         url='http://127.0.0.1:'+str(server.server_port)+'/api/dashboard'
-        def request(compact,compress):
-            start=time.monotonic();req=urllib.request.Request(url+('?view=compact' if compact else ''),headers={'Accept-Encoding':'gzip' if compress else 'identity'})
+        def request(compact,compress,snapshot=False):
+            start=time.monotonic();req=urllib.request.Request(url+('?view=compact' if compact else ''),headers={'X-Radar-Snapshot':'1' if snapshot else '0','Accept-Encoding':'gzip' if compress else 'identity'})
             with urllib.request.urlopen(req,timeout=20) as r:raw=r.read();encoding=r.headers.get('Content-Encoding')
             content=gzip.decompress(raw) if encoding=='gzip' else raw;x=json.loads(content)
             assert len(x['products'])==a.products and x['health']['fresh']==len(observations)//2
@@ -35,7 +35,22 @@ def main():
         try:
             full=request(False,False);compact=request(True,False);zipped=request(True,True)
             with concurrent.futures.ThreadPoolExecutor(max_workers=8) as e:burst=list(e.map(lambda _:request(True,True),range(8)))
-            report={'products':a.products,'full_json':full,'compact_json':compact,'compact_gzip':zipped,'eight_clients_ms':[x['ms'] for x in burst],'cache':app.DASHBOARD_CACHE.stats(),'synthetic':True}
+            app.DASHBOARD_SNAPSHOT.publish(app.dashboard_result(True))
+            with concurrent.futures.ThreadPoolExecutor(max_workers=8) as e:
+                steady=list(e.map(lambda _:request(True,True,True),range(30)))
+            assert len({x['wire_bytes'] for x in steady})==1
+            def median_ms(fn):
+                import statistics
+                samples=[]
+                for _ in range(5):
+                    start=time.monotonic()
+                    fn()
+                    samples.append((time.monotonic()-start)*1000)
+                return round(statistics.median(samples),2)
+            summary=median_ms(lambda:app.ENGINE.products(summary=True))
+            decorated=median_ms(app.products)
+            detail=median_ms(lambda:app.ENGINE.products(product_id=rows[0][0]))
+            report={'summary_rows_ms':summary,'decorated_rows_ms':decorated,'detail_ms':detail,'snapshot_samples':len(steady),'snapshot_p95_ms':sorted(x['ms'] for x in steady)[28],'products':a.products,'full_json':full,'compact_json':compact,'compact_gzip':zipped,'eight_clients_ms':[x['ms'] for x in burst],'cache':app.DASHBOARD_CACHE.stats(),'synthetic':True}
             assert zipped['wire_bytes']<compact['wire_bytes']<full['wire_bytes']
             assert report['cache']['hits']>=1
             print(json.dumps(report,ensure_ascii=False,indent=2),flush=True)

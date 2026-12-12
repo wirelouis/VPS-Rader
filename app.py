@@ -633,10 +633,10 @@ def accepts_gzip(header):
  return False
 
 class Handler(BaseHTTPRequestHandler):
- def respond(self,data,ctype='application/json; charset=utf-8',status=200,cache='no-store',cookie=None):
+ def respond(self,data,ctype='application/json; charset=utf-8',status=200,cache='no-store',cookie=None,encoded=False):
   if not isinstance(data,bytes):data=json.dumps(data,ensure_ascii=False,separators=(',',':')).encode()
   if cache=='no-store':cache=web_assets.NO_CACHE
-  compress=len(data)>1024 and (ctype.startswith('application/json') or ctype.startswith('text/')) and accepts_gzip(self.headers.get('Accept-Encoding'))
+  compress=not encoded and len(data)>1024 and (ctype.startswith('application/json') or ctype.startswith('text/')) and accepts_gzip(self.headers.get('Accept-Encoding'))
   if compress:data=gzip.compress(data,compresslevel=3,mtime=0)
   try:
    self.connection.settimeout(30)
@@ -645,7 +645,7 @@ class Handler(BaseHTTPRequestHandler):
    if cache==web_assets.NO_CACHE:
     self.send_header('CDN-Cache-Control','no-store');self.send_header('Pragma','no-cache');self.send_header('Expires','0')
    if cookie is not None:self.send_header('Set-Cookie',cookie)
-   if compress:self.send_header('Content-Encoding','gzip')
+   if encoded or compress:self.send_header('Content-Encoding','gzip')
    self.end_headers();self.wfile.write(data)
   except (BrokenPipeError,ConnectionResetError,socket.timeout):
    # Client cancellation does not indicate a source or database failure.
@@ -857,7 +857,7 @@ class Handler(BaseHTTPRequestHandler):
    if not row:return self.respond({'error':'套餐不存在。'},status=404)
    p=catalog_display.decorate(json.loads(row['payload']));m=p.get('merchant','')
    if m in registry.RETIRED:return self.respond({'error':'套餐已停止监控。'},status=404)
-   current=next((r for r in ENGINE.products(merchant=m) if r['id']==key),None)
+   current=next((r for r in ENGINE.products(product_id=key) if r['id']==key),None)
    if current:p=catalog_display.decorate(current)
    return self.respond({'id':key,'name':p.get('name',''),'merchant_name':registry.REGISTRY.get(m,{}).get('name',m),'display':p['display'],'normalized':contract.normalized_product(p)})
   if path=='/api/subscription-options':
@@ -868,19 +868,22 @@ class Handler(BaseHTTPRequestHandler):
   if path=='/api/dashboard':
    compact=urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).get('view',[''])[0]=='compact'
    if compact and self.headers.get('X-Radar-Snapshot')=='1':
-    raw=DASHBOARD_SNAPSHOT.get()
-    if raw is not None:return self.respond(raw)
+    compressed=accepts_gzip(self.headers.get('Accept-Encoding'))
+    raw=DASHBOARD_SNAPSHOT.get(compressed=compressed)
+    if raw is not None:return self.respond(raw,encoded=compressed)
    try:data=DASHBOARD_CACHE.get((DB,ENGINE,compact),lambda:dashboard_result(compact))
    except DashboardBusy:return self.respond({'error':'库存正在更新，请稍后重试。'},status=503)
    except sqlite3.OperationalError:return self.respond({'error':'数据库暂时繁忙，请稍后重试。'},status=503)
    return self.respond(data)
   if path in ('/api/products','/api/summary'):
-   now=rt.now_s();rows=products(now,include_normalized=path=='/api/products')
-   for r in rows:r['subscribe_url']='https://t.me/'+BOT+'?start=sub_'+token_for(r['id']) if BOT and re.fullmatch(r'[A-Za-z0-9_]+',BOT) else ''
+   now=rt.now_s()
    if path=='/api/summary':
+    rows=ENGINE.products(now,summary=True)
     health=dict(ENGINE.status(rows,now=now),delivery=delivery_status(),database=WRITE_GATE.stats(),clock=ENGINE.clock_status(now))
     result={'version':VERSION,'health':health,'coverage':registry.coverage(rows,health['sources'],ENGINE.config),'as_of':now,'time_contract':rt.contract()}
     return self.respond(result)
+   rows=products(now,include_normalized=True)
+   for r in rows:r['subscribe_url']='https://t.me/'+BOT+'?start=sub_'+token_for(r['id']) if BOT and re.fullmatch(r'[A-Za-z0-9_]+',BOT) else ''
    return self.respond(rows)
   if path=='/api/diagnostics':
    now=rt.now_s();rows=products(now);health=ENGINE.status(rows,now=now);cov=registry.coverage(rows,health['sources'],ENGINE.config)
