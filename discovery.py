@@ -8,7 +8,7 @@ import radar_time as rt
 from collections import defaultdict, deque
 from email.utils import parsedate_to_datetime
 from html.parser import HTMLParser
-from inventory import Adapter, env_int, env_bool, FetchError, fresh, unix, stock_refresh_schedule, fetch_error_detail
+from inventory import probe_snoozes, Adapter, env_int, env_bool, FetchError, fresh, unix, stock_refresh_schedule, fetch_error_detail
 from registry import REGISTRY, hosts_for, AGGREGATE_STOCK_ONLY, AGGREGATE_METADATA_ONLY
 
 VOID={'area','base','br','col','embed','hr','img','input','link','meta','param','source','track','wbr'}
@@ -756,10 +756,17 @@ def detail_state(html,url,merchant,expected_key,hosts,requested_url=None,expecte
         if re.search(r'(?:this (?:product|package)|selected (?:product|package)) (?:is )?(?:currently )?(?:out of stock|sold out)|此产品已售罄|该产品已售罄',text,re.I):return 'out'
         return 'unknown'
     if merchant=='cloudcone':
-        out=bool(re.search(r'\bthis plan is out of stock\b',text,re.I))
-        count=re.findall(r'\b(?:only\s+)?(\d+)\s+available in stock\b',text,re.I)
-        if out or '0' in count:return 'out'
-        if count:return 'in'
+        # A checkout can also show related plans. Never attribute a global
+        # count to this SKU when other checkout identities appear on the page.
+        for node in root.walk():
+            if node.tag!='a':continue
+            other=product_link(urllib.parse.urljoin(url,node.attrs.get('href') or ''),merchant,hosts)
+            if other and other[0]!=expected_key:return 'unknown'
+        out=bool(re.search(r'\bthis plan is (?:currently )?(?:out of stock|sold out)\b',text,re.I))
+        counts={int(n) for n in re.findall(r'\b(?:only\s+)?(\d{1,8})\s+(?:available in stock|units? (?:left|available) in stock)\b',text,re.I)}
+        if len(counts)>1 or (out and any(counts)):return 'unknown'
+        if out or 0 in counts:return 'out'
+        if counts:return 'in'
         rows,_=parse_catalog(html,url,merchant,hosts,allow_stock=True)
         return next((st for p,st in rows if p['id']==expected_key),'unknown')
     if merchant=='digitalvirt':
@@ -816,15 +823,18 @@ class ProductDetails(Adapter):
         if not candidates:
             self.last_valid=0
             return f'等待唯一官方商品地址；{conflicts} 个身份冲突'
-        with self.e.core.db() as c:watched={r[0] for r in c.execute('SELECT DISTINCT product FROM subs')}
+        with self.e.core.db() as c:
+            watched={r[0] for r in c.execute('SELECT DISTINCT product FROM subs')}
+            paused=probe_snoozes(c,int(time.time()))
         indexed={x[0]['id']:x for x in candidates}
         mono=time.monotonic()
         order=stock_refresh_schedule([x[0] for x in candidates],int(time.time()),mono,self.last_attempt,self.interval,self.gap,max(self.e.ttl,self.interval*2),watched,self.waiting_since)
+        order=[k for k in order if k not in paused]
         n=env_int('DETAIL_MAX_PRODUCTS')
         selected=[indexed[k] for k in order[:n]]
         self.backlog=len(order)>n
         if not selected:
-            self.last_valid=sum(x[0]['status'] in ('in','out') for x in candidates)
+            self.last_valid=sum(bool(x[0].get('stock_verified')) for x in candidates)
             return f'{len(candidates)} 个商品详情等待下次到期补测；{conflicts} 个身份冲突'
         valid=0;attempted=0;errors=[]
         for r,url,expected_key in selected:
@@ -860,7 +870,7 @@ class ProductDetails(Adapter):
         if not attempted:return '商品已由其他直连队列检查，等待重新评估'
         if not valid:
             if errors and len(errors)==attempted:raise errors[-1]
-            return f'{attempted-len(errors)}/{attempted} 页已读取，但未提供明确库存；{len(errors)} 页请求失败；库存仍待确认'
+            return f'{attempted-len(errors)}/{attempted} 页已读取，但未提供明确库存；{len(errors)} 页请求失败；本轮没有有效观测'
         return f'{valid}/{attempted} 商品详情有明确库存；{len(candidates)} 个候选；{conflicts} 个身份冲突；{len(errors)} 页异常'
 
 

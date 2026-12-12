@@ -109,6 +109,13 @@ def reviewed_unlisted_checkout(row,html,final,requested):
     if re.search(r'(?:[?&]|&amp;)pid='+re.escape(review['pid'])+r'(?!\d)',html,re.I):return False
     return True
 
+def probe_snoozes(c, now):
+    """Share backoff across PID and detail queues, never delay subscribed or previously verified items."""
+    return {row[0] for row in c.execute("""SELECT product FROM probe_retries r WHERE retry_at>? AND attempted<=?
+        AND NOT EXISTS(SELECT 1 FROM last_confirmed_stock l WHERE l.product=r.product)
+        AND NOT EXISTS(SELECT 1 FROM subs s WHERE s.product=r.product)""",(now,now))}
+
+
 def stock_refresh_schedule(rows,now,mono,last_attempt,interval,gap,ttl,watched=(),waiting_since=None):
     """Plan real checks before the *last* valid observation expires.
     Healthy independent sources suppress redundant direct requests. A serial
@@ -425,6 +432,8 @@ class Engine:
               name TEXT PRIMARY KEY, updated INTEGER NOT NULL, payload TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS source_ids(source TEXT NOT NULL, upstream TEXT NOT NULL,
               product TEXT NOT NULL, PRIMARY KEY(source,upstream));
+            CREATE TABLE IF NOT EXISTS probe_retries(
+              product TEXT PRIMARY KEY, misses INTEGER NOT NULL, attempted INTEGER NOT NULL, retry_at INTEGER NOT NULL);
             CREATE TABLE IF NOT EXISTS product_checks(
               product TEXT NOT NULL, source TEXT NOT NULL, reason TEXT NOT NULL,
               attempted INTEGER NOT NULL, observed INTEGER,
@@ -464,6 +473,17 @@ class Engine:
             # and the aggregate lookup prefix, rather than rewriting archived IDs.
             self.migrate_merchant_aliases(c)
             self.migrate_ppf_public(c)
+            # Forum-only LIFT entries have no verified public identity. Keep
+            # their own subscriptions and links instead of merging by name.
+            c.execute("""UPDATE products SET payload=json_set(payload,'$.kind','historical')
+                         WHERE id IN ('ppflight:archive:lift-l3','ppflight:archive:lift-m3',
+                         'ppflight:archive:lift-s3','ppflight:archive:lift-s3+','ppflight:archive:lift-xl3')
+                         AND json_extract(payload,'$.kind')='regular'
+                         AND coalesce(json_extract(payload,'$.pid'),'')=''
+                         AND coalesce(json_extract(payload,'$.url'),'')=''
+                         AND NOT EXISTS(SELECT 1 FROM source_ids WHERE product=products.id AND source!='catalog')
+                         AND NOT EXISTS(SELECT 1 FROM last_confirmed_stock WHERE product=products.id)""")
+            c.execute("DELETE FROM probe_retries WHERE product NOT IN (SELECT id FROM products)")
             self.migrate_dmit_special(c)
             self.migrate_vmrack_promotions(c)
             # Retire only live direct DMIT claims; historical events and prices survive.
@@ -819,8 +839,16 @@ class Engine:
         """Bounded, privacy-safe diagnostics, never changes inventory by itself."""
         if not re.fullmatch(r'[a-z0-9_]{1,60}',reason):reason='check_failed'
         if reason=='ok':
+            c.execute('DELETE FROM probe_retries WHERE product=? AND attempted<=?',(key,now))
             c.execute('DELETE FROM product_checks WHERE product=? AND source=? AND attempted<=?',(key,source,now))
         else:
+            if (source in ('whmcs','detail') and key.startswith(('hostdare:','cloudcone:'))
+                    and reason=='no_explicit_stock_signal'):
+                old=c.execute('SELECT misses,attempted FROM probe_retries WHERE product=?',(key,)).fetchone()
+                if not old or now>old['attempted']:
+                    misses=min(8,old['misses']+1 if old else 1)
+                    delay=0 if misses<3 else min(7200,300*2**(misses-3))
+                    c.execute('INSERT OR REPLACE INTO probe_retries VALUES(?,?,?,?)',(key,misses,now,now+delay))
             c.execute("""INSERT INTO product_checks VALUES(?,?,?,?,?)
                 ON CONFLICT(product,source) DO UPDATE SET reason=excluded.reason,
                 attempted=excluded.attempted,observed=excluded.observed
@@ -1969,7 +1997,7 @@ def whmcs_state(html,url,pid,hosts,requested_url=None,expected_name=None):
         # Only a merchant-reviewed exact slug/PID alias may identify a
         # redirected WHMCS error page. Never accept a generic category redirect.
         from discovery import product_link
-        merchant=next((m for m in ('spartanhost','buyvm','bwh','dmit','greencloud') if u.hostname in hosts_for(m)),None)
+        merchant=next((m for m in ('spartanhost','buyvm','bwh','dmit','greencloud','hostdare') if u.hostname in hosts_for(m)),None)
         if not merchant or not requested_url:return 'unknown'
         link=product_link(url,merchant,hosts)
         start=product_link(requested_url,merchant,hosts)
@@ -2067,12 +2095,16 @@ class WHMCS(Adapter):
         for row in candidates:queues[row[0]].append(row)
         # Bounded, deadline-aware batches. Keep the original request gap and
         # per-sweep cap; a backlog causes an earlier *next* sweep.
-        with self.e.core.db() as c:watched={r[0] for r in c.execute('SELECT DISTINCT product FROM subs')}
+        with self.e.core.db() as c:
+            watched={r[0] for r in c.execute('SELECT DISTINCT product FROM subs')}
+            paused=probe_snoozes(c,int(time.time()))
         limit=env_int('WHMCS_MAX_PER_MERCHANT')
         now=int(time.time());mono=time.monotonic()
         for m,items in list(queues.items()):
             indexed={x[2]['id']:x for x in items}
             order=stock_refresh_schedule([x[2] for x in items],now,mono,self.last_attempt,self.interval,max(self.gap,env_int('DISCOVERY_GAP')),max(self.e.ttl,self.interval*3),watched,self.waiting_since)
+            stats[m]['paused']=sum(k in paused for k in order)
+            order=[k for k in order if k not in paused]
             self.backlog[m]=len(order)>limit
             stats[m]['candidates']=len(items)
             if self.next_due.get(m,0)-mono>self.gap:
@@ -2105,7 +2137,12 @@ class WHMCS(Adapter):
                     if ts is None:st='unknown'
                     with self.e.core.db(write=True) as c:
                         if st=='unknown' and not unlisted:
-                            self.e.check_product(c,r['id'],self.name,'expired_http_response' if ts is None else 'no_explicit_stock_signal',now,ts)
+                            reason='expired_http_response' if ts is None else 'no_explicit_stock_signal'
+                            if reason=='no_explicit_stock_signal' and m=='hostdare' and final!=url:
+                                from discovery import product_link
+                                target=product_link(final,m,HOSTS[m])
+                                if not target or target[1]!=pid:reason='redirect_or_identity_unconfirmed'
+                            self.e.check_product(c,r['id'],self.name,reason,now,ts)
                         else:
                             self.e.ingest(c,self.name,r,m+':'+pid,st,ts,now,ttl=ttl,check_reason='confirmed_unlisted' if unlisted else None)
                     count+=st!='unknown';stats[m]['valid']+=int(st!='unknown')
@@ -2121,7 +2158,7 @@ class WHMCS(Adapter):
 
         for m,s in stats.items():
             if s['cooldown']:continue
-            self.e.health('whmcs.merchant.'+m,'ok' if s['valid'] else 'error' if s['attempted'] else 'standby',f"{s['valid']}/{s['attempted']} 明确库存，{s['candidates']} 候选，{s['errors']} 请求失败，{s['deferred']} 冷却跳过")
+            self.e.health('whmcs.merchant.'+m,'ok' if s['valid'] else 'error' if s['attempted'] else 'standby',f"{s['valid']}/{s['attempted']} 明确库存，{s['candidates']} 候选，{s['paused']} 延后，{s['errors']} 请求失败，{s['deferred']} 冷却跳过")
         if attempted and not count:
             raise ValueError(f'{attempted} 个商品页未取得明确库存；'+('; '.join(errors)[:100] if errors else '页面规则待真实样本验证'))
         return f'{count}/{attempted} 个本轮有效商品页观测；{len(candidates)} 个待补测 PID'

@@ -75,3 +75,45 @@ class CatalogRecovery(unittest.TestCase):
             for _ in range(8):
                 self.assertEqual(gzip.decompress(cache.get(True)),raw)
             compress.assert_called_once()
+
+    def test_probe_backoff_survives_restart_but_never_hides_subscriptions(self):
+        import inventory
+        t=self.fixture(test_app.TestRadar)
+        key='hostdare:123'
+        with app.db(write=True) as c:
+            c.execute('INSERT OR IGNORE INTO products(id,payload) VALUES(?,?)',
+                      (key,json.dumps(dict(id=key,merchant='hostdare',name='Promo',pid='123'))))
+            for delta in (0,90,180):
+                t.e.check_product(c,key,'whmcs','no_explicit_stock_signal',t.n+delta)
+        app.init()
+        with app.db(write=True) as c:
+            self.assertIn(key,inventory.probe_snoozes(c,t.n+181))
+            self.assertNotIn(key,inventory.probe_snoozes(c,t.n+480))
+            c.execute('INSERT INTO subs VALUES(42,?)',(key,))
+            self.assertNotIn(key,inventory.probe_snoozes(c,t.n+181))
+            t.e.check_product(c,key,'whmcs','ok',t.n+182)
+            self.assertIsNone(c.execute('SELECT 1 FROM probe_retries WHERE product=?',(key,)).fetchone())
+
+    def test_promotion_detail_requires_consistent_identity(self):
+        import inventory,discovery,registry
+        url='https://app.cloudcone.com/vps/551/create?token=bf-26-stor-vps-4'
+        hosts=registry.hosts_for('cloudcone')
+        key=discovery.product_link(url,'cloudcone',hosts)[0]
+        def stock(text):
+            return discovery.detail_state(text,url,'cloudcone',key,hosts)
+        self.assertEqual(stock('Only 3 units left in stock'),'in')
+        self.assertEqual(stock('This plan is sold out'),'out')
+        self.assertEqual(stock('This plan is sold out. Only 3 available in stock'),'unknown')
+        self.assertEqual(stock('Only 3 available in stock <a href="/vps/4/create">Other</a>'),'unknown')
+        self.assertEqual(stock('Buy now'),'unknown')
+        link='https://bill.hostdare.com/store/los-angeles-ssd-kvm/768mbpromo'
+        cart='https://bill.hostdare.com/cart.php?a=add&pid=123'
+        for pid,expected in [('123','out'),('124','unknown')]:
+            self.assertEqual(inventory.whmcs_state('We are currently out of stock on this product',link,pid,registry.hosts_for('hostdare'),cart),expected)
+
+    def test_unbound_lift_archives_remain_separate(self):
+        t=self.fixture(test_app.TestRadar)
+        rows=t.e.products(merchant='ppflight')
+        archived=[r for r in rows if r['id'].split(':')[-1] in ('lift-l3','lift-m3','lift-s3','lift-s3+','lift-xl3')]
+        self.assertEqual(len(archived),5)
+        self.assertTrue(all(r['kind']=='historical' and not r['stock_verified'] for r in archived))

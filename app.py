@@ -532,8 +532,10 @@ def product_gaps(rows, engine=None, checks=None, now=None):
  byobs=defaultdict(list);bymap=defaultdict(list);bycheck=defaultdict(dict)
  keys={p.get('id') for p in rows}
  now=rt.now_s() if now is None else now
+ retries={}
  if engine is not None:
   with engine.core.db() as c:
+   retries={r['product']:dict(misses=r['misses'],retry_at=r['retry_at']) for r in c.execute('SELECT * FROM probe_retries')}
    for r in c.execute('SELECT * FROM observations'):
     if r['product'] in keys and r['source'] in public:
      byobs[r['product']].append(dict(r))
@@ -614,7 +616,7 @@ def product_gaps(rows, engine=None, checks=None, now=None):
   if p.get('archived_at'):
    archives.append(dict(item,archive_reason=p.get('archive_reason'),archived_at=p.get('archived_at')))
   if not p.get('stock_verified'):
-   fallback.append(dict(item,classification=p['status'],classification_reason=p.get('classification_reason'),reference_stock=p.get('reference_stock')))
+   fallback.append(dict(item,probe_backoff=retries.get(p['id']),classification=p['status'],classification_reason=p.get('classification_reason'),reference_stock=p.get('reference_stock')))
   if fields:
    # Structured and descriptive input are necessary to distinguish absent
    # source data from a parsing failure. Custom source strings are omitted.

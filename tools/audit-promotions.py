@@ -112,7 +112,17 @@ def live_comparison(rows,result):
     current={p['id']:p for p in rows}
     old_verified={k for k,p in old.items() if p['is_special'] and p['stock_verified']}
     new_verified={k for k,p in current.items() if catalog_quality.is_special(p) and p.get('stock_verified')}
-    return {'baseline_commit':meta['commit'],'new_verified_ids':sorted(new_verified-old_verified),
+    target={}
+    for merchant in ('cloudcone','hostdare','ppflight','lowendrack'):
+        subset=[p for p in rows if p['merchant']==merchant]
+        target[merchant]={'products':len(subset),'verified':sum(bool(p.get('stock_verified')) for p in subset),
+            'attempts':result['direct_request_attempts'].get(merchant,0),
+            'gaps':[{'id':p['id'],'pid':p.get('pid'),'evidence':radar_contract.observation_class(p),
+                     'reason':p.get('inventory_reason'),'last_checked':p.get('last_checked')}
+                    for p in subset if not p.get('stock_verified')]}
+    return {'targeted_coverage':target,
+            'source_changes':sorted(k for k in old_verified&new_verified if old[k].get('inventory_source')!=current[k].get('inventory_source')),
+            'baseline_commit':meta['commit'],'new_verified_ids':sorted(new_verified-old_verified),
             'lost_verified_ids':sorted(old_verified-new_verified),'verified_delta':len(new_verified)-len(old_verified),
             'catalogue_delta':len(rows)-meta['products'],
             'direct_request_attempts_before':before.get('direct_request_attempts',{}),
