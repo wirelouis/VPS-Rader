@@ -691,3 +691,8 @@ body.inventory-page > .topbar, body.subscriptions-page > .topbar {
 
 .badge.reference { background: #fff2cf; color: #805207 }
 .badge.reference.expired { background: #e9edf3; color: #485468 }
+
+#search-explanation { margin-block: 7px 0; font-size: 12px; color: var(--body-muted); overflow-wrap: anywhere }
+.inventory-page .badge.reference { color: var(--amber); background: var(--amber-tint); white-space: normal }
+.inventory-page .badge.reference.expired { color: var(--out-tone); background: var(--out-tint) }
+.health-metric { overflow-wrap: anywhere }

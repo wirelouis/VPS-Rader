@@ -301,6 +301,8 @@ function render(data) {
   const merchant = choiceLabels.merchant.get(item.merchant) || item.merchant;
   const details = document.createElement('div');
   details.append(text('small', merchant + (item.retired ? ' · 已停止监控' : '')), text('strong', item.name));
+  const outcomes={delivered:'已送达 Telegram',pending:'等待发送',sending:'发送中',expired:'超出有效期',permanent_error:'发送失败',cancelled:'已取消',unknown:'结果未知，未自动重发',soldout:'发送前已售罄',superseded:'已有更新的补货',source_changed:'库存来源变化',stock_unavailable:'库存已失效',reference_changed:'参考状态变化',no_longer_matches:'条件已不匹配',cooldown:'冷却期内已提醒'};
+  if(outcomes[item.last_delivery])details.append(text('small','最近一次提醒 · '+outcomes[item.last_delivery]));
   row.append(element('span', merchant.slice(0, 1).toUpperCase(), 'watch-mark'), details, button('取消关注', async () => {
    render(await api('unfollow', {product: item.id}));
    msg('已取消关注。');

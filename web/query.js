@@ -5,6 +5,21 @@
 'use strict';
 const C=root.RadarContract;
 function fold(value){return Array.from(String(value??'').normalize('NFKC'),c=>C.folds[c]??c.toLowerCase()).join('').trim()}
+// One alternative group plus any mandatory terms maps to the existing
+// keyword / keyword_all subscription contract, with no saved-rule rewrite.
+function keywords(value){
+  const q=fold(value);
+  if(!q)return {};
+  const terms=q.split(/\s+/),groups=terms.filter(t=>t.includes('|'));
+  if(!groups.length)return {keyword_all:terms};
+  if(groups.length===1&&!/\s\||\|\s/.test(q)){
+    const choices=groups[0].split('|').filter(Boolean);
+    const must=terms.filter(t=>!t.includes('|'));
+    return {...(must.length?{keyword_all:must}:{}),...(choices.length?{keyword:choices}:{})};
+  }
+  const phrases=q.split('|').map(x=>x.trim()).filter(Boolean);
+  return phrases.length?{keyword:phrases}:{};
+}
 function region(term,p){const q=fold(term),d=p.display||{},code=C.region_aliases[q];if(!q)return true;if(['EU','OTHER','UNKNOWN'].includes(code))return (d.region_group||'UNKNOWN')===code;if(code)return code===d.country||code===d.location_code;return (d.region_search||'').includes(q)}
 function route(term,p){let q=fold(term);if(!q)return true;q=C.route_aliases[q]||q;const d=p.display||{};return C.route_keys.includes(q)?(d.route_keys||[]).includes(q):(d.route_search||'').includes(q)}
 function isSpecial(p){return typeof p.is_special==='boolean'?p.is_special:p.kind==='special'}
@@ -37,5 +52,5 @@ function state(p){if(!p.stock_verified&&p.reference_stock?.recent===false)return
 function count(rows){const x={total:0,in:0,out:0,verified:0,fast:0,slow:0,fallback_out:0};
 for(const p of rows){const s=state(p);x.total++;x[s]++;if(p.stock_verified){x.verified++;x[C.sources[p.inventory_source]?.cadence==='slow'?'slow':'fast']++}else if(s==='out')x.fallback_out++}
 x.active=x.in+x.out;x.coverage=x.active?x.verified/x.active:null;return x}
-root.RadarQuery=Object.freeze({fold,region,route,isSpecial,observationClass,promotionCounts,kindMatches,matches,state,count});
+root.RadarQuery=Object.freeze({fold,keywords,region,route,isSpecial,observationClass,promotionCounts,kindMatches,matches,state,count});
 })(globalThis);

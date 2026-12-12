@@ -264,9 +264,20 @@ def list_for(c, chat):
     rules = [dict(id=r['id'], filters=json.loads(r['filters']), enabled=bool(r['enabled']))
              for r in c.execute('SELECT id,filters,enabled FROM rules WHERE chat=? ORDER BY id DESC', (chat,))]
     items = []
+    # Do not expose addresses, Telegram identifiers or exception payloads.
+    latest={}
+    for r in c.execute("""SELECT e.product,o.delivery_state,o.last_error FROM outbox o
+            JOIN events e ON e.id=o.event JOIN subs s ON s.chat=o.chat AND s.product=e.product
+            WHERE o.chat=? ORDER BY o.event DESC""",(chat,)):
+        if r['product'] in latest:continue
+        state=r['delivery_state']
+        reason=r['last_error'] if state=='cancelled' and r['last_error'] in (
+            'superseded','cooldown','source_changed','soldout','stock_unavailable',
+            'no_longer_matches','reference_changed','unavailable','unsubscribed') else ''
+        latest[r['product']]=reason or state
     for r in c.execute('SELECT p.id,p.payload FROM subs s JOIN products p ON p.id=s.product WHERE s.chat=? ORDER BY p.id', (chat,)):
         p = json.loads(r['payload'])
-        items.append({'id': r['id'], 'name': p.get('name', r['id']), 'merchant': p.get('merchant', ''), 'retired':p.get('merchant') in RETIRED})
+        items.append({'id': r['id'], 'last_delivery':latest.get(r['id']), 'name': p.get('name', r['id']), 'merchant': p.get('merchant', ''), 'retired':p.get('merchant') in RETIRED})
     return {'rules': rules, 'items': items, 'favorites':favorites(c,chat)}
 
 

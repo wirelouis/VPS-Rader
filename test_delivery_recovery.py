@@ -99,3 +99,13 @@ class DeliveryRecovery(unittest.TestCase):
             app.outbox_once()
             self.assertEqual(send.call_count,30)
             self.assertEqual(match.call_count,30)
+
+    def test_private_cancellation_and_anonymous_coverage(self):
+        self.t.obs('stockping','out',self.t.n+2)
+        with patch.object(app,'send') as send:
+            app.outbox_once()
+            send.assert_not_called()
+        with app.db() as c:
+            self.assertEqual(app.subscriptions.list_for(c,42)['items'][0]['last_delivery'],'soldout')
+            self.assertEqual(app.subscriptions.list_for(c,43)['items'],[])
+        self.assertEqual(app.watch_coverage(app.products()),dict(total=1,verified=1,special=1,special_fast=1))

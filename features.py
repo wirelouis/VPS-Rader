@@ -46,6 +46,7 @@ def init(c):
     for name,definition in [('delivery_state',"TEXT DEFAULT 'pending'"),('finished_at','INTEGER DEFAULT 0'),('last_error',"TEXT DEFAULT ''"),('queued_at_ms','INTEGER DEFAULT 0'),('delivered_at_ms','INTEGER DEFAULT 0'),('claim_id',"TEXT DEFAULT ''"),('lease_until','INTEGER DEFAULT 0'),('message_id','INTEGER')]:
         if name not in cols:c.execute('ALTER TABLE outbox ADD COLUMN '+name+' '+definition)
     c.execute("UPDATE outbox SET delivery_state='closed_legacy' WHERE sent=1 AND delivery_state='pending'")
+    c.execute("CREATE INDEX IF NOT EXISTS outbox_chat_events ON outbox(chat,event DESC)")
     c.execute("CREATE INDEX IF NOT EXISTS outbox_counts ON outbox(delivery_state)")
     c.execute("""CREATE INDEX IF NOT EXISTS outbox_recent_delivery ON outbox(delivered_at_ms DESC)
         WHERE delivery_state='delivered' AND queued_at_ms>0 AND delivered_at_ms>=queued_at_ms""")

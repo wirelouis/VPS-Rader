@@ -508,10 +508,20 @@ BROWSE_FIELDS=frozenset('id merchant name pid kind is_special promotion_evidence
 def public_product_aliases():
  with db() as c:return {r['old_id']:r['product'] for r in c.execute('SELECT old_id,product FROM product_aliases')}
 
+def watch_coverage(rows):
+ # Only aggregate counts are public. Rules can describe arbitrary searches,
+ # so their matches are kept separate from explicit product subscriptions.
+ with db() as c:
+  ids={r[0] for r in c.execute('SELECT DISTINCT product FROM subs')}
+ watched=[p for p in rows if p['id'] in ids]
+ special=[p for p in watched if catalog_quality.is_special(p)]
+ return dict(total=len(watched),verified=sum(bool(p['stock_verified']) for p in watched),
+             special=len(special),special_fast=sum(p['stock_verified'] and p['inventory_source'] not in policy.LOW_FREQUENCY for p in special))
+
 def dashboard_result(compact=False):
  started=rt.now_s();rows=products(started,include_normalized=not compact)
  for r in rows:r['subscribe_url']='https://t.me/'+BOT+'?start=sub_'+token_for(r['id']) if BOT and re.fullmatch(r'[A-Za-z0-9_]+',BOT) else ''
- health=dict(ENGINE.status(rows,now=started),delivery=delivery_status(),database=WRITE_GATE.stats(),clock=ENGINE.clock_status(started))
+ health=dict(ENGINE.status(rows,now=started),delivery=delivery_status(),watch_coverage=watch_coverage(rows),database=WRITE_GATE.stats(),clock=ENGINE.clock_status(started))
  cov=registry.coverage(rows,health['sources'],ENGINE.config)
  return {'version':VERSION,'health':health,'coverage':cov,'products':[{k:v for k,v in r.items() if k in BROWSE_FIELDS} for r in rows] if compact else rows,
          'activity':recent_activity(started),'assets':brand_assets.manifest(),'snapshot_at':started,'time_contract':rt.contract(),'contract_version':contract.VERSION,'product_aliases':public_product_aliases()}
@@ -895,7 +905,7 @@ class Handler(BaseHTTPRequestHandler):
    def safe_check(h):
     return {k:h.get(k) for k in ('name','status','last_success','last_success_at','reported_at','last_transport_ok_at','interval_s','mode','schedule','schedule_scope','failures','detail')}
    checks=[safe_check(h) for h in health['sources'] if h['name'].split('.')[0] in prefixes]
-   return self.respond({'version':VERSION,'server_time':now,'time_contract':rt.contract(),'coverage':{k:v for k,v in cov.items() if k!='merchants'},'sources':checks,'inventory_states':health['inventory_states'],'product_gaps':product_gaps(rows,ENGINE,checks,now),'runtime':dict(ENGINE.diagnostics(),settings=policy.public_settings(),database=WRITE_GATE.stats(),clock=ENGINE.clock_status(now),dashboard=DASHBOARD_CACHE.stats()),'merchants':[{k:m[k] for k in ('id','name','products','fresh','fast_fresh','direct_fresh','monitor_state','sources','catalog_only','check_failed','stale','in_stock','out_of_stock','fallback_out','operation_state','inventory_coverage','last_stock_checked_at')} for m in cov['merchants']]})
+   return self.respond({'version':VERSION,'server_time':now,'time_contract':rt.contract(),'coverage':{k:v for k,v in cov.items() if k!='merchants'},'sources':checks,'inventory_states':health['inventory_states'],'product_gaps':product_gaps(rows,ENGINE,checks,now),'watch_coverage':watch_coverage(rows),'runtime':dict(ENGINE.diagnostics(),settings=policy.public_settings(),database=WRITE_GATE.stats(),clock=ENGINE.clock_status(now),dashboard=DASHBOARD_CACHE.stats()),'merchants':[{k:m[k] for k in ('id','name','products','fresh','fast_fresh','direct_fresh','monitor_state','sources','catalog_only','check_failed','stale','in_stock','out_of_stock','fallback_out','operation_state','inventory_coverage','last_stock_checked_at')} for m in cov['merchants']]})
   if path=='/api/status':return self.respond(dict(ENGINE.status(),delivery=delivery_status(),database=WRITE_GATE.stats(),clock=ENGINE.clock_status()))
   if path=='/api/merchants':
    now=rt.now_s();rows=products(now);return self.respond(registry.coverage(rows,ENGINE.status(rows,now=now)['sources'],ENGINE.config))

@@ -33,7 +33,7 @@ docker compose up -d --no-build
 docker compose logs -f radar
 ```
 
-保留原有 `.env`、`data/monitor.json` 和数据库卷。仓库及镜像名称保持原样：`ghcr.io/wirelouis/vps-rader`。主分支使用 latest；正式发行及回滚使用已验证的具体标签。升级前备份，详见 [OPERATIONS.md](OPERATIONS.md)。
+保留原有 `.env`、`data/monitor.json` 和数据库卷。仓库及镜像名称保持原样：`ghcr.io/wirelouis/vps-rader`。latest 跟随主分支构建，可能尚未完成实网验收。正式发行需同一提交的全源与专项检查，首次发布后才提供 stable。回滚使用已验证的具体版本和数据库备份。升级前备份，详见 [OPERATIONS.md](OPERATIONS.md)。
 
 默认仅绑定本地地址。使用可信 HTTPS 反向代理时将 `RADAR_PUBLIC_URL` 设置为实际访问的 HTTPS origin。不要公开 Bot Token、数据库备份、会话或配对凭据。
 
@@ -41,7 +41,7 @@ docker compose logs -f radar
 
 ## 使用
 
-在商品页面设置地区、线路、价格等条件。关键词空格分隔表示 AND，竖线分隔表示 OR。库存、收藏、来源是浏览条件，不会自动变成补货订阅条件。订阅只匹配实际有效报价并在真实库存事件时触发。
+在商品页面设置地区、线路、价格等条件。关键词空格分隔表示 AND，竖线分隔表示 OR。输入 LIFT S2|S3 可同时要求 LIFT 和 S2、S3 其中之一。完整短语可用两侧留空格的竖线分隔，如 New York | Tokyo。库存、收藏、来源是浏览条件，不会自动变成补货订阅条件。订阅只匹配实际有效报价并在真实库存事件时触发。
 
 诊断页面展示连接状态、有效观测覆盖和各来源实际调度情况；`/api/diagnostics` 可导出不含账号凭据的公开数据诊断。商品分类完整率与有效库存覆盖率不同。实际购买仍以商家结算页面为准。
 
