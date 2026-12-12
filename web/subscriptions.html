@@ -368,7 +368,7 @@ function render(data) {
 }
 function focusEditor(){
  $('editor-title').focus({preventScroll:true});
- $('rule-editor').scrollIntoView({block:'nearest'});
+ $('rule-editor').scrollIntoView({block:'nearest',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});
 }
 function edit(rule){
  editId=rule.id;

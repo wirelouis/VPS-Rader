@@ -441,3 +441,48 @@ pre{font-size:12px;white-space:pre-wrap}
   .pair-form button{width:100%}
   .login-footer{align-items:flex-start;flex-direction:column}
 }
+
+/* Keep the original logo, crop the sweep to the dial above the server. */
+.radar-dial{position:relative;display:flex;flex:none}
+.radar-dial::after{content:"";position:absolute;inset:3% 3% 4%;border-radius:50%;opacity:0;
+  pointer-events:none;
+  mask:linear-gradient(black 55%,transparent 60%)}
+#tab-activity[data-unread]::before{content:"";width:6px;height:6px;background:var(--accent);
+  border-radius:50%;position:absolute;right:-3px;top:calc(50% - 13px)}
+#activity-jump{position:fixed;top:calc(12px + env(safe-area-inset-top));left:50%;translate:-50% 0;
+  z-index:6;background:var(--blue);color:white;box-shadow:var(--shadow);border:0;border-radius:20px}
+#activity-jump:hover{background:var(--accent);color:var(--paper)}
+@media (prefers-reduced-motion:no-preference) {
+  #filter-drawer{--offset:100% 0;--duration:.22s}
+  @media(max-width:600px){.history-dialog{--offset:0 100%;--duration:.22s}}
+  @supports (transition-behavior:allow-discrete) and (overlay:auto) {
+    #filter-drawer{opacity:1}
+    @media(max-width:600px){dialog.history-dialog{opacity:1}}
+  }
+  #refresh-now[aria-busy=true] svg{animation:sync-spin .8s linear .15s infinite}
+  @keyframes sync-spin{to{rotate:1turn}}
+  @property --sweep-angle {syntax:"<angle>";inherits:false;initial-value:0deg}
+  .radar-dial.scanning::after{
+    background:conic-gradient(from var(--sweep-angle),transparent 265deg,#63ffff90 346deg,#efffff 359deg,transparent);
+    animation:dial-sweep .7s ease-in-out
+  }
+  @keyframes dial-sweep{0%{--sweep-angle:-90deg;opacity:0}20%,75%{opacity:1}100%{--sweep-angle:270deg;opacity:0}}
+  .connection-dot.synced{animation:sync-ring .45s ease-out}
+  @keyframes sync-ring{from{box-shadow:0 0 0 0 #13ae7e72}to{box-shadow:0 0 0 6px #13ae7e00}}
+  #rows tr[data-product],#coverage-rows tr,.facet-option::before{transition:background-color .13s,border-color .13s}
+  .pin svg{transition:fill .16s,color .16s}
+  .nav-tabs button:has(.selection)::after{display:none}
+  .selection{position:absolute;inset:auto 0 -1px;height:2px;background:var(--accent);pointer-events:none}
+  .stock-tabs button{position:relative;isolation:isolate}
+  .stock-tabs button:has(.selection){background:transparent;transition:color .13s}
+  .stock-tabs .selection{inset:0;height:auto;background:var(--wash);border-radius:inherit;z-index:-1}
+  .stock-tabs button[aria-pressed=false]{transition:color .13s}
+  .stock-cell .badge{border-radius:4px}
+  .badge.restock,.event-row.restock{--signal:var(--mint);animation:inventory-signal 1.2s ease-out}
+  .badge.soldout,.event-row.soldout{--signal:var(--line);animation:inventory-signal .7s ease-out}
+  @keyframes inventory-signal{
+    0%,22%{background:var(--signal);box-shadow:0 0 0 4px var(--signal)}
+    100%{background:transparent;box-shadow:0 0 0 4px transparent}
+  }
+}
+@media (prefers-reduced-motion:reduce){.selection{display:none}}
