@@ -72,6 +72,7 @@ def attach_quotes(c,rows,now,ttl=rt.PRICE_TTL_S):
         if q is None:q=next((q for q in fresh if q['source']!='catalog' and price_fields(q['price'])),None)
         if q is None:q=fresh[0] if fresh else None
         p['quote']=q or None
+        p['quote_alert_eligible']=bool(q and select_alert_quote(fresh,now,p.get('inventory_source'))==q)
         p['quote_expires_at']=rt.expiry(q['last_seen'],ttl) if q else 0
         p['price_checked_at']=q['last_seen'] if q and q['source']!='catalog' else None
         p['price_filter']=price_fields(q['price']) if q and q['source']!='catalog' else {}
@@ -133,13 +134,28 @@ def current_quote(c,key,now,source=None):
     rows=c.execute("SELECT * FROM quotes WHERE product=? AND source NOT IN ('catalog') AND last_seen>=? AND last_seen<=? ORDER BY (source=?) DESC,last_seen DESC,source",(key,now-rt.PRICE_TTL_S,now+rt.FUTURE_TOLERANCE_S,source or '')).fetchall()
     return next((r for r in rows if price_fields(r['price'])),None)
 
+CROSS_SOURCE_PRICES = frozenset(('ppflight','ovh','vmrack','official','detail','whmcs','gap','custom'))
+
+
+def select_alert_quote(rows, now, source):
+    """Use a same-source valid quote first, with explicit direct-adapter exceptions."""
+    if not source:
+        return None
+    fallback=None
+    for q in rows:
+        if q['source']=='catalog' or not rt.fresh(q['last_seen'],now,rt.PRICE_TTL_S) or not price_fields(q['price']):
+            continue
+        if q['source']==source:
+            return q
+        if source in CROSS_SOURCE_PRICES and fallback is None:
+            fallback=q
+    return fallback
+
+
 def alert_quote(c,key,now,source):
-    # Match alerts against the same quote displayed in the sent message.
-    if source in ('ppflight','ovh','vmrack','official','detail','whmcs','gap','custom'):
-        return current_quote(c,key,now,source)
-    if not source:return None
-    row=c.execute('SELECT * FROM quotes WHERE product=? AND source=? AND last_seen>=? AND last_seen<=?',(key,source,now-rt.PRICE_TTL_S,now+rt.FUTURE_TOLERANCE_S)).fetchone()
-    return row if row and price_fields(row['price']) else None
+    rows=c.execute('SELECT * FROM quotes WHERE product=? ORDER BY last_seen DESC,source',(key,))
+    return select_alert_quote(rows,now,source)
+
 
 def eligible_chats(c,p,now,source=None):
     if p.get('merchant') in RETIRED or catalog_quality.non_vps(p):return set()

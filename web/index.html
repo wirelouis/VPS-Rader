@@ -327,11 +327,11 @@ function routeSearch(r){return [r.route,r.route_raw,r.category,...(r.display?.ro
 function routeMatch(r,term){return RadarQuery.route(term,r)}
 function hasMetadata(r){return Boolean(r.display?.has_specs||r.quote?.price||r.price||r.display?.link_kind==='product')}
 function visibleCatalog(r){return !$('include-incomplete').checked||hasMetadata(r)}
-function productAction(parent,r){let d=r.display||{},url=d.product_url||d.merchant_url;if(!url)return;let exact=d.link_kind==='product',text=exact?(r.status==='in'&&!cachedView?'购买 ↗':'商品页 ↗'):'访问官网 ↗';link(parent,text,url);if(parent.lastChild)parent.lastChild.className='order'+(exact&&r.status==='in'&&!cachedView?' can-buy':'')}
+function productAction(parent,r){let d=r.display||{},url=d.product_url||d.merchant_url;if(!url)return;let exact=d.link_kind==='product',text=exact?(displayStock(r)==='in'&&r.stock_verified&&!cachedView?'购买 ↗':'商品页 ↗'):'访问官网 ↗';link(parent,text,url);if(parent.lastChild)parent.lastChild.className='order'+(exact&&displayStock(r)==='in'&&r.stock_verified&&!cachedView?' can-buy':'')}
 function money(v,c){return (c==='USD'?'$':c==='CNY'?'¥':c==='EUR'?'€':c+' ')+Number(v).toLocaleString('en-US',{maximumFractionDigits:2,minimumFractionDigits:0})}
 function knownPrice(r){const p=r.price_filter;return p&&p.currency&&Number.isFinite(p.amount)&&p.amount>=0&&cycles[p.cycle]?p:null}
 function monthly(r){let p=knownPrice(r);return p?p.amount/cycles[p.cycle]:Infinity}
-function priceCell(td,r){let p=knownPrice(r),q=r.quote;td.className='price-cell';if(p){td.append(elem('span','price-main',money(p.amount,p.currency)),elem('small','',cycleLabels[p.cycle]+' · '+p.currency));if(p.cycle!=='month')td.append(elem('small','',money(monthly(r),p.currency)+' / 月均'))}else if(q?.price||r.price){td.append(elem('span','price-main',q?.price||r.price));if(!q||q.source==='catalog')td.append(elem('small','','参考价'))}else td.classList.add('no-price')}
+function priceCell(td,r){let p=knownPrice(r),q=r.quote;td.className='price-cell';if(p){td.append(elem('span','price-main',money(p.amount,p.currency)),elem('small','',cycleLabels[p.cycle]+' · '+p.currency));if(r.quote_alert_eligible===false)td.append(elem('small','','参考报价 · 不参与价格提醒'));if(p.cycle!=='month')td.append(elem('small','',money(monthly(r),p.currency)+' / 月均'))}else if(q?.price||r.price){td.append(elem('span','price-main',q?.price||r.price));if(!q||q.source==='catalog')td.append(elem('small','','参考价'))}else td.classList.add('no-price')}
 const timeBasisLabels=RadarContract.time_basis_labels;
 function stockSummary(target,product,detail=false){
  const state=displayStock(product),badge=elem('span','badge '+state,status[state]);
@@ -345,6 +345,8 @@ function stockSummary(target,product,detail=false){
    }
  }else if(product.reference_stock){
    const ref=product.reference_stock;
+   badge.textContent=ref.recent?'参考'+status[ref.status]:'上次'+status[ref.status]+' · 已过期';
+   badge.className='badge reference'+(ref.recent?'':' expired');
    badge.title='第三方参考库存，不是实时购买证明';
    target.append(elem('small','','参考 · '+(sourceName[ref.source]||ref.source)+(ref.conflict?' · 来源不一致':'')));
    target.append(RadarTime.label(ref.received_at,detail?'absolute':'relative',detail?'本地同步：':''));
@@ -510,9 +512,12 @@ function expireSnapshot(){
  all=all.map(p=>{
   let stockExpired=p.stock_verified&&(now===null||!p.stock_expires_at||now>=p.stock_expires_at);
   let quoteExpired=p.quote&&(now===null||!p.quote_expires_at||now>=p.quote_expires_at);
-  if(!stockExpired&&!quoteExpired)return p;
+  const ref=p.reference_stock;
+  const refExpired=ref&&ref.recent!==false&&(now===null||!ref.expires_at||now>=ref.expires_at);
+  if(!stockExpired&&!quoteExpired&&!refExpired)return p;
   changed=true;
   let next={...p};
+  if(refExpired)next.reference_stock={...ref,recent:false};
   if(stockExpired){
    if(['in','out'].includes(p.status)&&p.observed)next.last_known_stock={status:p.status,observed:p.observed,source:p.inventory_source};
    // The server supplies the remaining valid observations in priority order.
@@ -524,6 +529,7 @@ function expireSnapshot(){
     if(['in','out'].includes(fallback.status))next.last_known_stock={status:fallback.status,observed:fallback.observed,source:fallback.source};
    }else Object.assign(next,{status:next.reference_stock?.status||'out',stock_verified:false,classification_reason:next.reference_stock?'third_party_reference':'no_current_purchase_evidence',observed:0,stock_checked_at:null,stock_received_at:null,stock_time_basis:null,inventory_source:'',inventory_source_label:'',stock_expires_at:0,stock_fallbacks:[],inventory_state:'stale',inventory_reason:'expired'});
   }
+  if(stockExpired&&next.quote)next.quote_alert_eligible=next.quote.source===next.inventory_source;
   if(quoteExpired)Object.assign(next,{quote:null,price_filter:null,price_checked_at:null});
   return next
  });

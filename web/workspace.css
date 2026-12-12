@@ -688,3 +688,6 @@ body.inventory-page > .topbar, body.subscriptions-page > .topbar {
  .login-waiting-copy .login-progress { justify-content:center; }
  .login-waiting-copy .alert-actions { grid-template-columns:minmax(0,1fr) auto; }
 }
+
+.badge.reference { background: #fff2cf; color: #805207 }
+.badge.reference.expired { background: #e9edf3; color: #485468 }

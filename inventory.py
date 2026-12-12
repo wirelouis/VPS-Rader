@@ -834,7 +834,7 @@ class Engine:
         # For current reference conflicts prefer the positive lead, but do not
         # present it as verified; preserve last received state on total failure.
         r=max(choices,key=lambda x:(int(bool(recent) and x['status']=='in'),x['changed_at'],x['received_at'],x['source']))
-        return {'source':r['source'],'status':r['status'],'upstream_at':r['upstream_at'],'received_at':r['received_at'],'changed_at':r['changed_at'],'recent':bool(recent),'conflict':len({x['status'] for x in recent})>1}
+        return {'source':r['source'],'status':r['status'],'upstream_at':r['upstream_at'],'received_at':r['received_at'],'changed_at':r['changed_at'],'recent':bool(recent),'expires_at':rt.expiry(r['received_at'],1800),'conflict':len({x['status'] for x in recent})>1}
 
     def reference_stock(self,c,payload,source,state,upstream_at,now,verified=False):
         if 'dmit' in self.config.get('disabled_merchants',[]) or source not in policy.DMIT_SPECIAL_SOURCES or payload.get('merchant')!='dmit' or payload.get('kind')!='special' or str(payload.get('pid')) in ('209','220') or state not in ('in','out'):return False

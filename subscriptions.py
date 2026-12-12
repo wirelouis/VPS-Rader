@@ -35,6 +35,18 @@ def init(c):
     CREATE TABLE IF NOT EXISTS telegram_reauth(chat INTEGER PRIMARY KEY);
     CREATE TABLE IF NOT EXISTS telegram_delivery(chat INTEGER PRIMARY KEY, state TEXT NOT NULL, checked INTEGER NOT NULL);
     ''')
+    # PPFlight aliases may predate account favorites. Resolve the whole chain
+    # once, preserving ambiguous or missing destinations for later review.
+    from radar_contract import resolve_alias
+    for old, in c.execute("""SELECT DISTINCT f.product FROM account_favorites f
+            JOIN product_aliases a ON a.old_id=f.product""").fetchall():
+        try:
+            target=resolve_alias(c,old)
+        except ValueError:
+            continue
+        if target!=old and c.execute('SELECT 1 FROM products WHERE id=?',(target,)).fetchone():
+            c.execute('INSERT OR IGNORE INTO account_favorites SELECT chat,? FROM account_favorites WHERE product=?',(target,old))
+            c.execute('DELETE FROM account_favorites WHERE product=?',(old,))
     # Additive migration: preserve all existing token hashes and device IDs.
     if 'browser_key' not in {r['name'] for r in c.execute('PRAGMA table_info(web_session_meta)')}:
         c.execute("ALTER TABLE web_session_meta ADD COLUMN browser_key TEXT NOT NULL DEFAULT ''")
@@ -295,12 +307,23 @@ def save_rule(c, chat, rule, obj):
 def preview(c, rows, rule, now=None):
     now = int(time.time()) if now is None else now
     matches = []
+    verified = references = price_excluded = 0
     for p in rows:
-        # Use exactly the same pricing logic as the notification engine.
-        q = features.alert_quote(c, p['id'], now, p.get('inventory_source'))
-        if features.match(rule, dict(p, price_filter=features.price_fields(q['price']) if q else {})):
-            matches.append({'id': p['id'], 'name': p.get('name'), 'merchant': p.get('merchant'), 'status': p.get('status'), 'price': q['price'] if q else ''})
-    return {'count': len(matches), 'items': matches[:20]}
+        # Engine.products supplies all quotes in descending observation order.
+        # Keep the SQL fallback for callers passing only compact records.
+        source=p.get('inventory_source')
+        q=features.select_alert_quote(p['quotes'],now,source) if 'quotes' in p else features.alert_quote(c,p['id'],now,source)
+        price=features.price_fields(q['price']) if q else {}
+        if not features.match(rule,dict(p,price_filter=price)):
+            if not price and p.get('price_filter') and features.match(rule,p):
+                price_excluded+=1
+            continue
+        verified+=int(bool(p.get('stock_verified')))
+        ref=p.get('reference_stock') or {}
+        references+=int(not p.get('stock_verified') and bool(ref.get('recent')))
+        status='out' if ref and not ref.get('recent') and not p.get('stock_verified') else p.get('status')
+        matches.append({'id':p['id'],'name':p.get('name'),'merchant':p.get('merchant'),'status':status,'price':q['price'] if q else ''})
+    return {'count':len(matches),'items':matches[:20],'verified':verified,'reference':references,'price_excluded':price_excluded}
 
 
 def reserve_test(c, chat, now=None):
