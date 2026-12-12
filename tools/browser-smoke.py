@@ -5,6 +5,81 @@ sys.path.insert(0,str(pathlib.Path(__file__).resolve().parents[1]))
 from playwright.sync_api import sync_playwright,expect
 import app
 
+def check_motion(page):
+    """Replay compact snapshots in memory. No events are written to the server."""
+    page.emulate_media(reduced_motion='no-preference')
+    page.evaluate("""() => {
+      clearTimeout(refreshTimer);
+      clearFilters();
+      scrollTo(0,0);
+      const data=structuredClone(lastCompleteDashboard);
+      const target=data.products.find(p=>p.id===$('rows').firstElementChild.dataset.product);
+      pins=new Set([target.id]);
+      data.activity={limit:100,events:[]};
+      const events=data.activity.events;
+      const push=(id,kind='restock')=>{
+        events.unshift({id,kind,ts:data.snapshot_at,product:target.id});
+        events.length=Math.min(events.length,100);
+        Object.assign(target,{status:kind==='restock'?'in':'out',stock_verified:true,
+          stock_checked_at:data.snapshot_at,stock_expires_at:data.snapshot_at+3600});
+      };
+      const expectSignal=(expected,cached=false)=>{
+        data.snapshot_at++;
+        applyDashboard(data,cached);
+        const badge=document.querySelector('#rows .stock-cell .badge');
+        const actual=badge.classList.contains('restock')?'restock':
+                     badge.classList.contains('soldout')?'soldout':'';
+        if(actual!==expected)throw Error('Expected '+expected+', got '+actual+' at '+events[0]?.id);
+        if(expected&&getComputedStyle(badge).animationName!=='inventory-signal')
+          throw Error('Missing stock animation');
+      };
+      signals.reset();
+      push(1,'soldout');
+      expectSignal('');
+      for(let i=0;i<10;i++)expectSignal('');
+      if($('tab-activity').hasAttribute('data-unread'))throw Error('Replay notification');
+      push(2);
+      expectSignal('restock');
+      expectSignal('');
+      if($('tab-activity').dataset.unread!=='restock')throw Error('Missing unread mark');
+      switchTab('activity');
+      if($('tab-activity').hasAttribute('data-unread'))throw Error('Unread mark not cleared');
+      switchTab('products');
+      push(3,'soldout');
+      expectSignal('soldout');
+      push(4);push(5,'soldout');
+      expectSignal('soldout');
+      push(6);
+      target.stock_expires_at=1;
+      expectSignal('');
+      expectSignal('',true);
+      push(7);
+      expectSignal('');
+      for(let i=8;i<110;i++)push(i);
+      expectSignal('');
+      if($('tab-activity').dataset.unread!=='updated')throw Error('Ambiguous event window');
+      switchTab('activity');
+      const row=$('activity-list').children[12];
+      row.scrollIntoView({block:'start'});
+      const top=row.getBoundingClientRect().top,id=row.dataset.event;
+      push(110);applyDashboard(data);
+      const after=document.querySelector('[data-event="'+id+'"]').getBoundingClientRect().top;
+      if(Math.abs(top-after)>1||$('activity-jump').hidden)throw Error('Activity reading position');
+      switchTab('products');
+      scrollTo(0,0);
+      stockMode('in');stockMode('out');clearFilters();
+      if(!$('quick-all').querySelector('.selection'))throw Error('Stale stock selector');
+    }""")
+    page.emulate_media(reduced_motion='reduce')
+    assert page.evaluate("""() => {
+      switchTab('merchants');switchTab('products');
+      const d=lastCompleteDashboard;
+      d.activity.events.unshift({...d.activity.events[0],id:111});
+      applyDashboard(d);
+      return !$('rows').querySelector('.restock,.soldout')&&
+        $('tab-activity').dataset.unread==='restock'&&!document.getAnimations().length;
+    }"""),'reduced motion should retain a static update indicator'
+
 def main():
  p=argparse.ArgumentParser();p.add_argument('--url');p.add_argument('--executable');p.add_argument('--screenshots',type=pathlib.Path);a=p.parse_args()
  with tempfile.TemporaryDirectory() as d:
@@ -98,8 +173,10 @@ def main():
      page.locator('#quick-all').click()
      page.locator('#rows .product-title').first.click()
      expect(page.locator('#history-dialog')).to_be_visible()
+     page.evaluate('draw(true)')  # The original trigger is replaced during polling.
      page.keyboard.press('Escape')
      expect(page.locator('#history-dialog')).to_be_hidden()
+     expect(page.locator('#rows .product-title').first).to_be_focused()
      page.locator('#rows button').filter(has_text='详情').first.click();expect(page.locator('#history-dialog')).to_be_visible();expect(page.locator('#history-info')).not_to_contain_text('正在');expect(page.locator('#history-specs .spec-grid')).to_be_visible();expect(page.locator('#history-actions')).to_contain_text('订阅补货提醒');expect(page.locator('#history-price')).to_be_visible();expect(page.locator('#history-title')).to_contain_text('MALIBU');assert not page.locator('#history-info').inner_text().startswith('dmit:');page.locator('.detail-raw summary').click();expect(page.locator('#history-raw')).to_contain_text('MALIBU')
      page.locator('#history-close').click();page.locator('#rows tr').filter(has_text='MALIBU').first.locator('.pin').click();page.locator('#quick-pinned').click();expect(page.locator('#rows')).to_contain_text('MALIBU');page.locator('#quick-out').click();expect(page.locator('#stock')).to_have_value('out');page.locator('#quick-special').click();expect(page.locator('#kind')).to_have_value('special');expect(page.locator('#quick-pinned')).to_have_attribute('aria-pressed','true');expect(page.locator('#quick-out')).to_have_attribute('aria-pressed','true');expect(page.locator('#quick-special')).to_have_attribute('aria-pressed','true');assert page.evaluate("lastFiltered.length===1&&lastFiltered[0].kind==='special'&&lastFiltered[0].status==='out'&&pins.has(lastFiltered[0].id)");assert page.evaluate("Number(document.querySelector('#total').textContent.replaceAll(',',''))===all.length");page.locator('#quick-all').click();expect(page.locator('#stock')).to_have_value('');expect(page.locator('#quick-special')).to_have_attribute('aria-pressed','true');expect(page.locator('#quick-pinned')).to_have_attribute('aria-pressed','true');clear_filters();page.locator('#quick-in').click();expect(page.locator('#stock')).to_have_value('in');clear_filters();assert page.locator('#query').input_value()=='' and page.locator('#stock').input_value()=='';page.locator('#quick-special').click();assert page.locator('#quick-special').get_attribute('aria-pressed')=='true';clear_filters();page.locator('#sort-order').select_option('price');assert '币种与账期' in page.locator('#count').inner_text();clear_filters();
      if width<650:expect(page.locator('.catalog-main table')).to_have_css('display','block')
@@ -132,6 +209,7 @@ def main():
      page.unroute('**/api/dashboard?view=compact');expect(page.locator('#status')).to_have_attribute('data-state','connected',timeout=15000)
      assert page.locator('#available').inner_text()=='0','automatic recovery failed'
      assert not page.locator('#rows').get_by_text('仅档案',exact=True).count()
+     check_motion(page)
      assert not errors,errors
      context.close();print(f'PASS: browser {width}x{height}, filters, history, coverage, offline stale-state handling',flush=True)
     browser.close()

@@ -110,8 +110,6 @@ details[open]>summary::after{transform:rotate(225deg);margin-bottom:-3px}
 @media(prefers-reduced-motion:no-preference){
   button,a,input,select{transition:background-color .13s,color .13s,border-color .13s,box-shadow .13s}
   button:active:not(:disabled){transform:translateY(1px)}
-  dialog[open]{animation:enter .15s ease-out}
-  @keyframes enter{from{opacity:0;translate:0 5px}}
 }
 /* Both pages use the same navigation. */
 .topbar{background:var(--paper);border-bottom:1px solid var(--line)}
@@ -168,3 +166,43 @@ details[open]>summary::after{transform:rotate(225deg);margin-bottom:-3px}
   .account-link .i{display:none}
   #telegram-account{padding:4px}
 }
+
+/* Transitions are opt-in. Native dialog.close() still releases focus immediately. */
+@media (prefers-reduced-motion:no-preference) {
+  :root{--ease-ui:cubic-bezier(.2,.75,.25,1)}
+  body,.topbar,.filter-sidebar,.results,.alert-card,.health,.activity-panel,dialog,
+  .merchant-overview,#health-overview,.history-dialog>header,.section-head {
+    transition:background-color .16s,border-color .16s
+  }
+  summary::after{transition:transform .18s var(--ease-ui),margin-bottom .18s}
+  details[open]>.sync-pop,.facet-group[open]>.facet-tools,.facet-group[open]>.facet-options,
+  .login-method:not([hidden]),#manage:not([hidden]),#preview-result:not([hidden]),
+  #login-message:not([hidden]){animation:reveal .16s var(--ease-ui)}
+  #pair:not([hidden]){animation:connect-in .18s var(--ease-ui)}
+  #editor-title:focus{animation:editor-focus .65s ease-out}
+  @keyframes editor-focus{from{color:var(--accent);background:var(--wash)}}
+  @keyframes connect-in{from{opacity:0;scale:.985}}
+  @keyframes reveal{from{opacity:.35;translate:0 3px}}
+  dialog[open]{animation:enter .15s var(--ease-ui)}
+  @keyframes enter{from{opacity:0;translate:0 5px}}
+  @supports (transition-behavior:allow-discrete) and (overlay:auto) {
+    dialog{--offset:0 6px;--duration:.15s;translate:var(--offset);opacity:0}
+    dialog[open]{animation:none;translate:0 0;opacity:1}
+    dialog::backdrop{opacity:0}
+    dialog[open]::backdrop{opacity:1}
+    dialog,dialog::backdrop,.inventory-notice,.notice-anchor{
+      transition:translate .16s var(--ease-ui),opacity .16s,display .16s allow-discrete,
+                 overlay .16s allow-discrete
+    }
+    dialog[open],dialog[open]::backdrop{transition-duration:var(--duration,.22s)}
+    .inventory-notice[hidden],.notice-anchor:has(#notice:empty){opacity:0;translate:-50% 6px}
+    @starting-style{
+      dialog[open]{translate:var(--offset);opacity:0}
+      dialog[open]::backdrop{opacity:0}
+      .inventory-notice:not([hidden]),.notice-anchor:not(:has(#notice:empty)){opacity:0;translate:-50% 6px}
+    }
+  }
+}
+/* A fading panel should never catch a subsequent tap. */
+dialog:not([open]),dialog:not([open])::backdrop,.inventory-notice[hidden],
+.notice-anchor:has(#notice:empty){pointer-events:none}
