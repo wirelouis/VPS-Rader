@@ -1050,13 +1050,34 @@ class Engine:
         eid = c.execute('INSERT INTO events(product,kind,ts,source) VALUES(?,?,?,?)', (key, kind, observed, source)).lastrowid
         if kind == 'restock':
             if prior_alert:return True
-            last_alert = c.execute("SELECT MAX(ts) FROM events WHERE product=? AND kind='restock' AND id<>?", (key, eid)).fetchone()[0]
-            if last_alert is not None and observed-last_alert < self.cooldown:
-                return True
+            # Cool down successful deliveries, never an unsent event belonging
+            # to another subscriber. Rebind pending work to the newest event
+            # while carrying its retry deadline across rapid sell-outs.
+            delivered = {r[0] for r in c.execute("""
+                SELECT o.chat FROM events e JOIN outbox o ON e.id=o.event
+                WHERE e.product=? AND e.kind='restock' AND o.delivery_state='delivered'
+                AND o.finished_at>?""", (key,now-self.cooldown))} if self.cooldown else set()
             msg=self.alert_message(c,payload,now,source,observed)
             if reopened:msg=msg.replace('补货提醒','恢复销售提醒',1)
-            for chat in features.eligible_chats(c,payload,now,source):
-                c.execute('INSERT OR IGNORE INTO outbox(event,chat,message,url,queued_at_ms) VALUES(?,?,?,?,?)', (eid,chat,msg,payload.get('url',''),int(time.time()*1000)))
+            waiting = {}
+            for row in c.execute("""
+                SELECT o.chat,o.event,o.next_try,o.attempts FROM outbox o JOIN events e ON e.id=o.event
+                WHERE e.product=? AND e.kind='restock' AND o.sent=0 AND o.delivery_state='pending'
+                ORDER BY o.event""",(key,)):
+                waiting.setdefault(row['chat'],[]).append(row)
+            for chat in features.eligible_chats(c,payload,now,source) - delivered:
+                queued=int(time.time()*1000)
+                old=waiting.get(chat,[])
+                if old:
+                    c.execute("""UPDATE outbox SET event=?,message=?,url=?,queued_at_ms=?,next_try=?,attempts=?
+                        WHERE event=? AND chat=?""",(eid,msg,payload.get('url',''),queued,
+                        max(x['next_try'] for x in old),max(x['attempts'] for x in old),old[-1]['event'],chat))
+                    c.executemany("""UPDATE outbox SET sent=1,delivery_state='cancelled',
+                        last_error='superseded',finished_at=? WHERE event=? AND chat=?""",
+                        [(now,x['event'],chat) for x in old[:-1]])
+                else:
+                    c.execute('INSERT INTO outbox(event,chat,message,url,queued_at_ms) VALUES(?,?,?,?,?)',
+                              (eid,chat,msg,payload.get('url',''),queued))
         return True
 
     def alert_message(self,c,payload,now,source,observed=None):
