@@ -61,3 +61,21 @@ class AuditPlannerTests(unittest.TestCase):
         audit.run_pipelines(result,[[('official.a',lambda:calls.append('a1')),('details.a',lambda:calls.append('a2'))],[('official.b',lambda:calls.append('b1'))]])
         self.assertLess(calls.index('a1'),calls.index('a2'))
         self.assertTrue(all('elapsed_s' in x for x in result['sources']))
+
+class ReleasePolicyTests(unittest.TestCase):
+    def test_baseline_possible_and_explicit(self):
+        import registry
+        cfg=json.loads((ROOT/'data/acceptance.json').read_text())
+        self.assertEqual(len(set(cfg['required'])),cfg['minimum'])
+        self.assertTrue(set(cfg['required'])<=set(registry.REGISTRY))
+        self.assertTrue(set(cfg['continuous'])<=set(cfg['required']))
+        self.assertIn('lowendrack',cfg['required'])
+        self.assertGreaterEqual(cfg['minimum'],46)
+
+    def test_candidate_does_not_automatically_promote(self):
+        stable=(ROOT/'.github/workflows/release-2.1.yml').read_text()
+        self.assertIn('Candidate builds cannot be promoted',stable)
+        self.assertIn('V2.2 promotion catalogue evidence',stable)
+        self.assertNotIn('"$IMAGE:latest"',stable)
+        self.assertIn('"$IMAGE:stable"',stable)
+        self.assertIn('steps.baseline.outcome', (ROOT/'.github/workflows/live-acceptance.yml').read_text())

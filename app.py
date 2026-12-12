@@ -901,7 +901,7 @@ class Handler(BaseHTTPRequestHandler):
     if not c.execute('SELECT 1 FROM products WHERE id=?',(key,)).fetchone():return self.send_error(404)
     return self.respond(features.history(c,key))
   if path=='/api/contract':return self.respond(contract.public_contract())
-  if path=='/api/version':return self.respond({'version':VERSION,'contract_version':contract.VERSION,'database_version':radar_db.SCHEMA_VERSION})
+  if path=='/api/version':return self.respond({'version':VERSION,'contract_version':contract.VERSION,'database_version':radar_db.SCHEMA_VERSION,'commit':os.getenv('RADAR_COMMIT','local'),'built_at':os.getenv('RADAR_BUILT_AT','unknown')})
   if path=='/healthz':return self.respond({'ok':True})
   if path=='/readyz':
    health=ENGINE.status();data=json.dumps({'ready':health['fresh']>0,'fresh_products':health['fresh'],'total':health['total']}).encode()
