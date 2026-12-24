@@ -27,14 +27,6 @@
       "role": "Backup public API, same public product identity set as StockPing in contract probe. GitHub live diagnostics 2026-12-07T06:20Z recognized 1783/1784 current products across 39 merchants; no independent upstream stock guarantee. Affiliate links excluded."
     },
     {
-      "name": "Buhuole",
-      "url": "https://www.buhuole.com/vps",
-      "docs": "https://www.buhuole.com/api-docs",
-      "catalog": "https://www.buhuole.com/vps-catalog.json",
-      "snapshot": "https://vps.buhuole.com/api/vps-stock",
-      "role": "reference catalogue and optional authorized read-only integration; confirm reuse license before republication"
-    },
-    {
       "name": "Didushan",
       "url": "https://vps.didushan.org/",
       "docs": "https://www.nodeseek.com/post-1100734-1",
@@ -79,11 +71,6 @@
       "name": "VPSME",
       "url": "https://www.vpsme.de/",
       "role": "Reference source for EVOXT, LightLayer, RFCHOST and RackNerd stock pages; no documented reusable API or republication permission verified; no automated import."
-    },
-    {
-      "name": "SpaceVPS",
-      "url": "https://spacevps.cc/api",
-      "role": "Optional VMRack metadata reference only; no verified stock for retired merchants. Disabled by default."
     }
   ],
   "stockping_reported_merchants": [

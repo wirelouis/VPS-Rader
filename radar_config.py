@@ -17,12 +17,11 @@ INTEGER_SETTINGS = {
     'DISCOVERY_CONCURRENCY': (4, 1), 'DISCOVERY_MAX_PAGES': (12, 1),
     'DETAIL_INTERVAL': (180, 120), 'DETAIL_MAX_PRODUCTS': (12, 1),
     'OVH_INTERVAL': (300, 120), 'NOTIFICATION_TTL': (120, 30),
-    'BUHUOLE_INTERVAL': (600, 300), 'SPACEVPS_INTERVAL': (300, 120),
     'AKILE_INTERVAL': (60, 30), 'CUBECLOUD_INTERVAL': (180, 120),
 }
-BOOLEAN_SETTINGS = {k+'_ENABLED': k not in ('BUHUOLE','SPACEVPS')
+BOOLEAN_SETTINGS = {k+'_ENABLED': True
                     for k in ('STOCKPING','KUNAI','SSE','PPFLIGHT','WHMCS','DMITQIXI','DMITDING',
-                              'VMRACK','DISCOVERY','OVH','BUHUOLE','SPACEVPS',
+                              'VMRACK','DISCOVERY','OVH',
                               'AKILE','CUBECLOUD')}
 API_DEFAULTS = {
     'STOCKPING_API': 'https://stockping.meowvps.com/v1',
@@ -50,8 +49,6 @@ SOURCE_ROWS = (
     ('detail','详情页','官方商品详情',160,'DETAIL_INTERVAL','fast'),
     ('custom','自定义','自定义公开接口',340,None,'fast'),
     ('gap','官方定向补测','官方定向补测 · 低频',80,None,'slow'),
-    ('buhuole','补货了','补货了 · 小时快照',50,'BUHUOLE_INTERVAL','slow'),
-    ('spacevps','星空 VPS','星空 VPS · 上游快照',45,'SPACEVPS_INTERVAL','slow'),
     ('catalog','商品发现','商品发现',0,None,'metadata'),
 )
 SOURCES = {key: {'id':key,'name':short,'label':label,'priority':priority,

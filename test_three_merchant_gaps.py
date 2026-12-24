@@ -1,6 +1,6 @@
 import json,tempfile,time,unittest
 from unittest.mock import patch
-import app,discovery,inventory,supplement
+import app,discovery,inventory
 from registry import REGISTRY
 
 class MerchantGapTests(unittest.TestCase):
@@ -17,20 +17,6 @@ class MerchantGapTests(unittest.TestCase):
             return '<article><div><h3>'+name+'</h3><input name="package_id" value="'+pid+'"><table><tr><td>CPU</td><td>1 vCPU</td></tr><tr><td>内存</td><td>1 GB</td></tr><tr><td>硬盘</td><td>10 GB</td></tr></table></div><span>'+stock+'</span></article>'
         rows,_=discovery.nosla_rows('<section>'+card('One','71','已售罄')+card('Two','72','立即订购')+'</section>',base,{'ccp.nosla.cloud'})
         self.assertEqual({p['id']:st for p,st in rows},{'nosla:package:71':'out','nosla:package:72':'unknown'})
-    def test_nosla_group_to_unique_package(self):
-        with tempfile.TemporaryDirectory() as tmp,patch.object(app,'DB',tmp+'/test.db'):
-            app.init();e=app.ENGINE;now=int(time.time())
-            url='https://ccp.nosla.cloud/order/main/packages/demo/?group_id=99'
-            official=dict(id='nosla:package:71',merchant='nosla',name='One',pid='',kind='regular',url=url+'&package_id=71',specs='1 vCPU / 1 GB RAM / 10 GB SSD',traffic='500 Mbps / 1 TB/月')
-            item=dict(official,id='nosla:buhuole:demo',url=url,specs='1 vCPU · 1 GB · 10 GB SSD',supplement_key='demo')
-            with app.db(write=True) as c:
-                e.ingest(c,'catalog',official,official['id'],'unknown',None,now)
-                rows=supplement.bind_exact_product_links([(item,'demo','in',now)],c)
-                self.assertEqual(rows[0][0]['id'],official['id'])
-                other=dict(official,id='nosla:package:72',url=url+'&package_id=72')
-                e.ingest(c,'catalog',other,other['id'],'unknown',None,now)
-                rows=supplement.bind_exact_product_links([(item,'demo','in',now)],c)
-                self.assertEqual(rows[0][0]['id'],item['id'])
     def test_greencloud_reviewed_slug_redirect(self):
         hosts={'www.greencloudvps.com'}
         start='https://www.greencloudvps.com/billing/cart.php?a=add&pid=1243'

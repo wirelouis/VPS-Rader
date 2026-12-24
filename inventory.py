@@ -759,7 +759,7 @@ class Engine:
         return {'transport':transport,'contracts':contracts,'upstream_drift':drift,
                 'switches':{k:env_bool(k,default) for k,default in (
                     ('STOCKPING_ENABLED',True),('KUNAI_ENABLED',True),('SSE_ENABLED',True),('PPFLIGHT_ENABLED',True),
-                    ('WHMCS_ENABLED',True),('DMITQIXI_ENABLED',True),('DMITDING_ENABLED',True),('VMRACK_ENABLED',True),('BUHUOLE_ENABLED',False),('DISCOVERY_ENABLED',True),('SPACEVPS_ENABLED',False),('OVH_ENABLED',True),('CUBECLOUD_ENABLED',True),('AKILE_ENABLED',True))},
+                    ('WHMCS_ENABLED',True),('DMITQIXI_ENABLED',True),('DMITDING_ENABLED',True),('VMRACK_ENABLED',True),('DISCOVERY_ENABLED',True),('OVH_ENABLED',True),('CUBECLOUD_ENABLED',True),('AKILE_ENABLED',True))},
                 'observation_ttl_s':self.ttl,'poll_interval_s':self.core.INTERVAL}
 
     def get_cursor(self, name):
@@ -1282,8 +1282,6 @@ class Engine:
                 if REGISTRY[merchant].get('gap_disabled'):c.execute('DELETE FROM source_health WHERE name=?',('gap.merchant.'+merchant,))
     def start(self):
         from discovery import OfficialStore, OVH, ProductDetails, CustomJSON
-        from supplement import Buhuole
-        from spacevps import SpaceVPS
         from akile import Akile
         from cubecloud import CubeCloud
         from gap_review import GapReview
@@ -1292,6 +1290,12 @@ class Engine:
             if not env_bool('DISCOVERY_ENABLED',True):c.execute("DELETE FROM observations WHERE source IN ('official','detail','gap')");c.execute("DELETE FROM pending WHERE source IN ('official','detail','gap')");c.execute("DELETE FROM source_health WHERE name LIKE 'gap.%'")
             # Custom mappings may change on restart: discard cached stock and establish a fresh baseline.
             c.execute("DELETE FROM observations WHERE source='custom'");c.execute("DELETE FROM pending WHERE source='custom'")
+            # Clean up stale rows left by removed supplemental channels.
+            for removed in ('buhuole','spacevps'):
+                c.execute('DELETE FROM observations WHERE source=?',(removed,))
+                c.execute('DELETE FROM pending WHERE source=?',(removed,))
+                c.execute('DELETE FROM product_checks WHERE source=?',(removed,))
+                c.execute('DELETE FROM source_health WHERE name LIKE ?',(removed+'.%',))
         self.clear_redundant_direct_stock()
         # Retain historical records and subscription identity; cancel retired monitoring.
         with self.core.db(write=True) as c:
@@ -1306,9 +1310,9 @@ class Engine:
         self.adapters = [
             Aggregate(self,'stockping',policy.api_url('STOCKPING_API'),self.core.INTERVAL),
             Aggregate(self,'kunai',policy.api_url('KUNAI_API'),env_int('KUNAI_INTERVAL')),
-            PPFlight(self), WHMCS(self), DmitSpecial(self,'dmitqixi'), DmitSpecial(self,'dmitding'), VMRack(self), OVH(self), Buhuole(self), SpaceVPS(self), Akile(self), CubeCloud(self)]
+            PPFlight(self), WHMCS(self), DmitSpecial(self,'dmitqixi'), DmitSpecial(self,'dmitding'), VMRack(self), OVH(self), Akile(self), CubeCloud(self)]
         for adapter in self.adapters:
-            enabled = env_bool(adapter.name.upper()+'_ENABLED', adapter.name not in ('buhuole','spacevps')) and (adapter.name not in ('akile','cubecloud','ppflight','ovh','vmrack') or adapter.name not in self.config.get('disabled_merchants',[])) and (adapter.name not in policy.DMIT_SPECIAL_SOURCES or 'dmit' not in self.config.get('disabled_merchants',[]))
+            enabled = env_bool(adapter.name.upper()+'_ENABLED', True) and (adapter.name not in ('akile','cubecloud','ppflight','ovh','vmrack') or adapter.name not in self.config.get('disabled_merchants',[])) and (adapter.name not in policy.DMIT_SPECIAL_SOURCES or 'dmit' not in self.config.get('disabled_merchants',[]))
             if not enabled:
                 self.health(adapter.name+'.snapshot','disabled','配置中未启用')
                 if isinstance(adapter,Aggregate):

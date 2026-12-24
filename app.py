@@ -595,7 +595,6 @@ def product_gaps(rows, engine=None, checks=None, now=None):
   if merchant=='cubecloud':candidates.add('cubecloud')
   if engine is not None:
    if merchant in engine.config.get('whmcs_merchants',[]):candidates.add('whmcs')
-   if merchant in engine.config.get('buhuole_merchants',['vmrack','nosla','spartanhost']):candidates.add('buhuole')
    if merchant in engine.config.get('disabled_merchants',[]):candidates.update(x['source'] for x in mapped)
   status_by_source={o['source']:o for o in observations}
   entries=[]
@@ -603,7 +602,7 @@ def product_gaps(rows, engine=None, checks=None, now=None):
    refs=[source+'.merchant.'+merchant,('details.' if source=='detail' else source+'.')+merchant,source+'.snapshot']
    h=next((health[x] for x in refs if x in health),{})
    o=status_by_source.get(source);a=attempts.get(source,{})
-   disabled=(merchant in registry.AGGREGATE_STOCK_ONLY and source in registry.DIRECT_STOCK_SOURCES) or h.get('status')=='disabled' or (source in ('whmcs','dmitqixi','dmitding','vmrack','ppflight','buhuole','stockping','kunai','spacevps','ovh','akile','cubecloud') and switches.get(source.upper()+'_ENABLED') is False) or (source in ('official','detail','gap') and switches.get('DISCOVERY_ENABLED') is False)
+   disabled=(merchant in registry.AGGREGATE_STOCK_ONLY and source in registry.DIRECT_STOCK_SOURCES) or h.get('status')=='disabled' or (source in ('whmcs','dmitqixi','dmitding','vmrack','ppflight','stockping','kunai','ovh','akile','cubecloud') and switches.get(source.upper()+'_ENABLED') is False) or (source in ('official','detail','gap') and switches.get('DISCOVERY_ENABLED') is False)
    if disabled:reason='source_disabled'
    elif a and (not o or a['attempted']>=o['received']):reason=a['reason']
    elif o and o['status']=='unknown':reason='unknown_legacy_observation'

@@ -24,7 +24,7 @@ class ContractTests(unittest.TestCase):
         self.assertEqual(registry.canonical_merchant('搬瓦工'),'bwh')
         self.assertEqual(registry.canonical_merchant('BandwagonHost'),'bwh')
         self.assertEqual(registry.canonical_merchant('v.ps'),'vps')
-        self.assertEqual(set(policy.LOW_FREQUENCY),{'gap','buhuole','spacevps'})
+        self.assertEqual(set(policy.LOW_FREQUENCY),{'gap'})
         with patch.dict(os.environ,{'POLL_INTERVAL':'1','OBSERVATION_TTL':'120','DISCOVERY_INTERVAL':'300'}):
             self.assertEqual(policy.env_int('POLL_INTERVAL'),15)
             self.assertEqual(policy.observation_ttl(),120)

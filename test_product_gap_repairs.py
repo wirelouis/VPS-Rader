@@ -190,26 +190,6 @@ class GapRepairs(unittest.TestCase):
         self.assertTrue(catalog_display.product_specs(p)['traffic_unlimited'])
         self.assertFalse(catalog_display.product_specs(dict(p,traffic='1TB/month'))['traffic_unlimited'])
         self.assertFalse(catalog_display.product_specs(p,include_reference=False)['traffic_unlimited'])
-    def test_nosla_migration_keeps_subscription_and_observation(self):
-        import supplement
-        from discovery import digest
-        with tempfile.TemporaryDirectory() as d,patch.object(app,'DB',d+'/test.db'):
-            app.init();e=app.ENGINE;now=int(time.time())
-            name='圣何塞精品优化-S';path='/order/main/packages/sjc-pre-mon';url='https://ccp.nosla.cloud'+path+'/?group_id=56'
-            target='nosla:official:'+digest(path+'|56|'+name)
-            row={'id':target,'merchant':'nosla','name':name,'pid':'','kind':'regular','url':url,'region':'圣何塞','specs':'1 vCPU / 1GB RAM / 20GB NVMe','traffic':'1 Gbps / 1024 GB/月'}
-            old=dict(row,id='nosla:buhuole:duplicate',specs='1 vCPU · 1GB · 20GB NVMe',supplement_key='duplicate')
-            with app.db(write=True) as c:
-                e.ingest(c,'catalog',row,target,'unknown',None,now)
-                e.ingest(c,'buhuole',old,'duplicate','in',now-1,now,notify=False)
-                c.execute('INSERT INTO subs VALUES(?,?)',(1,old['id']))
-                incoming=supplement.bind_exact_product_links([(old,'duplicate','in',now-1)],c)[0][0]
-                self.assertEqual(incoming['id'],target)
-                self.assertTrue(supplement.merge_nosla_exact(e,c,incoming,'duplicate',now))
-                self.assertEqual(c.execute('SELECT product FROM subs WHERE chat=1').fetchone()[0],target)
-                self.assertEqual(c.execute("SELECT product FROM source_ids WHERE source='buhuole' AND upstream='duplicate'").fetchone()[0],target)
-                self.assertFalse(c.execute('SELECT 1 FROM products WHERE id=?',(old['id'],)).fetchone())
-            self.assertEqual(next(p for p in e.products() if p['id']==target)['status'],'in')
 
     def test_reviewed_vps_port_and_spartan_specs(self):
         import catalog_quality

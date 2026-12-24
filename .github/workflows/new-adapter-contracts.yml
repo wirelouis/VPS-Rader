@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        source: [akile, 'official:hostdare', buhuole]
+        source: [akile, 'official:hostdare']
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

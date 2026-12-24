@@ -2,10 +2,5 @@
   "whmcs_merchants": [],
   "bindings": {},
   "disabled_merchants": [],
-  "custom_json": [],
-  "buhuole_merchants": [
-    "vmrack",
-    "nosla",
-    "spartanhost"
-  ]
+  "custom_json": []
 }

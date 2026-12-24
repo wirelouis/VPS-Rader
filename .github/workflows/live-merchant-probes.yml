@@ -26,16 +26,6 @@ jobs:
           path: verification/${{ matrix.merchant }}.json
           if-no-files-found: warn
 
-  supplemental:
-    runs-on: ubuntu-latest
-    timeout-minutes: 3
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-      - name: Read documented hourly API and report coverage counts
-        run: python tools/probe-supplement-coverage.py
   nuxt-vmrack:
     runs-on: ubuntu-latest
     timeout-minutes: 4
@@ -46,14 +36,3 @@ jobs:
           python-version: '3.12'
       - name: Read public VMRack Nuxt SKU catalogue
         run: python tools/probe-vmrack-nuxt.py
-
-  spacevps:
-    runs-on: ubuntu-latest
-    timeout-minutes: 3
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-      - name: Probe documented public API and report actual coverage and metadata
-        run: python tools/probe-spacevps.py

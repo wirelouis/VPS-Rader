@@ -49,14 +49,9 @@ jobs:
       - name: Require both the baseline and the soak
         if: always() && steps.baseline.outcome != 'success'
         run: exit 1
-      - name: Enable optional hourly source for manual full-coverage acceptance
-        if: success() && github.event_name == 'workflow_dispatch'
-        run: |
-          sed -i 's/^BUHUOLE_ENABLED=.*/BUHUOLE_ENABLED=1/' .env
-          docker compose up -d --force-recreate radar
       - name: Check full target coverage (fresh realtime or explicitly low frequency)
         if: success() && github.event_name == 'workflow_dispatch'
-        run: python tools/verify-running.py --require-merchants 50 --allow-low-frequency --wait 600 --report verification/live-acceptance.json
+        run: python tools/verify-running.py --require-merchants 54 --allow-low-frequency --wait 600 --report verification/live-acceptance.json
       - name: Report
         if: always()
         run: |

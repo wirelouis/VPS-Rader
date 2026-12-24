@@ -6,7 +6,7 @@ from inventory import Client,payload_rows
 from registry import REGISTRY,hosts_for
 from discovery import Tree,parse_catalog,detail_state,nosla_rows,product_link,ovh_plan_specs
 from catalog_display import product_specs
-import app,supplement
+import app
 from cubecloud import CatalogueScript,URL as CUBE_URL
 def js(url):
     c,h,x=Client().json(url,{'Cache-Control':'no-cache'},timeout=20)
@@ -65,15 +65,8 @@ def details(m,url,expected_name,expected_key):
     text=root.root.text()
     signals=[x for x in ('out of stock','sold out','库存不足','售罄','configure product','product configuration','configure your','配置产品','配置您的','available in stock') if x.casefold() in text.casefold()]
     return {'http':c,'final_path':u.path,'final_action':q.get('a'),'fields':fields,'headings':labels[:8],'signals':signals,'form_identifiers':[{'id':str(a.get('id') or '')[:100],'action_path':urllib.parse.urlsplit(a.get('action') or '').path[:100],'action_type':dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(a.get('action') or '').query)).get('a')} for a in p.forms[:10]],'state':detail_state(s,final,m,expected_key,hosts_for(m),url,expected_name)}
-def bhl():
-    raw=js(supplement.CATALOG);stock=js(supplement.SNAPSHOT);rows=supplement.parse(raw,stock,int(time.time()),app,{'nosla','vmrack','spartanhost'})
-    out={}
-    for m in ('nosla','vmrack','spartanhost'):
-        rr=[(r,k,s,t) for r,k,s,t in rows if r['merchant']==m]
-        out[m]={'counts':dict(collections.Counter(s for _,_,s,_ in rr)),'examples':[{'name':r['name'],'key':k,'region':r['region'],'url':r['url'],'price':r['price'],'specs':r['specs'],'traffic':r['traffic'],'state':s} for r,k,s,t in rr[:3]]}
-    return out
 def main():
-    tasks={'aggregate':aggregate,'ovh':ovh,'cubecloud':cube,'hostdare':lambda:page('hostdare',REGISTRY['hostdare']['pages'][0]),'digitalvirt':lambda:page('digitalvirt','https://www.digitalvirt.com/store/jp-vps-lite'),'nosla':lambda:page('nosla',REGISTRY['nosla']['pages'][1]),'buhuole':bhl,'digitalvirt_detail':lambda:details('digitalvirt','https://www.digitalvirt.com/cart.php?a=add&pid=42','JP-L1-1C1G','digitalvirt:42')}
+    tasks={'aggregate':aggregate,'ovh':ovh,'cubecloud':cube,'hostdare':lambda:page('hostdare',REGISTRY['hostdare']['pages'][0]),'digitalvirt':lambda:page('digitalvirt','https://www.digitalvirt.com/store/jp-vps-lite'),'nosla':lambda:page('nosla',REGISTRY['nosla']['pages'][1]),'digitalvirt_detail':lambda:details('digitalvirt','https://www.digitalvirt.com/cart.php?a=add&pid=42','JP-L1-1C1G','digitalvirt:42')}
     out={}
     def run(key,fn):
         try:return key,fn()
