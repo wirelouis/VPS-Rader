@@ -40,7 +40,12 @@ def validate(core, c, r, now, ttl):
     else:
         if not winner or winner['status']!='in' or now-r['ts']>winner['ttl']:
             return 'stock_unavailable', None
-        if winner['source']!=source:
+        same_source = winner['source']==source or (
+            payload.get('merchant')=='ppflight'
+            and source in ('ppflight','stockping','kunai')
+            and winner['source'] in ('ppflight','stockping','kunai')
+        )
+        if not same_source:
             return 'source_changed', None
         if r['kind']=='monitor_resumed':
             if not c.execute('SELECT 1 FROM subs WHERE chat=? AND product=?',(chat,key)).fetchone():

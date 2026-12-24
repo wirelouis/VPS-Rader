@@ -145,18 +145,21 @@ def aggregate_spec(r):
   traffic=' · '.join(x for x in (bandwidth,transfer) if x)
  return text,traffic
 
-# Reviewed against both public responses on 2026-12-07. These are live SKU
-# identities, NOT equivalence to any annual discount or historical archive.
+# Reviewed against PPFlight public API, StockPing, and KunAI responses
+# (2026-12-07 and 2026-12-24). Exact live SKU identities only, NOT equivalence
+# to any annual discount or historical archive.
 PPF_PUBLIC_PIDS={
- 'LITE S2':'56','LITE M2':'57','LITE L2':'58',
- 'PLUS S2':'59','PLUS M2':'60','PLUS L2':'61',
- 'GLIDE S3':'70','GLIDE M3':'71','GLIDE L3':'72',
- 'LIFT S3':'73','LIFT S3+':'74','LIFT M3':'75','LIFT L3':'76','LIFT XL3':'77',
+ 'US.LAX02 LITE S2':'56','US.LAX02 LITE M2':'57','US.LAX02 LITE L2':'58',
+ 'US.LAX02 PLUS S2':'59','US.LAX02 PLUS M2':'60','US.LAX02 PLUS L2':'61',
+ 'US.LAX02 GLIDE S3':'70','US.LAX02 GLIDE M3':'71','US.LAX02 GLIDE L3':'72',
+ 'US.LAX02 LIFT S3':'73','US.LAX02 LIFT S3+':'74','US.LAX02 LIFT M3':'75','US.LAX02 LIFT L3':'76','US.LAX02 LIFT XL3':'77',
+ 'US.LAX01 边角料 S':'83','US.LAX01 边角料 M':'84','US.LAX01 边角料 L':'85',
+ 'SG.SG01 Global MAX':'86','SG.SG01 Core S':'88','SG.SG01 Core S （先行者套餐）':'89',
 }
 def ppf_public_pid(rid,name):
  prefix,sep,tail=str(rid).partition(':')
- if not sep or merchant(prefix)!='ppflight' or not tail.startswith('US.LAX02 ') or tail!=name:return ''
- return PPF_PUBLIC_PIDS.get(tail[len('US.LAX02 '):],'')
+ if not sep or merchant(prefix)!='ppflight' or tail!=name:return ''
+ return PPF_PUBLIC_PIDS.get(tail,'')
 
 def normalize(r):
  m=merchant(pick(r,'merchant','merchant_id','merchantId','provider','vendor','store'))

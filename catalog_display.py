@@ -647,7 +647,7 @@ def clean_product_url(url,merchant):
 def product_link_info(p):
     m=str(p.get('merchant') or '')
     url=clean_product_url(p.get('url'),m)
-    if not url and m=='ppflight' and str(p.get('pid') or '') in {'56','57','58','59','60','61','70','71','72','73','74','75','76','77'}:
+    if not url and m=='ppflight' and str(p.get('pid') or '') in {'56','57','58','59','60','61','70','71','72','73','74','75','76','77','83','84','85','86','88','89'}:
         # Public SKU IDs; official landing-page PID, no referral code.
         url='https://www.ppflight.com/?pid='+str(p['pid'])
     official=registry.ALL_MERCHANTS.get(m,{}).get('link_hosts',[])

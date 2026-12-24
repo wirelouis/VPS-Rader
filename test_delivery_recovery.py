@@ -109,3 +109,38 @@ class DeliveryRecovery(unittest.TestCase):
             self.assertEqual(app.subscriptions.list_for(c,42)['items'][0]['last_delivery'],'soldout')
             self.assertEqual(app.subscriptions.list_for(c,43)['items'],[])
         self.assertEqual(app.watch_coverage(app.products()),dict(total=1,verified=1,special=1,special_fast=1))
+
+    def test_ppflight_cross_source_confirmation_still_delivers(self):
+        with app.db(write=True) as c:
+            c.execute("DELETE FROM outbox")
+            c.execute("DELETE FROM events")
+        item = self.t.item('ppflight', '73')
+        app.add_sub(42, 'ppflight:73')
+        self.t.obs('ppflight', 'out', self.t.n, item=item)
+        self.t.obs('stockping', 'in', self.t.n + 1, item=item)
+        # Official API catches up with in-stock before outbox dispatches.
+        self.t.obs('ppflight', 'in', self.t.n + 2, item=item)
+        with patch.object(app, 'send', return_value={'message_id': 99}) as send:
+            app.outbox_once()
+            send.assert_called_once()
+            self.assertEqual(send.call_args.args[0], 42)
+        with app.db() as c:
+            row = c.execute("SELECT delivery_state FROM outbox WHERE chat=42 AND event IN (SELECT id FROM events WHERE product='ppflight:73')").fetchone()
+            self.assertEqual(row[0], 'delivered')
+
+    def test_ppflight_cross_source_soldout_cancels_delivery(self):
+        with app.db(write=True) as c:
+            c.execute("DELETE FROM outbox")
+            c.execute("DELETE FROM events")
+        item = self.t.item('ppflight', '73')
+        app.add_sub(42, 'ppflight:73')
+        self.t.obs('ppflight', 'out', self.t.n, item=item)
+        self.t.obs('stockping', 'in', self.t.n + 1, item=item)
+        self.t.obs('ppflight', 'out', self.t.n + 2, item=item)
+        with patch.object(app, 'send') as send:
+            app.outbox_once()
+            send.assert_not_called()
+        with app.db() as c:
+            row = c.execute("SELECT delivery_state,last_error FROM outbox WHERE chat=42 AND event IN (SELECT id FROM events WHERE product='ppflight:73')").fetchone()
+            self.assertEqual(tuple(row), ('cancelled', 'soldout'))
+

@@ -46,5 +46,33 @@ class ReviewedIdentity(unittest.TestCase):
         with app.db() as c:
             self.assertFalse(c.execute('SELECT 1 FROM quotes WHERE product=?',('ppflight:73',)).fetchone())
             self.assertTrue(c.execute('SELECT 1 FROM price_history WHERE product=?',('ppflight:73',)).fetchone())
+    def test_new_ppflight_public_skus_and_migration(self):
+        import catalog_display
+        pairs=[
+            ('US.LAX01 边角料 S','83'),('US.LAX01 边角料 M','84'),('US.LAX01 边角料 L','85'),
+            ('SG.SG01 Global MAX','86'),('SG.SG01 Core S','88'),('SG.SG01 Core S （先行者套餐）','89'),
+        ]
+        for label,pid in pairs:
+            r={'id':'ppf:'+label,'name':label,'merchant':'ppf','status':'sold_out','last_checked':self.now}
+            norm=app.normalize(r)
+            self.assertEqual(norm['id'],'ppflight:'+pid)
+            self.assertEqual(norm['pid'],pid)
+            self.assertEqual(catalog_display.decorate({'merchant':'ppflight','pid':pid})['display']['product_url'],'https://www.ppflight.com/?pid='+pid)
+        # Wrong region prefix must never map to an existing PID.
+        bad={'id':'ppf:US.LAX02 边角料 S','name':'US.LAX02 边角料 S','merchant':'ppf','status':'sold_out','last_checked':self.now}
+        self.assertFalse(app.normalize(bad)['pid'])
+        bad2={'id':'ppf:US.LAX01 LIFT S3','name':'US.LAX01 LIFT S3','merchant':'ppf','status':'sold_out','last_checked':self.now}
+        self.assertFalse(app.normalize(bad2)['pid'])
+        # Existing upstream row migrates cleanly without touching LAX archive global-max.
+        raw={'id':'ppf:SG.SG01 Global MAX','name':'SG.SG01 Global MAX','merchant':'ppf','status':'sold_out','last_checked':self.now}
+        p=app.normalize(raw);old='ppflight:upstream:'+raw['id'];p.update(id=old,pid='')
+        with app.db() as c:
+            c.execute('INSERT INTO products(id,payload) VALUES(?,?)',(old,json.dumps(p)))
+            c.execute('INSERT INTO source_ids VALUES(?,?,?)',('stockping','ppflight:'+raw['id'],old))
+            c.execute('INSERT INTO subs VALUES(?,?)',(42,old))
+        app.init();self.e=app.ENGINE
+        with app.db() as c:
+            self.assertEqual(c.execute('SELECT product FROM subs WHERE chat=42').fetchone()[0],'ppflight:86')
+            self.assertTrue(c.execute('SELECT 1 FROM products WHERE id=?',('ppflight:archive:global-max',)).fetchone())
 
 if __name__=='__main__':unittest.main()
