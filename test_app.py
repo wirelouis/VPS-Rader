@@ -28,7 +28,7 @@ class TestRadar(unittest.TestCase):
         with app.db() as c:return c.execute('SELECT count(*) FROM '+table).fetchone()[0]
     def prod(self,key='dmit:186',now=None):return next(x for x in self.e.products(now) if x['id']==key)
     def test_seed(self):
-        self.assertEqual(len(app.products()),170);self.assertEqual(sum(bool(x['pid']) for x in app.products()),98);self.assertTrue(all(x['status']=='out' and not x['stock_verified'] for x in app.products()))
+        self.assertEqual(len(app.products()),172);self.assertEqual(sum(bool(x['pid']) for x in app.products()),98);self.assertTrue(all(x['status']=='out' and not x['stock_verified'] for x in app.products()))
     def test_no_default_subscription(self):self.assertEqual(self.count('subs'),0)
     def test_restock_preserves_seed_and_deduplicates(self):
         app.add_sub(42,'dmit:186');self.obs('stockping','out');self.obs('stockping','in',self.n+1);self.obs('stockping','in',self.n+2);self.obs('stockping','in',self.n+2)
@@ -102,6 +102,47 @@ class TestRadar(unittest.TestCase):
         self.assertEqual(self.prod('ppflight:73')['status'],'out')
         self.assertEqual(self.prod('ppflight:73')['inventory_source'],'stockping')
         self.assertEqual(self.count('events'),0)
+    def test_akile_dual_source_binding_and_newest_alert(self):
+        from gap_review import reconcile_akile
+        from unittest.mock import patch
+        official_id='akile:official:deadbeefdeadbeefdeadbeef'
+        official=dict(id=official_id,merchant='akile',pid='',name='MOLite · Mini',kind='unclassified',url='https://akile.ai/zh-cn/shop/server',source='test')
+        agg=self.item('akile','1017')
+        # Case 1: Official exists first -> StockPing binds onto same canonical ID and triggers alert
+        with app.db(write=True) as c:
+            self.e.ingest(c,'akile',official,'1:2:1017','out',self.n,self.n)
+            c.execute('INSERT OR IGNORE INTO subs VALUES(?,?)',(42,official_id))
+            self.e.ingest(c,'stockping',agg,'akile:1017','in',self.n+1,self.n+1)
+        p=self.prod(official_id)
+        self.assertEqual(p['status'],'in')
+        self.assertEqual(p['inventory_source'],'stockping')
+        self.assertFalse(any(x['id']=='akile:1017' for x in self.e.products()))
+        # Official catches up -> delivery still goes out (not cancelled as source_changed)
+        with app.db(write=True) as c:
+            self.e.ingest(c,'akile',official,'1:2:1017','in',self.n+2,self.n+2)
+        with patch.object(app,'send',return_value={'message_id':7}) as send:
+            app.outbox_once()
+            send.assert_called_once()
+        # Case 2: Aggregate exists first -> reconcile_akile merges akile:1018 into official row
+        agg2=self.item('akile','1018')
+        official2_id='akile:official:cafebabecafebabecafebabe'
+        official2=dict(id=official2_id,merchant='akile',pid='',name='MOLite · Pro',kind='unclassified',url='https://akile.ai/zh-cn/shop/server',source='test')
+        with app.db(write=True) as c:
+            self.e.ingest(c,'stockping',agg2,'akile:1018','out',self.n,self.n)
+            self.e.ingest(c,'akile',official2,'1:2:1018','out',self.n+1,self.n+1)
+            reconcile_akile(self.e,c,official2,'1:2:1018',self.n+1)
+        self.assertFalse(any(x['id']=='akile:1018' for x in self.e.products()))
+        self.assertTrue(any(x['id']==official2_id for x in self.e.products()))
+    def test_diagnostics_upstream_drift(self):
+        a=inv.Aggregate(self.e,'stockping','https://example.com/v1',30)
+        a.merchants={'bwh':(True,False,self.n),'brandnew':(True,False,self.n),'rfchost':(True,False,self.n),'ovh':(True,False,self.n)}
+        self.e.adapters=[a]
+        drift=self.e.diagnostics()['upstream_drift']
+        self.assertEqual(drift['upstream_merchants'],4)
+        self.assertEqual(drift['unregistered'],['brandnew'])
+        self.assertEqual(drift['retired_but_upstream'],['rfchost'])
+        self.assertEqual(drift['not_aggregate'],['ovh'])
+        self.assertIn('dmit',drift['missing_from_upstream'])
     def test_risky_flap_filter(self):
         item=self.item('panstar','680');self.obs('stockping','in',item=item);self.obs('stockping','out',self.n+1,item=item);self.obs('stockping','out',self.n+7,item=item);self.obs('stockping','in',self.n+14,item=item);self.assertEqual(self.count('events'),0)
     def test_risky_confirmed_transition(self):
@@ -139,9 +180,9 @@ class TestRadar(unittest.TestCase):
     def test_ppflight_invalid_snapshot(self):
         self.e.client=FakeClient([{'schema':'wrong','data':[]}]);a=inv.PPFlight(self.e)
         with self.assertRaises(ValueError):a.snapshot()
-        self.assertEqual(len(app.products()),170)
+        self.assertEqual(len(app.products()),172)
     def test_explicit_archive_binding(self):
-        self.e.config['bindings']={'ppflight:63':'ppflight:archive:lift-s2'};self.obs('ppflight','out',item=self.item('ppflight','63'),upstream='63');self.assertEqual(self.prod('ppflight:archive:lift-s2')['status'],'out');self.assertEqual(len(app.products()),170)
+        self.e.config['bindings']={'ppflight:63':'ppflight:archive:lift-s2'};self.obs('ppflight','out',item=self.item('ppflight','63'),upstream='63');self.assertEqual(self.prod('ppflight:archive:lift-s2')['status'],'out');self.assertEqual(len(app.products()),172)
     def test_whmcs_positive_negative_unknown(self):
         url='https://www.dmit.io/cart.php?a=add&pid=186';hosts={'www.dmit.io'}
         self.assertEqual(inv.whmcs_state('<p>This product is currently out of stock.</p>',url,'186',hosts),'out')
@@ -159,7 +200,7 @@ class TestRadar(unittest.TestCase):
     def test_http_integration(self):
         server=app.ThreadingHTTPServer(('127.0.0.1',0),app.Handler);t=threading.Thread(target=server.serve_forever,daemon=True);t.start()
         try:
-            base='http://127.0.0.1:'+str(server.server_port);self.assertEqual(len(json.load(urllib.request.urlopen(base+'/api/products'))),170);self.assertIn('sources',json.load(urllib.request.urlopen(base+'/api/status')));self.assertIn('VPS',urllib.request.urlopen(base+'/').read().decode());self.assertIn(b'inventory_source',urllib.request.urlopen(base+'/api/export.csv').read())
+            base='http://127.0.0.1:'+str(server.server_port);self.assertEqual(len(json.load(urllib.request.urlopen(base+'/api/products'))),172);self.assertIn('sources',json.load(urllib.request.urlopen(base+'/api/status')));self.assertIn('VPS',urllib.request.urlopen(base+'/').read().decode());self.assertIn(b'inventory_source',urllib.request.urlopen(base+'/api/export.csv').read())
         finally:server.shutdown();server.server_close();t.join()
     def test_outbox_filters_soldout_and_expired(self):
         app.add_sub(42,'dmit:186');self.obs('stockping','out');self.obs('stockping','in',self.n+1);self.obs('stockping','out',self.n+2)

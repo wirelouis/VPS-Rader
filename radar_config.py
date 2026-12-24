@@ -63,6 +63,7 @@ PRIORITY = {k:v['priority'] for k,v in SOURCES.items() if v['cadence']!='metadat
 LABELS = {k:v['label'] for k,v in SOURCES.items()}
 LOW_FREQUENCY = frozenset(k for k,v in SOURCES.items() if v['cadence']=='slow')
 AGGREGATES = frozenset(('stockping','kunai'))
+OFFICIAL_DUAL_SOURCES = frozenset(('ppflight','akile'))
 DMIT_SPECIAL_SOURCES=frozenset(('dmitqixi','dmitding'))
 DIRECT_STOCK_SOURCES = frozenset(('official','detail','whmcs','custom'))
 PUBLIC_SOURCES = frozenset(SOURCES)-{'custom'}

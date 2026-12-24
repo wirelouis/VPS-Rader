@@ -40,10 +40,11 @@ def validate(core, c, r, now, ttl):
     else:
         if not winner or winner['status']!='in' or now-r['ts']>winner['ttl']:
             return 'stock_unavailable', None
+        merchant = payload.get('merchant')
         same_source = winner['source']==source or (
-            payload.get('merchant')=='ppflight'
-            and source in ('ppflight','stockping','kunai')
-            and winner['source'] in ('ppflight','stockping','kunai')
+            merchant in policy.OFFICIAL_DUAL_SOURCES
+            and source in (merchant,'stockping','kunai')
+            and winner['source'] in (merchant,'stockping','kunai')
         )
         if not same_source:
             return 'source_changed', None

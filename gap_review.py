@@ -400,6 +400,9 @@ def reconcile_akile(e,c,item,uid,now):
         if (q.get('areaId'),q.get('nodeId'),q.get('planId'))!=(aid,nid,pid):continue
         if name_key(p) not in (name_key(item),name_key(item).rsplit(' · ',1)[-1]):continue
         if merge_existing(e,c,r['id'],item['id'],now,{'catalog','official'},resume_source='akile'):return 1
+    agg_id='akile:'+pid
+    if agg_id!=item['id'] and c.execute('SELECT 1 FROM products WHERE id=?',(agg_id,)).fetchone():
+        if merge_existing(e,c,agg_id,item['id'],now,{'catalog','stockping','kunai'},resume_source='akile'):return 1
     return 0
 
 

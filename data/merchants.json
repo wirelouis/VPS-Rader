@@ -789,7 +789,7 @@
   {
     "id": "cloudcone",
     "name": "CloudCone",
-    "aggregate": false,
+    "aggregate": true,
     "pages": [
       "https://cloudcone.com/vps/"
     ],
@@ -824,7 +824,7 @@
   {
     "id": "akile",
     "name": "Akile",
-    "aggregate": false,
+    "aggregate": true,
     "pages": [
       "https://akile.ai/zh-cn/shop/server",
       "https://akile.ai/zh-cn/announcement"
@@ -849,12 +849,13 @@
       "akile.ai",
       "akile.io",
       "next.akile.io"
-    ]
+    ],
+    "official_stock": true
   },
   {
     "id": "buyvm",
     "name": "BuyVM",
-    "aggregate": false,
+    "aggregate": true,
     "pages": [
       "https://my.frantech.ca/cart.php",
       "https://buyvm.net/kvm-dedicated-server-slices"
@@ -880,7 +881,7 @@
   {
     "id": "spartanhost",
     "name": "SpartanHost",
-    "aggregate": false,
+    "aggregate": true,
     "pages": [
       "https://billing.spartanhost.net/store/cmin2-premium-kvm-vps-seattle",
       "https://billing.spartanhost.net/",
@@ -915,7 +916,8 @@
     },
     "retired": false,
     "aliases": [
-      "spartan host"
+      "spartan host",
+      "spartan"
     ],
     "link_hosts": [
       "spartanhost.org",
@@ -1129,18 +1131,21 @@
   },
   {
     "id": "racknerd",
-    "name": "racknerd",
-    "aggregate": false,
+    "name": "RackNerd",
+    "aggregate": true,
     "pages": [],
     "hosts": [],
-    "adapter": "retired",
-    "retired": true,
-    "aliases": [],
+    "adapter": "aggregate",
+    "retired": false,
+    "aliases": [
+      "rn"
+    ],
     "link_hosts": [
       "www.racknerd.com",
       "racknerd.com",
       "my.racknerd.com"
-    ]
+    ],
+    "evidence": "reported_aggregate_list"
   },
   {
     "id": "rfchost",
@@ -1175,17 +1180,19 @@
   },
   {
     "id": "lisahost",
-    "name": "lisahost",
-    "aggregate": false,
+    "name": "LisaHost",
+    "aggregate": true,
     "pages": [],
     "hosts": [],
-    "adapter": "retired",
-    "retired": true,
+    "adapter": "aggregate",
+    "retired": false,
     "aliases": [],
     "link_hosts": [
       "lisahost.com",
       "www.lisahost.com"
-    ]
+    ],
+    "display_name": "丽萨主机",
+    "evidence": "reported_aggregate_list"
   },
   {
     "id": "evoxt",
@@ -1215,6 +1222,38 @@
     "link_hosts": [
       "www.lightlayer.net",
       "lightlayer.net"
+    ]
+  },
+  {
+    "id": "misaka",
+    "name": "Misaka",
+    "aggregate": true,
+    "pages": [],
+    "hosts": [],
+    "adapter": "aggregate",
+    "evidence": "reported_aggregate_list",
+    "live_verified": false,
+    "retired": false,
+    "aliases": [],
+    "link_hosts": [
+      "app.misaka.io",
+      "misaka.io"
+    ]
+  },
+  {
+    "id": "dedirock",
+    "name": "DediRock",
+    "aggregate": true,
+    "pages": [],
+    "hosts": [],
+    "adapter": "aggregate",
+    "evidence": "reported_aggregate_list",
+    "live_verified": false,
+    "retired": false,
+    "aliases": [],
+    "link_hosts": [
+      "billing.dedirock.com",
+      "dedirock.com"
     ]
   }
 ]

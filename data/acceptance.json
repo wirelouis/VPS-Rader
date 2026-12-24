@@ -1,5 +1,5 @@
 {
-  "minimum": 46,
+  "minimum": 47,
   "required": [
     "aaitr",
     "akkocloud",
@@ -9,6 +9,7 @@
     "blossom host",
     "bug net",
     "bocchi",
+    "buyvm",
     "bytevirt",
     "bwh",
     "cloudsilk",
@@ -31,6 +32,7 @@
     "saltyfish",
     "sa.net",
     "sixtynet",
+    "spartanhost",
     "tcscloud",
     "usvps24",
     "vmiss",
@@ -39,7 +41,6 @@
     "yunyoo",
     "zgovps",
     "zouter",
-    "zorocloud",
     "ovh",
     "cloudcone",
     "digitalvirt",

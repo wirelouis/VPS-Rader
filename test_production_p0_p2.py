@@ -75,7 +75,7 @@ class ProductionP0P2(unittest.TestCase):
         def request(m,url,*args,**kwargs):
             calls.append(url)
             return 200,{},b'<p>This product is out of stock.</p>',url
-        with patch.dict('os.environ',{'WHMCS_MAX_PER_MERCHANT':'1'}),patch.object(self.e,'merchant_get',side_effect=request):
+        with patch.dict('os.environ',{'WHMCS_MAX_PER_MERCHANT':'1'}),patch.object(inv,'AGGREGATE_STOCK_ONLY',inv.AGGREGATE_STOCK_ONLY-{'buyvm'}),patch.object(self.e,'merchant_get',side_effect=request):
             adapter.snapshot();adapter.next_due.clear();adapter.snapshot()
         self.assertEqual(len(calls),2);self.assertNotEqual(calls[0],calls[1])
 

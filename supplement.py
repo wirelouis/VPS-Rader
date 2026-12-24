@@ -172,6 +172,26 @@ class Buhuole(Adapter):
             raise ValueError('buhuole_merchants must contain registered merchant IDs')
         self.selected=set(selected)
         self.catalog=None;self.catalog_at=0
+    def loop(self):
+        delay=self.interval
+        while not self.e.stop.is_set():
+            self.begin_cycle()
+            try:
+                detail=self.snapshot()
+                self.e.health(self.name+'.snapshot','ok',detail)
+                delay=self.interval;result='ok'
+            except Exception as ex:
+                msg=str(ex)
+                if re.search(r'\bHTTP (?:401|403)\b',msg):
+                    note='补货了官方已限制未授权读取 /api/vps-stock（HTTP 403）；请设 BUHUOLE_ENABLED=0 或改用 StockPing/SpaceVPS'
+                    self.e.health(self.name+'.snapshot','disabled',note)
+                    for merchant in sorted(self.selected):
+                        self.e.health('buhuole.merchant.'+merchant,'standby','上游需授权，已暂停重试')
+                    delay=3600;result='disabled'
+                else:
+                    self.e.health(self.name+'.snapshot','error',msg)
+                    delay=max(self.interval,min(delay*2,900),getattr(ex,'retry',0));result='error'
+            self.finish_cycle(result,delay if result!='ok' else None)
     def snapshot(self):
         now=int(time.time())
         if self.catalog is None or now-self.catalog_at>=3600:
@@ -179,6 +199,7 @@ class Buhuole(Adapter):
             if code!=200:raise ValueError('supplemental catalogue unavailable')
             self.catalog=catalog;self.catalog_at=now
         code,_,snapshot=self.e.client.json(SNAPSHOT)
+        if code in (401,403):raise ValueError('HTTP '+str(code))
         if code!=200:raise ValueError('supplemental snapshot unavailable')
         now=int(time.time());rows=parse(self.catalog,snapshot,now,self.e.core,self.selected);valid=0;seen=set()
         per=defaultdict(Counter)

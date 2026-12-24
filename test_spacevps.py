@@ -36,4 +36,4 @@ class SpaceVPSTests(unittest.TestCase):
         from supplement import Buhuole
         from types import SimpleNamespace
         w=Buhuole(SimpleNamespace(config={'buhuole_merchants':['nosla','racknerd','rfchost','pqs','lisahost','evoxt','lightlayer']}))
-        self.assertEqual(w.selected,{'nosla'})
+        self.assertEqual(w.selected,{'nosla','racknerd','lisahost'})

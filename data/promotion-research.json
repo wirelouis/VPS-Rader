@@ -521,6 +521,38 @@
         "https://matrixidc.net/"
       ],
       "note": "Q1/Q2 洛杉矶活动款是独立库存表行；不把全站优惠码算成新 SKU。"
+    },
+    "racknerd": {
+      "state": "confirmed",
+      "sources": [
+        "https://stockping.meowvps.com/v1/products",
+        "https://my.racknerd.com/"
+      ],
+      "note": "2026-12-24 经核实 StockPing 与 KunAI 已在线提供 168 款实时库存观测（5s 轮询），恢复为聚合源监控；活动特价款以实时观测为准。"
+    },
+    "lisahost": {
+      "state": "confirmed",
+      "sources": [
+        "https://stockping.meowvps.com/v1/products",
+        "https://lisahost.com/"
+      ],
+      "note": "2026-12-24 经核实 StockPing 与 KunAI 已在线提供 161 款实时库存观测（45s 轮询），恢复为聚合源监控；不凭历史页面推断库存。"
+    },
+    "misaka": {
+      "state": "confirmed",
+      "sources": [
+        "https://stockping.meowvps.com/v1/products",
+        "https://app.misaka.io/"
+      ],
+      "note": "2026-12-24 新增接入 StockPing 与 KunAI 聚合源（330 款实时库存，15s 轮询）；仅依据上游实时观测记录状态。"
+    },
+    "dedirock": {
+      "state": "confirmed",
+      "sources": [
+        "https://stockping.meowvps.com/v1/products",
+        "https://billing.dedirock.com/"
+      ],
+      "note": "2026-12-24 新增接入 StockPing 与 KunAI 聚合源（25 款实时库存，30s 轮询）；仅依据上游实时观测记录状态。"
     }
   },
   "baseline_review": {

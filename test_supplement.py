@@ -68,3 +68,25 @@ class SupplementalTests(unittest.TestCase):
             self.assertEqual(supplement.bind_exact_product_links([(incoming,'opaque','in',self.now)],c)[0][0]['id'],key)
             incoming['specs']='1 vCPU · 2GB · 20GB NVMe'
             self.assertEqual(supplement.bind_exact_product_links([(incoming,'opaque','in',self.now)],c)[0][0]['id'],incoming['id'])
+
+    def test_buhuole_http_403_disables_gracefully(self):
+        import inventory
+        from unittest.mock import patch
+        w=supplement.Buhuole(self.e)
+        def fail_403(url):
+            if url==supplement.CATALOG:return (200,{},self.cat)
+            raise inventory.FetchError('HTTP 403')
+        self.e.client=type('C',(),{'json':lambda _,u:fail_403(u)})()
+        delays=[]
+        def stop_after_one(result,delay=None,name=None,minimum=1):
+            delays.append((result,delay));self.e.stop.set()
+        with patch.object(w,'finish_cycle',side_effect=stop_after_one):
+            w.loop()
+        self.assertEqual(delays,[('disabled',3600)])
+        with app.db() as c:
+            snap=c.execute("SELECT status,detail FROM source_health WHERE name='buhuole.snapshot'").fetchone()
+            self.assertEqual(snap['status'],'disabled')
+            self.assertIn('403',snap['detail'])
+            merch=c.execute("SELECT status FROM source_health WHERE name='buhuole.merchant.vmrack'").fetchone()
+            self.assertEqual(merch['status'],'standby')
+

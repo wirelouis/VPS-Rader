@@ -21,7 +21,7 @@ class UIStability(unittest.TestCase):
             self.assertTrue(subscriptions.list_for(c,1)['items'][0]['retired'])
         self.assertNotIn('shlii',registry.REGISTRY)
         self.assertFalse(any(r['merchant']=='shlii' for r in self.e.products()))
-        self.assertEqual(registry.coverage(self.e.products(),[],{})['target_merchants'],50)
+        self.assertEqual(registry.coverage(self.e.products(),[],{})['target_merchants'],54)
     def test_dedione_retirement_keeps_history_and_subscription(self):
         key='dedione:legacy:1';p=dict(id=key,merchant='dedione',name='Legacy DediOne')
         with app.db(write=True) as c:
