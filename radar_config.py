@@ -9,7 +9,7 @@ from types import MappingProxyType
 # default, minimum. All consumers use these same values.
 INTEGER_SETTINGS = {
     'POLL_INTERVAL': (30, 15), 'OBSERVATION_TTL': (120, 1),
-    'KUNAI_INTERVAL': (60, 30), 'PPFLIGHT_INTERVAL': (30, 30),
+    'KUNAI_INTERVAL': (60, 30), 'PPFLIGHT_INTERVAL': (30, 10),
     'DMITQIXI_INTERVAL': (300,300), 'DMITDING_INTERVAL': (300,300), 'WHMCS_INTERVAL': (180, 60), 'WHMCS_REQUEST_GAP': (6, 6),
     'WHMCS_MAX_PER_MERCHANT': (4, 1), 'VMRACK_INTERVAL': (120, 60),
     'CONFIRM_GAP': (20, 3), 'RESTOCK_COOLDOWN': (20, 0),

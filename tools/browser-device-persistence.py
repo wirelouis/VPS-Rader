@@ -30,6 +30,9 @@ with app.db(write=True) as c:
         assert first and page.evaluate("localStorage.getItem('radar.browser.v1').length===64")
         # Simulate an unavailable backend: keep cookie, show recovery, and
         # automatically reconnect on the same loaded page (no click/reload).
+        # Settle any in-flight refresh from page load before mocking 503 so
+        # the next refresh deterministically exercises the temporary outage path.
+        page.evaluate('RadarAuth.refresh()')
         page.route('**/api/subscriptions',lambda route:route.fulfill(status=503,content_type='application/json',body='{"error":"temporary"}'))
         page.evaluate('RadarAuth.refresh()')
         expect(page.locator('#session-recovery')).to_be_visible()

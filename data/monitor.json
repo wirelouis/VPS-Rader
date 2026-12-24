@@ -1,8 +1,7 @@
 {
   "whmcs_merchants": [
     "buyvm",
-    "spartanhost",
-    "hostdare"
+    "spartanhost"
   ],
   "bindings": {},
   "disabled_merchants": [],

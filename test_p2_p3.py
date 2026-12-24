@@ -16,7 +16,7 @@ class Tests(unittest.TestCase):
  def add_rule(self,text,chat=1):
   with app.db() as c:return features.add_rule(c,chat,features.parse_rule(text,app.merchant))
  def test_registry(self):
-  self.assertEqual(len(registry.REGISTRY),50);self.assertNotIn('hostmaid',registry.REGISTRY);self.assertEqual(sum(r['aggregate'] for r in registry.REGISTRY.values()),39)
+  self.assertEqual(len(registry.REGISTRY),50);self.assertNotIn('hostmaid',registry.REGISTRY);self.assertEqual(sum(r['aggregate'] for r in registry.REGISTRY.values()),40)
   x=registry.coverage(self.e.products(),[],{});self.assertEqual(x['catalogued_merchants'],19);self.assertEqual(x['live_merchants'],0);self.assertEqual(len(x['merchants']),50)
  def test_coverage_after_observation(self):
   p=app.normalize({'id':'buyvm:99999','merchant':'buyvm','name':'Fixture VPS','pid':'99999'})

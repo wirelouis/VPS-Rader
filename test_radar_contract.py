@@ -20,7 +20,7 @@ class ContractTests(unittest.TestCase):
     def test_registry_and_config(self):
         self.assertEqual(len(registry.REGISTRY),50)
         self.assertEqual(len(registry.RETIRED),8)
-        self.assertEqual(sum(bool(x['aggregate']) for x in registry.REGISTRY.values()),39)
+        self.assertEqual(sum(bool(x['aggregate']) for x in registry.REGISTRY.values()),40)
         self.assertEqual(registry.canonical_merchant('搬瓦工'),'bwh')
         self.assertEqual(registry.canonical_merchant('BandwagonHost'),'bwh')
         self.assertEqual(registry.canonical_merchant('v.ps'),'vps')

@@ -425,7 +425,17 @@ def handle(update):
    rule=features.parse_rule(arg,merchant)
    with db(write=True) as c: rid=features.add_rule(c,cid,rule)
   except ValueError as e:return send(cid,str(e))
-  return send(cid,'已添加条件订阅 #'+str(rid)+'\n'+features.rule_text(rule))
+  reply='已添加条件订阅 #'+str(rid)+'\n'+features.rule_text(rule)
+  if {'currency','cycle','max_price'} & rule.keys():
+   rows=products()
+   if not any(features.match(rule,r) for r in rows):
+    base={k:v for k,v in rule.items() if k not in ('currency','cycle','max_price')}
+    near=[r for r in rows if features.match(base,r)]
+    if near:
+     seen=sorted({f"{pf['currency']}/{pf['cycle']}" for r in near for pf in [r.get('price_filter') or {}] if pf.get('currency') and pf.get('cycle')})[:3]
+     extra=('（当前近期报价：'+'、'.join(seen)+'）') if seen else '（当前无近期有效报价，参考价不参与匹配）'
+     reply+='\n提示：当前有 '+str(len(near))+' 个套餐匹配其他条件，但与价格/账期/币种不符'+extra
+  return send(cid,reply)
  if cmd=='/rules':
   with db() as c: rows=[dict(r) for r in c.execute('SELECT id,filters,enabled FROM rules WHERE chat=? ORDER BY id',(cid,))]
   if not rows:return send(cid,'当前没有条件订阅。')

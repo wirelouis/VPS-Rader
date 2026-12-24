@@ -105,3 +105,22 @@ class PublicBotTests(unittest.TestCase):
         self.assertEqual(self.status(a,d)[1]['state'],'connected')
         self.post(a,'/api/subscriptions',{'action':'logout'})
         self.assertEqual(self.status(a,d)[1]['state'],'expired')
+
+    def test_watch_price_mismatch_hint_and_ppflight_interval_bound(self):
+        import radar_config
+        now=int(time.time())-5
+        item=app.normalize({'id':'ppf:US.LAX02 LIFT S3','name':'US.LAX02 LIFT S3','merchant':'ppf','status':'sold_out','price':{'amount':6,'currency':'USD','cycle':'month'},'last_checked':now})
+        with app.db(write=True) as c:
+            app.ENGINE.ingest(c,'stockping',item,'ppflight:ppf:US.LAX02 LIFT S3','out',now,now,record_quote=True)
+        with patch.object(app,'send') as send,patch.object(app,'tg'):
+            app.handle({'message':{'chat':{'id':42,'type':'private'},'text':'/watch merchant=ppflight keyword_all=LIFT|S3 currency=USD cycle=year max_price=50'}})
+            msg=send.call_args.args[1]
+            self.assertIn('已添加条件订阅',msg)
+            self.assertIn('USD/month',msg)
+            app.handle({'message':{'chat':{'id':42,'type':'private'},'text':'/watch merchant=ppflight keyword_all=LIFT|S3 currency=USD cycle=month max_price=10'}})
+            self.assertNotIn('提示：',send.call_args.args[1])
+        with patch.dict(os.environ,{'PPFLIGHT_INTERVAL':'5'}):
+            self.assertEqual(radar_config.env_int('PPFLIGHT_INTERVAL'),10)
+        with patch.dict(os.environ,{'PPFLIGHT_INTERVAL':'10'}):
+            self.assertEqual(radar_config.env_int('PPFLIGHT_INTERVAL'),10)
+

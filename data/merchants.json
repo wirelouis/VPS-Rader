@@ -926,7 +926,7 @@
   {
     "id": "hostdare",
     "name": "HostDare",
-    "aggregate": false,
+    "aggregate": true,
     "pages": [
       "https://bill.hostdare.com/index.php?rp=%2Fstore%2Fpremium-japan-kvm-vps",
       "https://bill.hostdare.com/index.php?rp=%2Fstore%2Fcheap-nvme-kvm-vps-japan",

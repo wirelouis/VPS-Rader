@@ -27,7 +27,7 @@ jobs:
       max-parallel: 3
       matrix:
         # Manual checks cover only independently monitored storefronts.
-        merchant: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["cloudcone","buyvm","spartanhost","hostdare","digitalvirt","nosla","matrixidc"]' || '["cloudcone","digitalvirt","matrixidc","hostdare"]') }}
+        merchant: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["cloudcone","buyvm","spartanhost","digitalvirt","nosla","matrixidc"]' || '["cloudcone","digitalvirt","matrixidc"]') }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
