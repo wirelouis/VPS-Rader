@@ -57,9 +57,10 @@ def observation_rank(o):
 def valid_observations(rows,now,newest=False):
     fresh_rows=[o for o in rows if (o['status'] in ('in','out') or
         o['source']=='ppflight' and o['status']=='unknown') and rt.fresh(o['observed'],now,o['ttl'])]
-    # Specialized DMIT evidence can compete on observation time; the normal
-    # primary/backup aggregate priority remains unchanged when it is absent.
-    newest=bool(newest and any(o['source'] in policy.DMIT_SPECIAL_SOURCES for o in fresh_rows))
+    # Specialized DMIT evidence and PPFlight official/aggregate sources can
+    # compete on observation time; the normal primary/backup aggregate priority
+    # remains unchanged when they are absent.
+    newest=bool(newest and any(o['source'] in policy.DMIT_SPECIAL_SOURCES or o['source']=='ppflight' for o in fresh_rows))
     valid=sorted(fresh_rows,key=(lambda o:(o['observed'],*observation_rank(o))) if newest else observation_rank,reverse=True)
     if newest and valid:
         # Conflicting evidence at the newest identical observation time is not

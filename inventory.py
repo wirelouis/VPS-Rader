@@ -760,8 +760,9 @@ class Engine:
     def winner(self, c, key, now):
         lifecycle=c.execute('SELECT archived_at FROM product_lifecycle WHERE product=?',(key,)).fetchone()
         rows = c.execute("SELECT * FROM observations WHERE product=? AND (status IN ('in','out') OR (source='ppflight' AND status='unknown')) AND observed<=? AND observed+ttl>=? AND observed>=?", (key, now+5, now,lifecycle[0] if lifecycle else 0)).fetchall()
-        special=bool(key.startswith('dmit:') and c.execute("SELECT 1 FROM products WHERE id=? AND json_extract(payload,'$.kind')='special'",(key,)).fetchone())
-        return next(iter(contract.valid_observations(rows,now,newest=special)),None)
+        row=c.execute("SELECT json_extract(payload,'$.merchant'),json_extract(payload,'$.kind') FROM products WHERE id=?",(key,)).fetchone()
+        newest=bool(row and ((row[0]=='dmit' and row[1]=='special') or row[0]=='ppflight'))
+        return next(iter(contract.valid_observations(rows,now,newest=newest)),None)
 
     @staticmethod
     def remember_stock(c,key,observation):
@@ -1057,9 +1058,11 @@ class Engine:
             c.execute('INSERT OR IGNORE INTO sales_lifecycle_history VALUES(?,?,?,?,?)',(key,'reopened',now,'verified_purchase',source))
             c.execute('DELETE FROM product_lifecycle WHERE product=?',(key,))
             c.execute('INSERT OR REPLACE INTO lifecycle_restored VALUES(?,?)',(key,now))
+        is_dmit_special=bool(payload.get('merchant')=='dmit' and payload.get('kind')=='special')
+        is_ppflight_fast=bool(payload.get('merchant')=='ppflight' and source in ('ppflight','stockping','kunai'))
         direct_restock=bool((source in ('gap','whmcs') or (source in policy.DMIT_SPECIAL_SOURCES and previous and previous['status']=='out')) and state=='in' and previous_confirmed and previous_confirmed['status']=='out' and observed>previous_confirmed['observed'] and (not previous or previous['status']=='out'))
-        changed=bool(previous and previous['source']==source and previous['status'] in ('in','out') and previous['status']!=state)
-        if payload.get('merchant')=='dmit' and payload.get('kind')=='special' and previous_confirmed and winner and winner['status']=='in' and previous_confirmed['status']=='in':
+        changed=bool(previous and (previous['source']==source or (is_ppflight_fast and previous['source'] in ('ppflight','stockping','kunai'))) and previous['status'] in ('in','out') and previous['status']!=state)
+        if (is_dmit_special or is_ppflight_fast) and previous_confirmed and winner and winner['status']=='in' and previous_confirmed['status']=='in':
             # Replayed data or source replacement is not another restock.
             changed=False;direct_restock=False;reopened=False
         self.remember_stock(c,key,winner)
@@ -1169,7 +1172,7 @@ class Engine:
             p=catalog_quality.normalize(json.loads(r['payload']));p['id']=r['id']; obs=observations[r['id']]
             if p.get('merchant') in RETIRED or catalog_quality.non_vps(p):continue
             archived=lifecycle.get(r['id'])
-            valid=contract.valid_observations([o for o in obs if not archived or o['observed']>=archived['archived_at']],now,newest=p.get('merchant')=='dmit' and p.get('kind')=='special')
+            valid=contract.valid_observations([o for o in obs if not archived or o['observed']>=archived['archived_at']],now,newest=(p.get('merchant')=='dmit' and p.get('kind')=='special') or p.get('merchant')=='ppflight')
             w=valid[0] if valid else None
             latest=max(obs,key=lambda o:(o['received'],o['observed']),default=None)
             past=[o for o in obs if o['status'] in ('in','out') and 0<o['observed']<=now+5]

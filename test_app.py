@@ -51,6 +51,57 @@ class TestRadar(unittest.TestCase):
         self.obs('kunai','out');self.obs('stockping','in',self.n+1);self.assertEqual(self.prod()['status'],'in');self.assertEqual(self.count('events'),0)
     def test_fresh_ppflight_unknown_blocks_backup(self):
         item=self.item('ppflight','63');self.obs('stockping','in',item=item);self.obs('ppflight','unknown',self.n+1,item=item);self.assertEqual(self.prod('ppflight:63')['status'],'out');self.assertEqual(self.count('events'),0)
+    def test_ppflight_newest_observation_cross_source_alerts(self):
+        item=self.item('ppflight','73');app.add_sub(42,'ppflight:73')
+        # Official out, then faster StockPing in -> immediate restock alert
+        self.obs('ppflight','out',self.n,item=item)
+        self.obs('stockping','in',self.n+1,item=item)
+        self.assertEqual(self.prod('ppflight:73')['status'],'in')
+        self.assertEqual(self.prod('ppflight:73')['inventory_source'],'stockping')
+        self.assertEqual(self.count('events'),1);self.assertEqual(self.count('outbox'),1)
+        # Official catches up with in -> no duplicate alert
+        self.obs('ppflight','in',self.n+2,item=item)
+        self.assertEqual(self.prod('ppflight:73')['inventory_source'],'ppflight')
+        self.assertEqual(self.count('events'),1);self.assertEqual(self.count('outbox'),1)
+        # StockPing sees sold out, then official sees restock -> tracks both transitions
+        self.obs('stockping','out',self.n+3,item=item)
+        self.assertEqual(self.prod('ppflight:73')['status'],'out')
+        self.assertEqual(self.count('events'),2)
+        self.obs('ppflight','in',self.n+4,item=item)
+        self.assertEqual(self.prod('ppflight:73')['status'],'in')
+        self.assertEqual(self.count('events'),3)
+        # Stale out-of-order aggregate observation does not override newer official state
+        self.obs('kunai','out',self.n+2,item=item)
+        self.assertEqual(self.prod('ppflight:73')['status'],'in')
+        self.assertEqual(self.prod('ppflight:73')['inventory_source'],'ppflight')
+        self.assertEqual(self.count('events'),3)
+    def test_ppflight_flash_restock_and_same_timestamp_conflict(self):
+        item=self.item('ppflight','73');app.add_sub(42,'ppflight:73')
+        self.obs('ppflight','out',self.n,item=item)
+        self.obs('stockping','in',self.n+1,item=item)
+        self.obs('stockping','out',self.n+2,item=item)
+        self.obs('ppflight','out',self.n+30,item=item)
+        self.assertEqual(self.prod('ppflight:73')['status'],'out')
+        self.assertEqual(self.count('events'),2);self.assertEqual(self.count('outbox'),1)
+        # Same-timestamp conflict stays conservative (out/unverified) and emits no alert
+        conflict=self.item('ppflight','74')
+        self.obs('ppflight','out',self.n,item=conflict)
+        self.obs('stockping','in',self.n,item=conflict)
+        self.assertEqual(self.prod('ppflight:74')['status'],'out')
+        self.assertFalse(self.prod('ppflight:74')['stock_verified'])
+    def test_ppflight_older_unknown_does_not_block_newer_stockping(self):
+        item=self.item('ppflight','73')
+        self.obs('ppflight','unknown',self.n,item=item)
+        self.obs('stockping','in',self.n+1,item=item)
+        self.assertEqual(self.prod('ppflight:73')['status'],'in')
+        self.assertEqual(self.prod('ppflight:73')['inventory_source'],'stockping')
+    def test_ppflight_without_official_keeps_aggregate_priority(self):
+        item=self.item('ppflight','73')
+        self.obs('stockping','out',self.n,item=item)
+        self.obs('kunai','in',self.n+1,item=item)
+        self.assertEqual(self.prod('ppflight:73')['status'],'out')
+        self.assertEqual(self.prod('ppflight:73')['inventory_source'],'stockping')
+        self.assertEqual(self.count('events'),0)
     def test_risky_flap_filter(self):
         item=self.item('panstar','680');self.obs('stockping','in',item=item);self.obs('stockping','out',self.n+1,item=item);self.obs('stockping','out',self.n+7,item=item);self.obs('stockping','in',self.n+14,item=item);self.assertEqual(self.count('events'),0)
     def test_risky_confirmed_transition(self):
